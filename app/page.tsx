@@ -147,56 +147,85 @@ interface LocalizedPlaceLabel {
   lat: number;
   lon: number;
   minZoom: number;
-  isPrefectureOrMajor?: boolean;
   names: Record<string, string>;
 }
 
 const MAJOR_COUNTRY_LABEL_CODES = ['JP', 'CN', 'KR', 'TW', 'TH', 'VN', 'SG', 'MY', 'ID', 'PH', 'IN', 'AE', 'FR', 'ES', 'IT', 'GB', 'DE', 'US', 'CA', 'BR', 'AU', 'NZ'];
 
-// 都道府県名・主要都市名を太字・大きめで表示するためのラベルデータ（重複なし）
+// 日本・海外の都道府県・主要都市名を太字で表示するためのラベルデータ
 const LOCALIZED_PLACE_LABELS: LocalizedPlaceLabel[] = [
-  { id: 'hokkaido', lat: 43.4, lon: 142.4, minZoom: 6, isPrefectureOrMajor: true, names: { ja: '北海道', en: 'Hokkaido', ko: '홋카이도', zh: '北海道', zh_tw: '北海道' } },
-  { id: 'aomori', lat: 40.82, lon: 140.74, minZoom: 7, isPrefectureOrMajor: true, names: { ja: '青森県', en: 'Aomori', ko: '아오모리', zh: '青森', zh_tw: '青森' } },
-  { id: 'miyagi', lat: 38.27, lon: 140.87, minZoom: 7, isPrefectureOrMajor: true, names: { ja: '宮城県・仙台', en: 'Miyagi / Sendai', ko: '미야기・센다이', zh: '宫城・仙台', zh_tw: '宮城・仙台' } },
-  { id: 'niigata', lat: 37.90, lon: 139.02, minZoom: 7, isPrefectureOrMajor: true, names: { ja: '新潟県', en: 'Niigata', ko: '니가타', zh: '新泻', zh_tw: '新潟' } },
-  { id: 'nagano', lat: 36.15, lon: 137.97, minZoom: 7, isPrefectureOrMajor: true, names: { ja: '長野県', en: 'Nagano', ko: '나가노', zh: '长野', zh_tw: '長野' } },
-  { id: 'ishikawa', lat: 36.59, lon: 136.63, minZoom: 7, isPrefectureOrMajor: true, names: { ja: '石川県・金沢', en: 'Ishikawa / Kanazawa', ko: '이시카와・가나자와', zh: '石川・金泽', zh_tw: '石川・金澤' } },
-  { id: 'tokyo', lat: 35.68, lon: 139.76, minZoom: 6, isPrefectureOrMajor: true, names: { ja: '東京都', en: 'Tokyo', ko: '도쿄', zh: '东京', zh_tw: '東京', fr: 'Tokyo', de: 'Tokio', es: 'Tokio', it: 'Tokyo', pt: 'Tóquio', ru: 'Токио', ar: 'طوكيو', hi: 'टोक्यो', th: 'โตเกียว', vi: 'Tokyo', id: 'Tokyo', ms: 'Tokyo', tl: 'Tokyo', tr: 'Tokyo', nl: 'Tokio', pl: 'Tokio', sv: 'Tokyo', uk: 'Токіо' } },
-  { id: 'kanagawa', lat: 35.44, lon: 139.35, minZoom: 8, isPrefectureOrMajor: true, names: { ja: '神奈川県・横浜', en: 'Kanagawa / Yokohama', ko: '가나가와・요코하마', zh: '神奈川・横滨', zh_tw: '神奈川・橫濱' } },
-  { id: 'chiba', lat: 35.55, lon: 140.25, minZoom: 8, isPrefectureOrMajor: true, names: { ja: '千葉県', en: 'Chiba', ko: '지바', zh: '千叶', zh_tw: '千葉' } },
-  { id: 'saitama', lat: 35.95, lon: 139.38, minZoom: 8, isPrefectureOrMajor: true, names: { ja: '埼玉県', en: 'Saitama', ko: '사이타마', zh: '埼玉', zh_tw: '埼玉' } },
-  { id: 'shizuoka', lat: 34.98, lon: 138.38, minZoom: 7, isPrefectureOrMajor: true, names: { ja: '静岡県', en: 'Shizuoka', ko: '시즈오카', zh: '静冈', zh_tw: '靜岡' } },
-  { id: 'aichi', lat: 35.18, lon: 136.91, minZoom: 7, isPrefectureOrMajor: true, names: { ja: '愛知県・名古屋', en: 'Aichi / Nagoya', ko: '아이치・나고야', zh: '爱知・名古屋', zh_tw: '愛知・名古屋' } },
-  { id: 'mie', lat: 34.55, lon: 136.50, minZoom: 8, isPrefectureOrMajor: true, names: { ja: '三重県・伊勢', en: 'Mie / Ise', ko: '미에・이세', zh: '三重・伊势', zh_tw: '三重・伊勢' } },
-  { id: 'shiga', lat: 35.25, lon: 136.12, minZoom: 8, isPrefectureOrMajor: true, names: { ja: '滋賀県・琵琶湖', en: 'Shiga / Lake Biwa', ko: '시가・비와호', zh: '滋贺・琵琶湖', zh_tw: '滋賀・琵琶湖' } },
-  { id: 'kyoto', lat: 35.02, lon: 135.75, minZoom: 7, isPrefectureOrMajor: true, names: { ja: '京都府', en: 'Kyoto', ko: '교토', zh: '京都', zh_tw: '京都' } },
-  { id: 'osaka', lat: 34.68, lon: 135.50, minZoom: 7, isPrefectureOrMajor: true, names: { ja: '大阪府', en: 'Osaka', ko: '오사카', zh: '大阪', zh_tw: '大阪' } },
-  { id: 'hyogo', lat: 34.85, lon: 134.85, minZoom: 8, isPrefectureOrMajor: true, names: { ja: '兵庫県・神戸', en: 'Hyogo / Kobe', ko: '효고・고베', zh: '兵库・神户', zh_tw: '兵庫・神戶' } },
-  { id: 'nara', lat: 34.45, lon: 135.85, minZoom: 8, isPrefectureOrMajor: true, names: { ja: '奈良県', en: 'Nara', ko: '나라', zh: '奈良', zh_tw: '奈良' } },
-  { id: 'wakayama', lat: 33.90, lon: 135.40, minZoom: 8, isPrefectureOrMajor: true, names: { ja: '和歌山県', en: 'Wakayama', ko: '와카야마', zh: '和歌山', zh_tw: '和歌山' } },
-  { id: 'hiroshima', lat: 34.40, lon: 132.46, minZoom: 7, isPrefectureOrMajor: true, names: { ja: '広島県', en: 'Hiroshima', ko: '히로시마', zh: '广岛', zh_tw: '廣島' } },
-  { id: 'kagawa', lat: 34.25, lon: 133.95, minZoom: 8, isPrefectureOrMajor: true, names: { ja: '香川県', en: 'Kagawa', ko: '가가와', zh: '香川', zh_tw: '香川' } },
-  { id: 'ehime', lat: 33.75, lon: 132.78, minZoom: 8, isPrefectureOrMajor: true, names: { ja: '愛媛県', en: 'Ehime', ko: '에히메', zh: '爱媛', zh_tw: '愛媛' } },
-  { id: 'fukuoka', lat: 33.59, lon: 130.40, minZoom: 7, isPrefectureOrMajor: true, names: { ja: '福岡県', en: 'Fukuoka', ko: '후쿠오카', zh: '福冈', zh_tw: '福岡' } },
-  { id: 'kumamoto', lat: 32.79, lon: 130.74, minZoom: 8, isPrefectureOrMajor: true, names: { ja: '熊本県', en: 'Kumamoto', ko: '구마모토', zh: '熊本', zh_tw: '熊本' } },
-  { id: 'kagoshima', lat: 31.56, lon: 130.55, minZoom: 7, isPrefectureOrMajor: true, names: { ja: '鹿児島県', en: 'Kagoshima', ko: '가고시마', zh: '鹿儿岛', zh_tw: '鹿兒島' } },
-  { id: 'okinawa', lat: 26.33, lon: 127.80, minZoom: 7, isPrefectureOrMajor: true, names: { ja: '沖縄県・那覇', en: 'Okinawa / Naha', ko: '오키나와・나하', zh: '冲绳・那霸', zh_tw: '沖繩・那霸' } },
-  { id: 'seoul', lat: 37.5665, lon: 126.9780, minZoom: 7, isPrefectureOrMajor: true, names: { ja: 'ソウル', en: 'Seoul', ko: '서울', zh: '首尔', zh_tw: '首爾' } },
-  { id: 'busan', lat: 35.1796, lon: 129.0756, minZoom: 8, isPrefectureOrMajor: true, names: { ja: '釜山', en: 'Busan', ko: '부산', zh: '釜山', zh_tw: '釜山' } },
-  { id: 'beijing', lat: 39.9042, lon: 116.4074, minZoom: 7, isPrefectureOrMajor: true, names: { ja: '北京', en: 'Beijing', ko: '베이징', zh: '北京', zh_tw: '北京' } },
-  { id: 'shanghai', lat: 31.2304, lon: 121.4737, minZoom: 7, isPrefectureOrMajor: true, names: { ja: '上海', en: 'Shanghai', ko: '상하이', zh: '上海', zh_tw: '上海' } },
-  { id: 'taipei', lat: 25.0330, lon: 121.5654, minZoom: 8, isPrefectureOrMajor: true, names: { ja: '台北', en: 'Taipei', ko: '타이베이', zh: '台北', zh_tw: '臺北' } },
-  { id: 'bangkok', lat: 13.7563, lon: 100.5018, minZoom: 7, isPrefectureOrMajor: true, names: { ja: 'バンコク', en: 'Bangkok', ko: '방콕', zh: '曼谷', zh_tw: '曼谷', th: 'กรุงเทพมหานคร' } },
-  { id: 'singapore', lat: 1.3521, lon: 103.8198, minZoom: 8, isPrefectureOrMajor: true, names: { ja: 'シンガポール', en: 'Singapore', ko: '싱가포르', zh: '新加坡', zh_tw: '新加坡' } },
-  { id: 'london', lat: 51.5072, lon: -0.1276, minZoom: 7, isPrefectureOrMajor: true, names: { ja: 'ロンドン', en: 'London', ko: '런던', zh: '伦敦', zh_tw: '倫敦', fr: 'Londres', de: 'London', es: 'Londres', it: 'Londra', pt: 'Londres', ru: 'Лондон' } },
-  { id: 'paris', lat: 48.8566, lon: 2.3522, minZoom: 7, isPrefectureOrMajor: true, names: { ja: 'パリ', en: 'Paris', ko: '파리', zh: '巴黎', zh_tw: '巴黎', fr: 'Paris', de: 'Paris', es: 'París', it: 'Parigi', pt: 'Paris', ru: 'Париж' } },
-  { id: 'rome', lat: 41.9028, lon: 12.4964, minZoom: 7, isPrefectureOrMajor: true, names: { ja: 'ローマ', en: 'Rome', ko: '로마', zh: '罗马', zh_tw: '羅馬', it: 'Roma', fr: 'Rome', es: 'Roma' } },
-  { id: 'berlin', lat: 52.5200, lon: 13.4050, minZoom: 7, isPrefectureOrMajor: true, names: { ja: 'ベルリン', en: 'Berlin', ko: '베를린', zh: '柏林', zh_tw: '柏林', de: 'Berlin' } },
-  { id: 'madrid', lat: 40.4168, lon: -3.7038, minZoom: 7, isPrefectureOrMajor: true, names: { ja: 'マドリード', en: 'Madrid', ko: '마드리드', zh: '马德里', zh_tw: '馬德里', es: 'Madrid' } },
-  { id: 'newyork', lat: 40.7128, lon: -74.0060, minZoom: 7, isPrefectureOrMajor: true, names: { ja: 'ニューヨーク', en: 'New York', ko: '뉴욕', zh: '纽约', zh_tw: '紐約', es: 'Nueva York', fr: 'New York' } },
-  { id: 'losangeles', lat: 34.0522, lon: -118.2437, minZoom: 7, isPrefectureOrMajor: true, names: { ja: 'ロサンゼルス', en: 'Los Angeles', ko: '로스앤젤레스', zh: '洛杉矶', zh_tw: '洛杉磯' } },
-  { id: 'sydney', lat: -33.8688, lon: 151.2093, minZoom: 7, isPrefectureOrMajor: true, names: { ja: 'シドニー', en: 'Sydney', ko: '시드니', zh: '悉尼', zh_tw: '雪梨' } },
-  { id: 'dubai', lat: 25.2048, lon: 55.2708, minZoom: 7, isPrefectureOrMajor: true, names: { ja: 'ドバイ', en: 'Dubai', ko: '두바이', zh: '迪拜', zh_tw: '杜拜', ar: 'دبي' } },
+  // 日本（都道府県・主要都市）
+  { id: 'hokkaido', lat: 43.4, lon: 142.4, minZoom: 6, names: { ja: '北海道', en: 'Hokkaido', ko: '홋카이도', zh: '北海道', zh_tw: '北海道' } },
+  { id: 'sapporo', lat: 43.0618, lon: 141.3545, minZoom: 8, names: { ja: '札幌', en: 'Sapporo', ko: '삿포로', zh: '札幌', zh_tw: '札幌' } },
+  { id: 'aomori', lat: 40.82, lon: 140.74, minZoom: 7, names: { ja: '青森県', en: 'Aomori', ko: '아오모리', zh: '青森', zh_tw: '青森' } },
+  { id: 'miyagi', lat: 38.27, lon: 140.87, minZoom: 7, names: { ja: '宮城県・仙台', en: 'Miyagi / Sendai', ko: '미야기・센다이', zh: '宫城・仙台', zh_tw: '宮城・仙台' } },
+  { id: 'niigata', lat: 37.90, lon: 139.02, minZoom: 7, names: { ja: '新潟県', en: 'Niigata', ko: '니가타', zh: '新泻', zh_tw: '新潟' } },
+  { id: 'nagano', lat: 36.15, lon: 137.97, minZoom: 7, names: { ja: '長野県', en: 'Nagano', ko: '나가노', zh: '长野', zh_tw: '長野' } },
+  { id: 'ishikawa', lat: 36.59, lon: 136.63, minZoom: 7, names: { ja: '石川県・金沢', en: 'Ishikawa / Kanazawa', ko: '이시카와・가나자와', zh: '石川・金泽', zh_tw: '石川・金澤' } },
+  { id: 'tokyo', lat: 35.68, lon: 139.76, minZoom: 6, names: { ja: '東京都', en: 'Tokyo', ko: '도쿄', zh: '东京', zh_tw: '東京', fr: 'Tokyo', de: 'Tokio', es: 'Tokio', it: 'Tokyo', pt: 'Tóquio', ru: 'Токио', ar: 'طوكيو', hi: 'टोक्यो', th: 'โตเกียว', vi: 'Tokyo', id: 'Tokyo', ms: 'Tokyo', tl: 'Tokyo', tr: 'Tokyo', nl: 'Tokio', pl: 'Tokio', sv: 'Tokyo', uk: 'Токіо' } },
+  { id: 'kanagawa', lat: 35.44, lon: 139.35, minZoom: 8, names: { ja: '神奈川県・横浜', en: 'Kanagawa / Yokohama', ko: '가나가와・요코하마', zh: '神奈川・横滨', zh_tw: '神奈川・橫濱' } },
+  { id: 'chiba', lat: 35.55, lon: 140.25, minZoom: 8, names: { ja: '千葉県', en: 'Chiba', ko: '지바', zh: '千叶', zh_tw: '千葉' } },
+  { id: 'saitama', lat: 35.95, lon: 139.38, minZoom: 8, names: { ja: '埼玉県', en: 'Saitama', ko: '사이타마', zh: '埼玉', zh_tw: '埼玉' } },
+  { id: 'shizuoka', lat: 34.98, lon: 138.38, minZoom: 7, names: { ja: '静岡県', en: 'Shizuoka', ko: '시즈오카', zh: '静冈', zh_tw: '靜岡' } },
+  { id: 'aichi', lat: 35.18, lon: 136.91, minZoom: 7, names: { ja: '愛知県・名古屋', en: 'Aichi / Nagoya', ko: '아이치・나고야', zh: '爱知・名古屋', zh_tw: '愛知・名古屋' } },
+  { id: 'mie', lat: 34.55, lon: 136.50, minZoom: 8, names: { ja: '三重県・伊勢', en: 'Mie / Ise', ko: '미에・이세', zh: '三重・伊势', zh_tw: '三重・伊勢' } },
+  { id: 'shiga', lat: 35.25, lon: 136.12, minZoom: 8, names: { ja: '滋賀県・琵琶湖', en: 'Shiga / Lake Biwa', ko: '시가・비와호', zh: '滋贺・琵琶湖', zh_tw: '滋賀・琵琶湖' } },
+  { id: 'kyoto', lat: 35.02, lon: 135.75, minZoom: 7, names: { ja: '京都府', en: 'Kyoto', ko: '교토', zh: '京都', zh_tw: '京都' } },
+  { id: 'osaka', lat: 34.68, lon: 135.50, minZoom: 7, names: { ja: '大阪府', en: 'Osaka', ko: '오사카', zh: '大阪', zh_tw: '大阪' } },
+  { id: 'hyogo', lat: 34.85, lon: 134.85, minZoom: 8, names: { ja: '兵庫県・神戸', en: 'Hyogo / Kobe', ko: '효고・고베', zh: '兵库・神户', zh_tw: '兵庫・神戶' } },
+  { id: 'nara', lat: 34.45, lon: 135.85, minZoom: 8, names: { ja: '奈良県', en: 'Nara', ko: '나라', zh: '奈良', zh_tw: '奈良' } },
+  { id: 'wakayama', lat: 33.90, lon: 135.40, minZoom: 8, names: { ja: '和歌山県', en: 'Wakayama', ko: '와카야마', zh: '和歌山', zh_tw: '和歌山' } },
+  { id: 'hiroshima', lat: 34.40, lon: 132.46, minZoom: 7, names: { ja: '広島県', en: 'Hiroshima', ko: '히로시마', zh: '广岛', zh_tw: '廣島' } },
+  { id: 'kagawa', lat: 34.25, lon: 133.95, minZoom: 8, names: { ja: '香川県', en: 'Kagawa', ko: '가가와', zh: '香川', zh_tw: '香川' } },
+  { id: 'ehime', lat: 33.75, lon: 132.78, minZoom: 8, names: { ja: '愛媛県', en: 'Ehime', ko: '에히메', zh: '爱媛', zh_tw: '愛媛' } },
+  { id: 'fukuoka', lat: 33.59, lon: 130.40, minZoom: 7, names: { ja: '福岡県', en: 'Fukuoka', ko: '후쿠오카', zh: '福冈', zh_tw: '福岡' } },
+  { id: 'kumamoto', lat: 32.79, lon: 130.74, minZoom: 8, names: { ja: '熊本県', en: 'Kumamoto', ko: '구마모토', zh: '熊本', zh_tw: '熊本' } },
+  { id: 'kagoshima', lat: 31.56, lon: 130.55, minZoom: 7, names: { ja: '鹿児島県', en: 'Kagoshima', ko: '가고시마', zh: '鹿儿岛', zh_tw: '鹿兒島' } },
+  { id: 'okinawa', lat: 26.33, lon: 127.80, minZoom: 7, names: { ja: '沖縄県・那覇', en: 'Okinawa / Naha', ko: '오키나와・나하', zh: '冲绳・那霸', zh_tw: '沖繩・那霸' } },
+
+  // アジア・中東の主要都市
+  { id: 'seoul', lat: 37.5665, lon: 126.9780, minZoom: 6, names: { ja: 'ソウル', en: 'Seoul', ko: '서울', zh: '首尔', zh_tw: '首爾' } },
+  { id: 'busan', lat: 35.1796, lon: 129.0756, minZoom: 7, names: { ja: '釜山', en: 'Busan', ko: '부산', zh: '釜山', zh_tw: '釜山' } },
+  { id: 'jeju', lat: 33.4996, lon: 126.5312, minZoom: 7, names: { ja: '済州', en: 'Jeju', ko: '제주', zh: '济州', zh_tw: '濟州' } },
+  { id: 'beijing', lat: 39.9042, lon: 116.4074, minZoom: 6, names: { ja: '北京', en: 'Beijing', ko: '베이징', zh: '北京', zh_tw: '北京' } },
+  { id: 'shanghai', lat: 31.2304, lon: 121.4737, minZoom: 6, names: { ja: '上海', en: 'Shanghai', ko: '상하이', zh: '上海', zh_tw: '上海' } },
+  { id: 'hongkong', lat: 22.3193, lon: 114.1694, minZoom: 7, names: { ja: '香港', en: 'Hong Kong', ko: '홍콩', zh: '香港', zh_tw: '香港' } },
+  { id: 'taipei', lat: 25.0330, lon: 121.5654, minZoom: 7, names: { ja: '台北', en: 'Taipei', ko: '타이베이', zh: '台北', zh_tw: '臺北' } },
+  { id: 'bangkok', lat: 13.7563, lon: 100.5018, minZoom: 6, names: { ja: 'バンコク', en: 'Bangkok', ko: '방콕', zh: '曼谷', zh_tw: '曼谷', th: 'กรุงเทพมหานคร' } },
+  { id: 'singapore', lat: 1.3521, lon: 103.8198, minZoom: 7, names: { ja: 'シンガポール', en: 'Singapore', ko: '싱가포르', zh: '新加坡', zh_tw: '新加坡' } },
+  { id: 'kualalumpur', lat: 3.1390, lon: 101.6869, minZoom: 7, names: { ja: 'クアラルンプール', en: 'Kuala Lumpur', ko: '쿠알라룸푸르', zh: '吉隆坡', zh_tw: '吉隆坡', ms: 'Kuala Lumpur' } },
+  { id: 'jakarta', lat: -6.2088, lon: 106.8456, minZoom: 6, names: { ja: 'ジャカルタ', en: 'Jakarta', ko: '자카르타', zh: '雅加达', zh_tw: '雅加達', id: 'Jakarta' } },
+  { id: 'bali', lat: -8.3405, lon: 115.0920, minZoom: 7, names: { ja: 'バリ島', en: 'Bali', ko: '발리', zh: '巴厘岛', zh_tw: '峇里島', id: 'Bali' } },
+  { id: 'manila', lat: 14.5995, lon: 120.9842, minZoom: 7, names: { ja: 'マニラ', en: 'Manila', ko: '마닐라', zh: '马尼拉', zh_tw: '馬尼拉', tl: 'Maynila' } },
+  { id: 'hanoi', lat: 21.0285, lon: 105.8542, minZoom: 7, names: { ja: 'ハノイ', en: 'Hanoi', ko: '하노이', zh: '河内', zh_tw: '河內', vi: 'Hà Nội' } },
+  { id: 'hochiminh', lat: 10.8231, lon: 106.6297, minZoom: 7, names: { ja: 'ホーチミン', en: 'Ho Chi Minh City', ko: '호치민', zh: '胡志明市', zh_tw: '胡志明市', vi: 'TP. Hồ Chí Minh' } },
+  { id: 'delhi', lat: 28.6139, lon: 77.2090, minZoom: 6, names: { ja: 'デリー', en: 'New Delhi', ko: '델리', zh: '德里', zh_tw: '德里', hi: 'नई दिल्ली' } },
+  { id: 'dubai', lat: 25.2048, lon: 55.2708, minZoom: 6, names: { ja: 'ドバイ', en: 'Dubai', ko: '두바이', zh: '迪拜', zh_tw: '杜拜', ar: 'دبي' } },
+
+  // ヨーロッパの主要都市
+  { id: 'london', lat: 51.5072, lon: -0.1276, minZoom: 6, names: { ja: 'ロンドン', en: 'London', ko: '런던', zh: '伦敦', zh_tw: '倫敦', fr: 'Londres', de: 'London', es: 'Londres', it: 'Londra', pt: 'Londres', ru: 'Лондон' } },
+  { id: 'paris', lat: 48.8566, lon: 2.3522, minZoom: 6, names: { ja: 'パリ', en: 'Paris', ko: '파리', zh: '巴黎', zh_tw: '巴黎', fr: 'Paris', de: 'Paris', es: 'París', it: 'Parigi', pt: 'Paris', ru: 'Париж' } },
+  { id: 'rome', lat: 41.9028, lon: 12.4964, minZoom: 6, names: { ja: 'ローマ', en: 'Rome', ko: '로마', zh: '罗马', zh_tw: '羅馬', it: 'Roma', fr: 'Rome', es: 'Roma' } },
+  { id: 'milan', lat: 45.4642, lon: 9.1900, minZoom: 7, names: { ja: 'ミラノ', en: 'Milan', ko: '밀라노', zh: '米兰', zh_tw: '米蘭', it: 'Milano' } },
+  { id: 'berlin', lat: 52.5200, lon: 13.4050, minZoom: 6, names: { ja: 'ベルリン', en: 'Berlin', ko: '베를린', zh: '柏林', zh_tw: '柏林', de: 'Berlin' } },
+  { id: 'munich', lat: 48.1351, lon: 11.5820, minZoom: 7, names: { ja: 'ミュンヘン', en: 'Munich', ko: '뮌헨', zh: '慕尼黑', zh_tw: '慕尼黑', de: 'München' } },
+  { id: 'madrid', lat: 40.4168, lon: -3.7038, minZoom: 6, names: { ja: 'マドリード', en: 'Madrid', ko: '마드리드', zh: '马德里', zh_tw: '馬德里', es: 'Madrid' } },
+  { id: 'barcelona', lat: 41.3851, lon: 2.1734, minZoom: 7, names: { ja: 'バルセロナ', en: 'Barcelona', ko: '바르셀로나', zh: '巴塞罗那', zh_tw: '巴塞隆納', es: 'Barcelona' } },
+  { id: 'amsterdam', lat: 52.3676, lon: 4.9041, minZoom: 7, names: { ja: 'アムステルダム', en: 'Amsterdam', ko: '암스테르담', zh: '阿姆斯特丹', zh_tw: '阿姆斯特丹', nl: 'Amsterdam' } },
+  { id: 'zurich', lat: 47.3769, lon: 8.5417, minZoom: 7, names: { ja: 'チューリッヒ', en: 'Zurich', ko: '취리히', zh: '苏黎世', zh_tw: '蘇黎世', de: 'Zürich' } },
+  { id: 'vienna', lat: 48.2082, lon: 16.3738, minZoom: 7, names: { ja: 'ウィーン', en: 'Vienna', ko: '빈', zh: '维也纳', zh_tw: '維也納', de: 'Wien' } },
+  { id: 'stockholm', lat: 59.3293, lon: 18.0686, minZoom: 7, names: { ja: 'ストックホルム', en: 'Stockholm', ko: '스톡홀름', zh: '斯德哥尔摩', zh_tw: '斯德哥爾摩', sv: 'Stockholm' } },
+
+  // 米州・オセアニアの主要都市
+  { id: 'newyork', lat: 40.7128, lon: -74.0060, minZoom: 6, names: { ja: 'ニューヨーク', en: 'New York', ko: '뉴욕', zh: '纽约', zh_tw: '紐約', es: 'Nueva York', fr: 'New York' } },
+  { id: 'losangeles', lat: 34.0522, lon: -118.2437, minZoom: 6, names: { ja: 'ロサンゼルス', en: 'Los Angeles', ko: '로스앤젤레스', zh: '洛杉矶', zh_tw: '洛杉磯' } },
+  { id: 'sanfrancisco', lat: 37.7749, lon: -122.4194, minZoom: 7, names: { ja: 'サンフランシスコ', en: 'San Francisco', ko: '샌프란시스코', zh: '旧金山', zh_tw: '舊金山' } },
+  { id: 'honolulu', lat: 21.3069, lon: -157.8583, minZoom: 7, names: { ja: 'ホノルル', en: 'Honolulu', ko: '호놀룰루', zh: '檀香山', zh_tw: '檀香山' } },
+  { id: 'vancouver', lat: 49.2827, lon: -123.1207, minZoom: 7, names: { ja: 'バンクーバー', en: 'Vancouver', ko: '밴쿠버', zh: '温哥华', zh_tw: '溫哥華' } },
+  { id: 'toronto', lat: 43.6532, lon: -79.3832, minZoom: 7, names: { ja: 'トロント', en: 'Toronto', ko: '토론토', zh: '多伦多', zh_tw: '多倫多' } },
+  { id: 'sydney', lat: -33.8688, lon: 151.2093, minZoom: 6, names: { ja: 'シドニー', en: 'Sydney', ko: '시드니', zh: '悉尼', zh_tw: '雪梨' } },
+  { id: 'melbourne', lat: -37.8136, lon: 144.9631, minZoom: 7, names: { ja: 'メルボルン', en: 'Melbourne', ko: '멜버른', zh: '墨尔本', zh_tw: '墨爾本' } },
+  { id: 'auckland', lat: -36.8485, lon: 174.7633, minZoom: 7, names: { ja: 'オークランド', en: 'Auckland', ko: '오클랜드', zh: '奥克兰', zh_tw: '奧克蘭' } },
 ];
 
 const NG_PATTERNS = [
@@ -378,7 +407,7 @@ export const DICTIONARIES: Record<string, Record<string, string>> = {
     guideFullText: `📖【wap（ワップ）最新操作ガイド】
 
 1️⃣ **マップ画面で地図を見る・探す・絞り込む**
-- 「🗺️ マップ」では、設定した表示言語に合わせて都道府県名・主要都市名が太字で見やすく表示されます。マップを引いたときは表示を絞り込み、近づけたときに地名が表示されます。
+- 「🗺️ マップ」では、設定した表示言語に合わせて日本・海外の都道府県名や主要都市名が太字で見やすく表示されます。タイル先読みと描画最適化により、アップにしたときの読み込みラグも抑えています。
 - 上部の🔍検索バーで都市名や「#タグ」を検索でき、ピンをダブルタップするとズームイン、右下の「🪟」ボタンで段階的にズームアウトできます。
 - 「ピンを絞り込む」ボタンから全6モード（景色・グルメ・雨の日・カフェ・温泉・ショッピング）や「🐕 ペットOK」「🅿️ 駐車場あり」の条件を一括選択でき、「クリア」で全表示に戻せます。右上では「ワールド／フレンド／マイマップ」の表示範囲を切り替えられます。
 - 左上の「☰」から表示言語・マップの色（ホワイト／ダーク／ナチュラル）・ベースの国を変更できます。
@@ -465,7 +494,7 @@ export const DICTIONARIES: Record<string, Record<string, string>> = {
     myQrCode: '📱 My QR Code',
     scanQrCode: '📷 Scan QR Code',
     eulaFullText: `[wap Terms of Service & Location Policy]\nContact: wap.support.official@gmail.com`,
-    guideFullText: `[wap User Guide]\n\n🗺️ Map & Filters: Bold prefecture and city names appear when zoomed in, with filters for 6 categories plus Pets OK and Parking.`
+    guideFullText: `[wap User Guide]\n\n🗺️ Map & Filters: Bold prefecture and city names appear across Japan and abroad with smoother tile caching when zooming in, plus 6 category modes, Pets OK, and Parking filters.`
   },
   ko: {
     step1Title: 'Step 1: 표시 언어 선택',
@@ -539,7 +568,7 @@ export const DICTIONARIES: Record<string, Record<string, string>> = {
     myQrCode: '📱 내 QR코드',
     scanQrCode: '📷 QR코드 스캔',
     eulaFullText: `[wap 이용약관 및 위치정보 정책]\n문의: wap.support.official@gmail.com`,
-    guideFullText: `[wap 사용 가이드]\n\n🗺️ 지도 및 필터: 확대 시 굵은 지명이 표시되며, 6개 카테고리 외에 반려동물 OK, 주차장 있음 필터를 지원합니다.`
+    guideFullText: `[wap 사용 가이드]\n\n🗺️ 지도 및 필터: 국내외 주요 도시와 지역명이 굵게 표시되며 확대 시 끊김을 줄였고, 6개 카테고리 외에 반려동물 OK, 주차장 있음 필터를 지원합니다.`
   },
   zh: {
     step1Title: 'Step 1: 选择显示语言',
@@ -1520,7 +1549,7 @@ function escapeHtmlAttr(str: string): string {
 }
 
 // ==========================================
-// 2. Leaflet コンポーネント（都道府県・都市名を大きく太字表示）
+// 2. Leaflet コンポーネント（高速タイル先読み＋国内外太字地名）
 // ==========================================
 const LeafletMapComponent = ({
   spots,
@@ -1553,6 +1582,7 @@ const LeafletMapComponent = ({
   const labelLayerRef = useRef<any>(null);
   const markerLayerRef = useRef<any>(null);
   const leafletLibRef = useRef<any>(null);
+  const thumbCacheRef = useRef<Record<string, string>>({});
   const onMoveEndRef = useRef(onMoveEnd);
   const onSelectSpotRef = useRef(onSelectSpot);
   const onDoubleTapRef = useRef(onDoubleTap);
@@ -1565,6 +1595,8 @@ const LeafletMapComponent = ({
   const [currentZoomForCluster, setCurrentZoomForCluster] = useState<number>(zoom);
   const bgColor = getMapContainerBgColor(theme);
   const tileConfig = useMemo(() => getLeafletTileConfig(theme), [theme]);
+
+  thumbCacheRef.current = thumbCache;
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
@@ -1581,7 +1613,7 @@ const LeafletMapComponent = ({
   useEffect(() => {
     spots.forEach((spot) => {
       const url = resolveMediaSrc(spot.thumbUrl, spot.fileUrl);
-      if (!url || thumbCache[url]) return;
+      if (!url || thumbCacheRef.current[url]) return;
 
       const img = new Image();
       img.crossOrigin = 'anonymous';
@@ -1596,24 +1628,25 @@ const LeafletMapComponent = ({
             ctx.fillRect(0, 0, 64, 64);
             ctx.drawImage(img, 0, 0, 64, 64);
             const dataUri = canvas.toDataURL('image/jpeg', 0.9);
-            setThumbCache((prev) => ({ ...prev, [url]: dataUri }));
+            setThumbCache((prev) => (prev[url] ? prev : { ...prev, [url]: dataUri }));
           }
         } catch {
-          setThumbCache((prev) => ({ ...prev, [url]: url }));
+          setThumbCache((prev) => (prev[url] ? prev : { ...prev, [url]: url }));
         }
       };
       img.onerror = () => {
-        setThumbCache((prev) => ({ ...prev, [url]: url }));
+        setThumbCache((prev) => (prev[url] ? prev : { ...prev, [url]: url }));
       };
       img.src = url;
     });
-  }, [spots, thumbCache]);
+  }, [spots]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !mapRef.current) return;
 
     let isCancelled = false;
     let resizeObserver: ResizeObserver | null = null;
+    let rafId: number | null = null;
 
     const setupMap = async () => {
       const LModule = await import('leaflet');
@@ -1630,12 +1663,19 @@ const LeafletMapComponent = ({
         zoomControl: false,
         attributionControl: false,
         doubleClickZoom: false,
+        preferCanvas: true,
+        zoomSnap: 1,
+        wheelPxPerZoomLevel: 90,
       });
 
       mapInstanceRef.current = map;
 
       const layer = L.tileLayer(tileConfig.url, {
         maxZoom: 19,
+        keepBuffer: 6,
+        updateWhenZooming: false,
+        updateWhenIdle: false,
+        updateInterval: 80,
       }).addTo(map);
       tileLayerRef.current = layer;
 
@@ -1645,12 +1685,20 @@ const LeafletMapComponent = ({
       const markerGroup = L.layerGroup().addTo(map);
       markerLayerRef.current = markerGroup;
 
-      map.on('moveend', () => {
-        const c = map.getCenter();
-        const z = map.getZoom();
-        setCurrentZoomForCluster(z);
-        onMoveEndRef.current([c.lat, c.lng], z);
-      });
+      const syncViewportState = () => {
+        if (rafId !== null) return;
+        rafId = requestAnimationFrame(() => {
+          rafId = null;
+          if (!mapInstanceRef.current || isCancelled) return;
+          const c = mapInstanceRef.current.getCenter();
+          const z = mapInstanceRef.current.getZoom();
+          setCurrentZoomForCluster(z);
+          onMoveEndRef.current([c.lat, c.lng], z);
+        });
+      };
+
+      map.on('zoomend', syncViewportState);
+      map.on('moveend', syncViewportState);
 
       map.on('dblclick', (e: any) => {
         if (e?.latlng) {
@@ -1661,7 +1709,7 @@ const LeafletMapComponent = ({
       if (typeof ResizeObserver !== 'undefined' && mapRef.current) {
         resizeObserver = new ResizeObserver(() => {
           if (mapInstanceRef.current) {
-            mapInstanceRef.current.invalidateSize();
+            mapInstanceRef.current.invalidateSize({ debounceMoveend: true });
           }
         });
         resizeObserver.observe(mapRef.current);
@@ -1671,13 +1719,16 @@ const LeafletMapComponent = ({
         if (!isCancelled && mapInstanceRef.current) {
           mapInstanceRef.current.invalidateSize();
         }
-      }, 120);
+      }, 80);
     };
 
     setupMap();
 
     return () => {
       isCancelled = true;
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+      }
       if (resizeObserver) {
         resizeObserver.disconnect();
       }
@@ -1701,6 +1752,10 @@ const LeafletMapComponent = ({
     } else {
       tileLayerRef.current = L.tileLayer(tileConfig.url, {
         maxZoom: 19,
+        keepBuffer: 6,
+        updateWhenZooming: false,
+        updateWhenIdle: false,
+        updateInterval: 80,
       }).addTo(map);
     }
   }, [tileConfig.url]);
@@ -1710,17 +1765,17 @@ const LeafletMapComponent = ({
     if (!map) return;
     setTimeout(() => {
       map.invalidateSize();
-    }, 80);
+    }, 60);
   }, [theme, isVisibleTab]);
 
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map || !targetCenter || targetZoom === null) return;
-    map.setView([targetCenter[0], targetCenter[1]], targetZoom, { animate: true });
+    map.setView([targetCenter[0], targetCenter[1]], targetZoom, { animate: true, duration: 0.25 });
     setCurrentZoomForCluster(targetZoom);
   }, [targetCenter, targetZoom]);
 
-  // 都道府県名・都市名を太字・大きめサイズで表示（引きズーム時は非表示）
+  // 日本・海外の都道府県・都市名を太字・大きめで描画（引きズーム時は非表示）
   useEffect(() => {
     const L = leafletLibRef.current;
     const labelGroup = labelLayerRef.current;
@@ -1764,7 +1819,7 @@ const LeafletMapComponent = ({
       seenLabels.add(label);
 
       const safeLabel = escapeHtmlAttr(label);
-      const fontSize = activeZoom >= 9 ? '13.5px' : '12.5px';
+      const fontSize = activeZoom >= 9 ? '14px' : '12.5px';
       const icon = L.divIcon({
         html: `<div style="font-size:${fontSize};font-weight:900;letter-spacing:0.02em;color:${textColor};background:${haloColor};padding:2px 8px;border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,0.14);white-space:nowrap;pointer-events:none;transform:translate(-50%,-50%);border:1.5px solid rgba(100,116,139,0.35);">${safeLabel}</div>`,
         className: 'wap-lang-city-label',
@@ -1854,7 +1909,10 @@ const LeafletMapComponent = ({
         }
         .wap-leaflet-tile-pane .leaflet-tile-pane {
           filter: ${tileConfig.filterCss};
-          transition: filter 0.25s ease;
+          will-change: transform;
+        }
+        .wap-leaflet-tile-pane .leaflet-tile {
+          will-change: transform;
         }
       `}</style>
       <div
