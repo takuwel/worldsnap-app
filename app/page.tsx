@@ -112,6 +112,7 @@ export interface Spot {
   category: ViewCategory;
   scopes: DisplayScope[];
   hasParking?: boolean;
+  isPetFriendly?: boolean;
   tags?: string[];
   comments?: CommentItem[];
   reportCount?: number;
@@ -131,6 +132,7 @@ export interface PendingUploadItem {
   title: string;
   description: string;
   hasParking: boolean;
+  isPetFriendly: boolean;
 }
 
 export interface PlaceSuggestion {
@@ -145,34 +147,56 @@ interface LocalizedPlaceLabel {
   lat: number;
   lon: number;
   minZoom: number;
+  isPrefectureOrMajor?: boolean;
   names: Record<string, string>;
 }
 
 const MAJOR_COUNTRY_LABEL_CODES = ['JP', 'CN', 'KR', 'TW', 'TH', 'VN', 'SG', 'MY', 'ID', 'PH', 'IN', 'AE', 'FR', 'ES', 'IT', 'GB', 'DE', 'US', 'CA', 'BR', 'AU', 'NZ'];
 
-// マップを引いたときは表示せず、近づけた（ズームインした）ときのみ表示する地名データ（重複なし）
+// 都道府県名・主要都市名を太字・大きめで表示するためのラベルデータ（重複なし）
 const LOCALIZED_PLACE_LABELS: LocalizedPlaceLabel[] = [
-  { id: 'tokyo', lat: 35.6762, lon: 139.6503, minZoom: 8, names: { ja: '東京', en: 'Tokyo', ko: '도쿄', zh: '东京', zh_tw: '東京', fr: 'Tokyo', de: 'Tokio', es: 'Tokio', it: 'Tokyo', pt: 'Tóquio', ru: 'Токио', ar: 'طوكيو', hi: 'टोक्यो', th: 'โตเกียว', vi: 'Tokyo', id: 'Tokyo', ms: 'Tokyo', tl: 'Tokyo', tr: 'Tokyo', nl: 'Tokio', pl: 'Tokio', sv: 'Tokyo', uk: 'Токіо' } },
-  { id: 'osaka', lat: 34.6937, lon: 135.5023, minZoom: 9, names: { ja: '大阪', en: 'Osaka', ko: '오사카', zh: '大阪', zh_tw: '大阪' } },
-  { id: 'kyoto', lat: 35.0116, lon: 135.7681, minZoom: 9, names: { ja: '京都', en: 'Kyoto', ko: '교토', zh: '京都', zh_tw: '京都' } },
-  { id: 'sapporo', lat: 43.0618, lon: 141.3545, minZoom: 8, names: { ja: '札幌', en: 'Sapporo', ko: '삿포로', zh: '札幌', zh_tw: '札幌' } },
-  { id: 'fukuoka', lat: 33.5902, lon: 130.4017, minZoom: 9, names: { ja: '福岡', en: 'Fukuoka', ko: '후쿠오카', zh: '福冈', zh_tw: '福岡' } },
-  { id: 'seoul', lat: 37.5665, lon: 126.9780, minZoom: 8, names: { ja: 'ソウル', en: 'Seoul', ko: '서울', zh: '首尔', zh_tw: '首爾' } },
-  { id: 'busan', lat: 35.1796, lon: 129.0756, minZoom: 9, names: { ja: '釜山', en: 'Busan', ko: '부산', zh: '釜山', zh_tw: '釜山' } },
-  { id: 'beijing', lat: 39.9042, lon: 116.4074, minZoom: 8, names: { ja: '北京', en: 'Beijing', ko: '베이징', zh: '北京', zh_tw: '北京' } },
-  { id: 'shanghai', lat: 31.2304, lon: 121.4737, minZoom: 8, names: { ja: '上海', en: 'Shanghai', ko: '상하이', zh: '上海', zh_tw: '上海' } },
-  { id: 'taipei', lat: 25.0330, lon: 121.5654, minZoom: 9, names: { ja: '台北', en: 'Taipei', ko: '타이베이', zh: '台北', zh_tw: '臺北' } },
-  { id: 'bangkok', lat: 13.7563, lon: 100.5018, minZoom: 8, names: { ja: 'バンコク', en: 'Bangkok', ko: '방콕', zh: '曼谷', zh_tw: '曼谷', th: 'กรุงเทพมหานคร' } },
-  { id: 'singapore', lat: 1.3521, lon: 103.8198, minZoom: 9, names: { ja: 'シンガポール', en: 'Singapore', ko: '싱가포르', zh: '新加坡', zh_tw: '新加坡' } },
-  { id: 'london', lat: 51.5072, lon: -0.1276, minZoom: 8, names: { ja: 'ロンドン', en: 'London', ko: '런던', zh: '伦敦', zh_tw: '倫敦', fr: 'Londres', de: 'London', es: 'Londres', it: 'Londra', pt: 'Londres', ru: 'Лондон' } },
-  { id: 'paris', lat: 48.8566, lon: 2.3522, minZoom: 8, names: { ja: 'パリ', en: 'Paris', ko: '파리', zh: '巴黎', zh_tw: '巴黎', fr: 'Paris', de: 'Paris', es: 'París', it: 'Parigi', pt: 'Paris', ru: 'Париж' } },
-  { id: 'rome', lat: 41.9028, lon: 12.4964, minZoom: 8, names: { ja: 'ローマ', en: 'Rome', ko: '로마', zh: '罗马', zh_tw: '羅馬', it: 'Roma', fr: 'Rome', es: 'Roma' } },
-  { id: 'berlin', lat: 52.5200, lon: 13.4050, minZoom: 8, names: { ja: 'ベルリン', en: 'Berlin', ko: '베를린', zh: '柏林', zh_tw: '柏林', de: 'Berlin' } },
-  { id: 'madrid', lat: 40.4168, lon: -3.7038, minZoom: 8, names: { ja: 'マドリード', en: 'Madrid', ko: '마드리드', zh: '马德里', zh_tw: '馬德里', es: 'Madrid' } },
-  { id: 'newyork', lat: 40.7128, lon: -74.0060, minZoom: 8, names: { ja: 'ニューヨーク', en: 'New York', ko: '뉴욕', zh: '纽约', zh_tw: '紐約', es: 'Nueva York', fr: 'New York' } },
-  { id: 'losangeles', lat: 34.0522, lon: -118.2437, minZoom: 8, names: { ja: 'ロサンゼルス', en: 'Los Angeles', ko: '로스앤젤레스', zh: '洛杉矶', zh_tw: '洛杉磯' } },
-  { id: 'sydney', lat: -33.8688, lon: 151.2093, minZoom: 8, names: { ja: 'シドニー', en: 'Sydney', ko: '시드니', zh: '悉尼', zh_tw: '雪梨' } },
-  { id: 'dubai', lat: 25.2048, lon: 55.2708, minZoom: 8, names: { ja: 'ドバイ', en: 'Dubai', ko: '두바이', zh: '迪拜', zh_tw: '杜拜', ar: 'دبي' } },
+  { id: 'hokkaido', lat: 43.4, lon: 142.4, minZoom: 6, isPrefectureOrMajor: true, names: { ja: '北海道', en: 'Hokkaido', ko: '홋카이도', zh: '北海道', zh_tw: '北海道' } },
+  { id: 'aomori', lat: 40.82, lon: 140.74, minZoom: 7, isPrefectureOrMajor: true, names: { ja: '青森県', en: 'Aomori', ko: '아오모리', zh: '青森', zh_tw: '青森' } },
+  { id: 'miyagi', lat: 38.27, lon: 140.87, minZoom: 7, isPrefectureOrMajor: true, names: { ja: '宮城県・仙台', en: 'Miyagi / Sendai', ko: '미야기・센다이', zh: '宫城・仙台', zh_tw: '宮城・仙台' } },
+  { id: 'niigata', lat: 37.90, lon: 139.02, minZoom: 7, isPrefectureOrMajor: true, names: { ja: '新潟県', en: 'Niigata', ko: '니가타', zh: '新泻', zh_tw: '新潟' } },
+  { id: 'nagano', lat: 36.15, lon: 137.97, minZoom: 7, isPrefectureOrMajor: true, names: { ja: '長野県', en: 'Nagano', ko: '나가노', zh: '长野', zh_tw: '長野' } },
+  { id: 'ishikawa', lat: 36.59, lon: 136.63, minZoom: 7, isPrefectureOrMajor: true, names: { ja: '石川県・金沢', en: 'Ishikawa / Kanazawa', ko: '이시카와・가나자와', zh: '石川・金泽', zh_tw: '石川・金澤' } },
+  { id: 'tokyo', lat: 35.68, lon: 139.76, minZoom: 6, isPrefectureOrMajor: true, names: { ja: '東京都', en: 'Tokyo', ko: '도쿄', zh: '东京', zh_tw: '東京', fr: 'Tokyo', de: 'Tokio', es: 'Tokio', it: 'Tokyo', pt: 'Tóquio', ru: 'Токио', ar: 'طوكيو', hi: 'टोक्यो', th: 'โตเกียว', vi: 'Tokyo', id: 'Tokyo', ms: 'Tokyo', tl: 'Tokyo', tr: 'Tokyo', nl: 'Tokio', pl: 'Tokio', sv: 'Tokyo', uk: 'Токіо' } },
+  { id: 'kanagawa', lat: 35.44, lon: 139.35, minZoom: 8, isPrefectureOrMajor: true, names: { ja: '神奈川県・横浜', en: 'Kanagawa / Yokohama', ko: '가나가와・요코하마', zh: '神奈川・横滨', zh_tw: '神奈川・橫濱' } },
+  { id: 'chiba', lat: 35.55, lon: 140.25, minZoom: 8, isPrefectureOrMajor: true, names: { ja: '千葉県', en: 'Chiba', ko: '지바', zh: '千叶', zh_tw: '千葉' } },
+  { id: 'saitama', lat: 35.95, lon: 139.38, minZoom: 8, isPrefectureOrMajor: true, names: { ja: '埼玉県', en: 'Saitama', ko: '사이타마', zh: '埼玉', zh_tw: '埼玉' } },
+  { id: 'shizuoka', lat: 34.98, lon: 138.38, minZoom: 7, isPrefectureOrMajor: true, names: { ja: '静岡県', en: 'Shizuoka', ko: '시즈오카', zh: '静冈', zh_tw: '靜岡' } },
+  { id: 'aichi', lat: 35.18, lon: 136.91, minZoom: 7, isPrefectureOrMajor: true, names: { ja: '愛知県・名古屋', en: 'Aichi / Nagoya', ko: '아이치・나고야', zh: '爱知・名古屋', zh_tw: '愛知・名古屋' } },
+  { id: 'mie', lat: 34.55, lon: 136.50, minZoom: 8, isPrefectureOrMajor: true, names: { ja: '三重県・伊勢', en: 'Mie / Ise', ko: '미에・이세', zh: '三重・伊势', zh_tw: '三重・伊勢' } },
+  { id: 'shiga', lat: 35.25, lon: 136.12, minZoom: 8, isPrefectureOrMajor: true, names: { ja: '滋賀県・琵琶湖', en: 'Shiga / Lake Biwa', ko: '시가・비와호', zh: '滋贺・琵琶湖', zh_tw: '滋賀・琵琶湖' } },
+  { id: 'kyoto', lat: 35.02, lon: 135.75, minZoom: 7, isPrefectureOrMajor: true, names: { ja: '京都府', en: 'Kyoto', ko: '교토', zh: '京都', zh_tw: '京都' } },
+  { id: 'osaka', lat: 34.68, lon: 135.50, minZoom: 7, isPrefectureOrMajor: true, names: { ja: '大阪府', en: 'Osaka', ko: '오사카', zh: '大阪', zh_tw: '大阪' } },
+  { id: 'hyogo', lat: 34.85, lon: 134.85, minZoom: 8, isPrefectureOrMajor: true, names: { ja: '兵庫県・神戸', en: 'Hyogo / Kobe', ko: '효고・고베', zh: '兵库・神户', zh_tw: '兵庫・神戶' } },
+  { id: 'nara', lat: 34.45, lon: 135.85, minZoom: 8, isPrefectureOrMajor: true, names: { ja: '奈良県', en: 'Nara', ko: '나라', zh: '奈良', zh_tw: '奈良' } },
+  { id: 'wakayama', lat: 33.90, lon: 135.40, minZoom: 8, isPrefectureOrMajor: true, names: { ja: '和歌山県', en: 'Wakayama', ko: '와카야마', zh: '和歌山', zh_tw: '和歌山' } },
+  { id: 'hiroshima', lat: 34.40, lon: 132.46, minZoom: 7, isPrefectureOrMajor: true, names: { ja: '広島県', en: 'Hiroshima', ko: '히로시마', zh: '广岛', zh_tw: '廣島' } },
+  { id: 'kagawa', lat: 34.25, lon: 133.95, minZoom: 8, isPrefectureOrMajor: true, names: { ja: '香川県', en: 'Kagawa', ko: '가가와', zh: '香川', zh_tw: '香川' } },
+  { id: 'ehime', lat: 33.75, lon: 132.78, minZoom: 8, isPrefectureOrMajor: true, names: { ja: '愛媛県', en: 'Ehime', ko: '에히메', zh: '爱媛', zh_tw: '愛媛' } },
+  { id: 'fukuoka', lat: 33.59, lon: 130.40, minZoom: 7, isPrefectureOrMajor: true, names: { ja: '福岡県', en: 'Fukuoka', ko: '후쿠오카', zh: '福冈', zh_tw: '福岡' } },
+  { id: 'kumamoto', lat: 32.79, lon: 130.74, minZoom: 8, isPrefectureOrMajor: true, names: { ja: '熊本県', en: 'Kumamoto', ko: '구마모토', zh: '熊本', zh_tw: '熊本' } },
+  { id: 'kagoshima', lat: 31.56, lon: 130.55, minZoom: 7, isPrefectureOrMajor: true, names: { ja: '鹿児島県', en: 'Kagoshima', ko: '가고시마', zh: '鹿儿岛', zh_tw: '鹿兒島' } },
+  { id: 'okinawa', lat: 26.33, lon: 127.80, minZoom: 7, isPrefectureOrMajor: true, names: { ja: '沖縄県・那覇', en: 'Okinawa / Naha', ko: '오키나와・나하', zh: '冲绳・那霸', zh_tw: '沖繩・那霸' } },
+  { id: 'seoul', lat: 37.5665, lon: 126.9780, minZoom: 7, isPrefectureOrMajor: true, names: { ja: 'ソウル', en: 'Seoul', ko: '서울', zh: '首尔', zh_tw: '首爾' } },
+  { id: 'busan', lat: 35.1796, lon: 129.0756, minZoom: 8, isPrefectureOrMajor: true, names: { ja: '釜山', en: 'Busan', ko: '부산', zh: '釜山', zh_tw: '釜山' } },
+  { id: 'beijing', lat: 39.9042, lon: 116.4074, minZoom: 7, isPrefectureOrMajor: true, names: { ja: '北京', en: 'Beijing', ko: '베이징', zh: '北京', zh_tw: '北京' } },
+  { id: 'shanghai', lat: 31.2304, lon: 121.4737, minZoom: 7, isPrefectureOrMajor: true, names: { ja: '上海', en: 'Shanghai', ko: '상하이', zh: '上海', zh_tw: '上海' } },
+  { id: 'taipei', lat: 25.0330, lon: 121.5654, minZoom: 8, isPrefectureOrMajor: true, names: { ja: '台北', en: 'Taipei', ko: '타이베이', zh: '台北', zh_tw: '臺北' } },
+  { id: 'bangkok', lat: 13.7563, lon: 100.5018, minZoom: 7, isPrefectureOrMajor: true, names: { ja: 'バンコク', en: 'Bangkok', ko: '방콕', zh: '曼谷', zh_tw: '曼谷', th: 'กรุงเทพมหานคร' } },
+  { id: 'singapore', lat: 1.3521, lon: 103.8198, minZoom: 8, isPrefectureOrMajor: true, names: { ja: 'シンガポール', en: 'Singapore', ko: '싱가포르', zh: '新加坡', zh_tw: '新加坡' } },
+  { id: 'london', lat: 51.5072, lon: -0.1276, minZoom: 7, isPrefectureOrMajor: true, names: { ja: 'ロンドン', en: 'London', ko: '런던', zh: '伦敦', zh_tw: '倫敦', fr: 'Londres', de: 'London', es: 'Londres', it: 'Londra', pt: 'Londres', ru: 'Лондон' } },
+  { id: 'paris', lat: 48.8566, lon: 2.3522, minZoom: 7, isPrefectureOrMajor: true, names: { ja: 'パリ', en: 'Paris', ko: '파리', zh: '巴黎', zh_tw: '巴黎', fr: 'Paris', de: 'Paris', es: 'París', it: 'Parigi', pt: 'Paris', ru: 'Париж' } },
+  { id: 'rome', lat: 41.9028, lon: 12.4964, minZoom: 7, isPrefectureOrMajor: true, names: { ja: 'ローマ', en: 'Rome', ko: '로마', zh: '罗马', zh_tw: '羅馬', it: 'Roma', fr: 'Rome', es: 'Roma' } },
+  { id: 'berlin', lat: 52.5200, lon: 13.4050, minZoom: 7, isPrefectureOrMajor: true, names: { ja: 'ベルリン', en: 'Berlin', ko: '베를린', zh: '柏林', zh_tw: '柏林', de: 'Berlin' } },
+  { id: 'madrid', lat: 40.4168, lon: -3.7038, minZoom: 7, isPrefectureOrMajor: true, names: { ja: 'マドリード', en: 'Madrid', ko: '마드리드', zh: '马德里', zh_tw: '馬德里', es: 'Madrid' } },
+  { id: 'newyork', lat: 40.7128, lon: -74.0060, minZoom: 7, isPrefectureOrMajor: true, names: { ja: 'ニューヨーク', en: 'New York', ko: '뉴욕', zh: '纽约', zh_tw: '紐約', es: 'Nueva York', fr: 'New York' } },
+  { id: 'losangeles', lat: 34.0522, lon: -118.2437, minZoom: 7, isPrefectureOrMajor: true, names: { ja: 'ロサンゼルス', en: 'Los Angeles', ko: '로스앤젤레스', zh: '洛杉矶', zh_tw: '洛杉磯' } },
+  { id: 'sydney', lat: -33.8688, lon: 151.2093, minZoom: 7, isPrefectureOrMajor: true, names: { ja: 'シドニー', en: 'Sydney', ko: '시드니', zh: '悉尼', zh_tw: '雪梨' } },
+  { id: 'dubai', lat: 25.2048, lon: 55.2708, minZoom: 7, isPrefectureOrMajor: true, names: { ja: 'ドバイ', en: 'Dubai', ko: '두바이', zh: '迪拜', zh_tw: '杜拜', ar: 'دبي' } },
 ];
 
 const NG_PATTERNS = [
@@ -292,6 +316,8 @@ export const DICTIONARIES: Record<string, Record<string, string>> = {
     cafe: 'カフェ',
     onsen: '温泉',
     shopping: 'ショッピング',
+    petOk: 'ペットOK',
+    parkingOk: '駐車場あり',
     myMap: 'マイマップ',
     friends: 'フレンド',
     world: 'ワールド',
@@ -352,20 +378,20 @@ export const DICTIONARIES: Record<string, Record<string, string>> = {
     guideFullText: `📖【wap（ワップ）最新操作ガイド】
 
 1️⃣ **マップ画面で地図を見る・探す・絞り込む**
-- 「🗺️ マップ」では、設定した表示言語に合わせて国名・地域・主要都市の地名表示や検索結果が統一されます。マップを引いたときは表示を絞り込み、近づけたときに都市名などが表示されます。
+- 「🗺️ マップ」では、設定した表示言語に合わせて都道府県名・主要都市名が太字で見やすく表示されます。マップを引いたときは表示を絞り込み、近づけたときに地名が表示されます。
 - 上部の🔍検索バーで都市名や「#タグ」を検索でき、ピンをダブルタップするとズームイン、右下の「🪟」ボタンで段階的にズームアウトできます。
-- 「ピンを絞り込む」ボタンから全6モード（景色・グルメ・雨の日・カフェ・温泉・ショッピング）を一括選択でき、「クリア」で全表示に戻せます。右上では「ワールド／フレンド／マイマップ」の表示範囲を切り替えられます。
+- 「ピンを絞り込む」ボタンから全6モード（景色・グルメ・雨の日・カフェ・温泉・ショッピング）や「🐕 ペットOK」「🅿️ 駐車場あり」の条件を一括選択でき、「クリア」で全表示に戻せます。右上では「ワールド／フレンド／マイマップ」の表示範囲を切り替えられます。
 - 左上の「☰」から表示言語・マップの色（ホワイト／ダーク／ナチュラル）・ベースの国を変更できます。
 
 2️⃣ **写真・動画を投稿する**
 - 「📷＋ 写真/動画を追加」から写真や動画を選ぶと、EXIF位置情報がある場合は自動で位置がセットされます（※「地名・住所検索」でも場所を指定できます）。
 - 複数枚・複数本を選んだ場合は1つの投稿にまとめられ、「＋ 写真・動画を追加する」で後から追加したり、「✏️ キャプションを分けて入力する」で1枚ずつタイトル・メモを変えることもできます。
-- プレビュー画面では**2本指のピンチイン・アウトとドラッグ**で拡大・位置調整ができ、枠外にズレても自動で安全な枠内に戻ります。「🅿️ 駐車場あり」もチェック可能です。
+- プレビュー画面では**2本指のピンチイン・アウトとドラッグ**で拡大・位置調整ができ、枠外にズレても自動で安全な枠内に戻ります。「🅿️ 駐車場あり」「🐕 ペットOK」もチェック可能です。
 
 3️⃣ **タイムライン・ランキング・マイページ**
 - 「🗓️ タイムライン」ではベース国の投稿が優先表示され、上下スワイプで次の投稿へ進めます。コメント欄を開いている間は誤スクロールを防ぎます。
 - 「🏆 ランキング」では人気スポットをチェックでき、経路案内は「🧭 Googleマップで経路案内」からGoogleマップへスムーズに連携できます。
-- 「👤 マイページ」ではプロフィール編集・投稿一覧・月送り対応の「旅のログ カレンダー」・保存済み・称号・QRコードによるフレンド追加が使えます。`
+- 「👤 マイページ」では「✏️ プロフィール編集」・投稿一覧・月送り対応の「旅のログ カレンダー」・保存済み・称号・QRコードによるフレンド追加が使えます。`
   },
   en: {
     step1Title: 'Step 1: Select Language',
@@ -393,6 +419,8 @@ export const DICTIONARIES: Record<string, Record<string, string>> = {
     cafe: 'Cafe',
     onsen: 'Onsen',
     shopping: 'Shopping',
+    petOk: 'Pets OK',
+    parkingOk: 'Parking',
     myMap: 'My Map',
     friends: 'Friends',
     world: 'World',
@@ -437,7 +465,7 @@ export const DICTIONARIES: Record<string, Record<string, string>> = {
     myQrCode: '📱 My QR Code',
     scanQrCode: '📷 Scan QR Code',
     eulaFullText: `[wap Terms of Service & Location Policy]\nContact: wap.support.official@gmail.com`,
-    guideFullText: `[wap User Guide]\n\n🗺️ Map & Language: Place names and search results follow your selected display language, with city labels appearing when zoomed in and minimal labels when zoomed out, alongside profile editing, 6 category modes, pinch-zoom-drag preview, travel log calendar, and QR friend sharing.`
+    guideFullText: `[wap User Guide]\n\n🗺️ Map & Filters: Bold prefecture and city names appear when zoomed in, with filters for 6 categories plus Pets OK and Parking.`
   },
   ko: {
     step1Title: 'Step 1: 표시 언어 선택',
@@ -465,6 +493,8 @@ export const DICTIONARIES: Record<string, Record<string, string>> = {
     cafe: '카페',
     onsen: '온천',
     shopping: '쇼핑',
+    petOk: '반려동물 OK',
+    parkingOk: '주차장 있음',
     myMap: '내 지도',
     friends: '친구',
     world: '전체',
@@ -509,7 +539,7 @@ export const DICTIONARIES: Record<string, Record<string, string>> = {
     myQrCode: '📱 내 QR코드',
     scanQrCode: '📷 QR코드 스캔',
     eulaFullText: `[wap 이용약관 및 위치정보 정책]\n문의: wap.support.official@gmail.com`,
-    guideFullText: `[wap 사용 가이드]\n\n🗺️ 언어 통일 및 기능: 선택한 표시 언어로 지명과 검색 결과가 통일되며, 확대 시 지명이 표시되고 축소 시 깔끔하게 정리됩니다. 프로필 편집, 6개 모드 필터, 핀치/드래그 미리보기, 여행 로그 캘린더, QR 친구 추가를 지원합니다.`
+    guideFullText: `[wap 사용 가이드]\n\n🗺️ 지도 및 필터: 확대 시 굵은 지명이 표시되며, 6개 카테고리 외에 반려동물 OK, 주차장 있음 필터를 지원합니다.`
   },
   zh: {
     step1Title: 'Step 1: 选择显示语言',
@@ -537,6 +567,8 @@ export const DICTIONARIES: Record<string, Record<string, string>> = {
     cafe: '咖啡',
     onsen: '温泉',
     shopping: '购物',
+    petOk: '可带宠物',
+    parkingOk: '有停车场',
     myMap: '我的地图',
     friends: '好友',
     world: '世界',
@@ -578,6 +610,8 @@ export const DICTIONARIES: Record<string, Record<string, string>> = {
     cafe: '咖啡',
     onsen: '溫泉',
     shopping: '購物',
+    petOk: '可帶寵物',
+    parkingOk: '有停車場',
     myMap: '我的地圖',
     friends: '好友',
     world: '世界',
@@ -608,6 +642,8 @@ export const DICTIONARIES: Record<string, Record<string, string>> = {
     cafe: 'Café',
     onsen: 'Onsen',
     shopping: 'Compras',
+    petOk: 'Mascotas OK',
+    parkingOk: 'Parking',
     myMap: 'Mi Mapa',
     friends: 'Amigos',
     world: 'Mundo',
@@ -637,6 +673,8 @@ export const DICTIONARIES: Record<string, Record<string, string>> = {
     cafe: 'Café',
     onsen: 'Onsen',
     shopping: 'Shopping',
+    petOk: 'Animaux OK',
+    parkingOk: 'Parking',
     myMap: 'Ma Carte',
     friends: 'Amis',
     world: 'Monde',
@@ -666,6 +704,8 @@ export const DICTIONARIES: Record<string, Record<string, string>> = {
     cafe: 'Café',
     onsen: 'Onsen',
     shopping: 'Shopping',
+    petOk: 'Haustiere OK',
+    parkingOk: 'Parkplatz',
     myMap: 'Meine Karte',
     friends: 'Freunde',
     world: 'Welt',
@@ -695,6 +735,8 @@ export const DICTIONARIES: Record<string, Record<string, string>> = {
     cafe: 'Café',
     onsen: 'Onsen',
     shopping: 'Compras',
+    petOk: 'Pets OK',
+    parkingOk: 'Estacionamento',
     myMap: 'Meu Mapa',
     friends: 'Amigos',
     world: 'Mundo',
@@ -724,6 +766,8 @@ export const DICTIONARIES: Record<string, Record<string, string>> = {
     cafe: 'Caffè',
     onsen: 'Onsen',
     shopping: 'Shopping',
+    petOk: 'Animali OK',
+    parkingOk: 'Parcheggio',
     myMap: 'La Mia Mappa',
     friends: 'Amici',
     world: 'Mondo',
@@ -753,6 +797,8 @@ export const DICTIONARIES: Record<string, Record<string, string>> = {
     cafe: 'Кафе',
     onsen: 'Онсэн',
     shopping: 'Шоппинг',
+    petOk: 'Можно с питомцами',
+    parkingOk: 'Есть парковка',
     myMap: 'Моя карта',
     friends: 'Друзья',
     world: 'Мир',
@@ -782,6 +828,8 @@ export const DICTIONARIES: Record<string, Record<string, string>> = {
     cafe: 'مقهى',
     onsen: 'ينابيع',
     shopping: 'تسوق',
+    petOk: 'مسموح بالحيوانات',
+    parkingOk: 'موقف سيارات',
     myMap: 'خريطتي',
     friends: 'الأصدقاء',
     world: 'العالم',
@@ -811,6 +859,8 @@ export const DICTIONARIES: Record<string, Record<string, string>> = {
     cafe: 'कैफ़े',
     onsen: 'ऑनसेन',
     shopping: 'शॉपिंग',
+    petOk: 'पालतू पशु अनुमति',
+    parkingOk: 'पार्किंग उपलब्ध',
     myMap: 'मेरा मानचित्र',
     friends: 'मित्र',
     world: 'विश्व',
@@ -840,6 +890,8 @@ export const DICTIONARIES: Record<string, Record<string, string>> = {
     cafe: 'คาเฟ่',
     onsen: 'ออนเซ็น',
     shopping: 'ช้อปปิ้ง',
+    petOk: 'สัตว์เลี้ยงเข้าได้',
+    parkingOk: 'มีที่จอดรถ',
     myMap: 'แผนที่ของฉัน',
     friends: 'เพื่อน',
     world: 'ทั่วโลก',
@@ -869,6 +921,8 @@ export const DICTIONARIES: Record<string, Record<string, string>> = {
     cafe: 'Cà phê',
     onsen: 'Suối nước nóng',
     shopping: 'Mua sắm',
+    petOk: 'Cho phép thú cưng',
+    parkingOk: 'Có bãi đỗ xe',
     myMap: 'Bản đồ của tôi',
     friends: 'Bạn bè',
     world: 'Thế giới',
@@ -898,6 +952,8 @@ export const DICTIONARIES: Record<string, Record<string, string>> = {
     cafe: 'Kafe',
     onsen: 'Onsen',
     shopping: 'Belanja',
+    petOk: 'Boleh bawa hewan',
+    parkingOk: 'Ada parkir',
     myMap: 'Petaku',
     friends: 'Teman',
     world: 'Dunia',
@@ -927,6 +983,8 @@ export const DICTIONARIES: Record<string, Record<string, string>> = {
     cafe: 'Kafe',
     onsen: 'Onsen',
     shopping: 'Membeli-belah',
+    petOk: 'Haiwan peliharaan OK',
+    parkingOk: 'Ada parkir',
     myMap: 'Peta Saya',
     friends: 'Rakan',
     world: 'Dunia',
@@ -956,6 +1014,8 @@ export const DICTIONARIES: Record<string, Record<string, string>> = {
     cafe: 'Cafe',
     onsen: 'Onsen',
     shopping: 'Shopping',
+    petOk: 'Pwede ang Pet',
+    parkingOk: 'May Parking',
     myMap: 'Aking Mapa',
     friends: 'Mga Kaibigan',
     world: 'Mundo',
@@ -985,6 +1045,8 @@ export const DICTIONARIES: Record<string, Record<string, string>> = {
     cafe: 'Kafe',
     onsen: 'Kaplıca',
     shopping: 'Alışveriş',
+    petOk: 'Evcil Hayvan OK',
+    parkingOk: 'Otopark Var',
     myMap: 'Haritam',
     friends: 'Arkadaşlar',
     world: 'Dünya',
@@ -1014,6 +1076,8 @@ export const DICTIONARIES: Record<string, Record<string, string>> = {
     cafe: 'Café',
     onsen: 'Onsen',
     shopping: 'Shoppen',
+    petOk: 'Huisdieren OK',
+    parkingOk: 'Parkeerplaats',
     myMap: 'Mijn Kaart',
     friends: 'Vrienden',
     world: 'Wereld',
@@ -1043,6 +1107,8 @@ export const DICTIONARIES: Record<string, Record<string, string>> = {
     cafe: 'Kawiarnia',
     onsen: 'Onsen',
     shopping: 'Zakupy',
+    petOk: 'Zwierzęta OK',
+    parkingOk: 'Parking',
     myMap: 'Moja Mapa',
     friends: 'Znajomi',
     world: 'Świat',
@@ -1072,6 +1138,8 @@ export const DICTIONARIES: Record<string, Record<string, string>> = {
     cafe: 'Café',
     onsen: 'Onsen',
     shopping: 'Shopping',
+    petOk: 'Husdjur OK',
+    parkingOk: 'Parkering',
     myMap: 'Min Karta',
     friends: 'Vänner',
     world: 'Världen',
@@ -1101,6 +1169,8 @@ export const DICTIONARIES: Record<string, Record<string, string>> = {
     cafe: 'Кафе',
     onsen: 'Онсен',
     shopping: 'Шопінг',
+    petOk: 'Можна з тваринами',
+    parkingOk: 'Є парковка',
     myMap: 'Моя карта',
     friends: 'Друзі',
     world: 'Світ',
@@ -1346,6 +1416,7 @@ const INITIAL_SPOTS: Spot[] = [
     category: 'view',
     scopes: ['world', 'friends', 'my'],
     hasParking: false,
+    isPetFriendly: false,
     tags: ['東京', '公式スポット'],
     comments: [],
     reportCount: 0,
@@ -1449,7 +1520,7 @@ function escapeHtmlAttr(str: string): string {
 }
 
 // ==========================================
-// 2. Leaflet コンポーネント（引き時は地名なし・近づけた時のみ表示）
+// 2. Leaflet コンポーネント（都道府県・都市名を大きく太字表示）
 // ==========================================
 const LeafletMapComponent = ({
   spots,
@@ -1649,7 +1720,7 @@ const LeafletMapComponent = ({
     setCurrentZoomForCluster(targetZoom);
   }, [targetCenter, targetZoom]);
 
-  // マップを引いた（ズームアウトした）ときは表示をなくし、近づけた（ズームインした）ときのみ地名を表示
+  // 都道府県名・都市名を太字・大きめサイズで表示（引きズーム時は非表示）
   useEffect(() => {
     const L = leafletLibRef.current;
     const labelGroup = labelLayerRef.current;
@@ -1658,11 +1729,13 @@ const LeafletMapComponent = ({
     labelGroup.clearLayers();
     const activeZoom = currentZoomForCluster || 5;
 
-    // ズームレベルが低い（引いている）ときは地名表示をなくす
-    if (activeZoom < 7) return;
+    if (activeZoom < 6) return;
 
-    const textColor = theme === 'dark' ? '#e2e8f0' : '#0f172a';
-    const haloColor = theme === 'dark' ? 'rgba(15,23,42,0.85)' : 'rgba(255,255,255,0.92)';
+    const textColor = theme === 'dark' ? '#f8fafc' : '#0f172a';
+    const haloColor = theme === 'dark' ? 'rgba(15,23,42,0.92)' : 'rgba(255,255,255,0.95)';
+    const outlineShadow = theme === 'dark'
+      ? '0 1px 4px rgba(0,0,0,0.95), 0 0 2px rgba(0,0,0,0.95)'
+      : '0 0 4px rgba(255,255,255,1), 0 1px 2px rgba(255,255,255,1)';
     const seenLabels = new Set<string>();
 
     if (activeZoom < 8) {
@@ -1675,7 +1748,7 @@ const LeafletMapComponent = ({
 
         const safeLabel = escapeHtmlAttr(label);
         const icon = L.divIcon({
-          html: `<div style="font-size:10px;font-weight:700;color:${textColor};text-shadow:0 0 3px ${haloColor};white-space:nowrap;pointer-events:none;transform:translate(-50%,-50%);">${safeLabel}</div>`,
+          html: `<div style="font-size:13px;font-weight:900;letter-spacing:0.03em;color:${textColor};text-shadow:${outlineShadow};white-space:nowrap;pointer-events:none;transform:translate(-50%,-50%);">${safeLabel}</div>`,
           className: 'wap-lang-country-label',
           iconSize: [0, 0],
           iconAnchor: [0, 0],
@@ -1691,8 +1764,9 @@ const LeafletMapComponent = ({
       seenLabels.add(label);
 
       const safeLabel = escapeHtmlAttr(label);
+      const fontSize = activeZoom >= 9 ? '13.5px' : '12.5px';
       const icon = L.divIcon({
-        html: `<div style="font-size:10px;font-weight:700;color:${textColor};background:${haloColor};padding:1px 5px;border-radius:6px;white-space:nowrap;pointer-events:none;transform:translate(-50%,-50%);border:1px solid rgba(148,163,184,0.3);">${safeLabel}</div>`,
+        html: `<div style="font-size:${fontSize};font-weight:900;letter-spacing:0.02em;color:${textColor};background:${haloColor};padding:2px 8px;border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,0.14);white-space:nowrap;pointer-events:none;transform:translate(-50%,-50%);border:1.5px solid rgba(100,116,139,0.35);">${safeLabel}</div>`,
         className: 'wap-lang-city-label',
         iconSize: [0, 0],
         iconAnchor: [0, 0],
@@ -1813,6 +1887,8 @@ export default function WapApp() {
 
   const [currentTab, setCurrentTab] = useState<TabType>('map');
   const [selectedCategories, setSelectedCategories] = useState<ViewCategory[]>(['view', 'gourmet', 'rain', 'cafe', 'onsen', 'shopping']);
+  const [filterPetOk, setFilterPetOk] = useState<boolean>(false);
+  const [filterParkingOk, setFilterParkingOk] = useState<boolean>(false);
   const [isModeSelectScreenOpen, setIsModeSelectScreenOpen] = useState<boolean>(false);
   const [mapTheme, setMapTheme] = useState<MapThemeType>('light');
   const [displayScope, setDisplayScope] = useState<DisplayScope>('world');
@@ -2087,6 +2163,7 @@ export default function WapApp() {
           category: d.category || 'view',
           scopes: d.scopes || ['world', 'friends', 'my'],
           hasParking: d.has_parking || false,
+          isPetFriendly: d.is_pet_friendly || false,
           tags: d.tags || extractHashtags(d.description || ''),
           comments: d.comments || [],
           reportCount: d.report_count || 0,
@@ -2191,7 +2268,9 @@ export default function WapApp() {
 
   const handleClearCategoryFilter = () => {
     setSelectedCategories(ALL_MODES.map((m) => m.cat));
-    showToast('✓ 全モードを表示します');
+    setFilterPetOk(false);
+    setFilterParkingOk(false);
+    showToast('✓ すべてのピンを表示します');
   };
 
   const searchPlacesByQuery = async (rawQuery: string): Promise<PlaceSuggestion[]> => {
@@ -2311,6 +2390,17 @@ export default function WapApp() {
       if (blockedUsers.includes(s.userId)) return false;
       if (!selectedCategories.includes(s.category)) return false;
 
+      if (filterPetOk) {
+        const hasPetTag = s.tags?.some((tag) => tag.includes('ペット') || tag.toLowerCase().includes('pet'));
+        const hasPetText = (s.title + s.description).includes('ペット');
+        if (!s.isPetFriendly && !hasPetTag && !hasPetText) return false;
+      }
+
+      if (filterParkingOk) {
+        const hasParkTag = s.tags?.some((tag) => tag.includes('駐車場') || tag.toLowerCase().includes('parking'));
+        if (!s.hasParking && !hasParkTag) return false;
+      }
+
       if (displayScope === 'friends') {
         const isMyPost = s.userId === 'me';
         const isFriendPost = friendsList.some((f) => f.name === s.userName || f.id === s.userId);
@@ -2329,7 +2419,7 @@ export default function WapApp() {
       }
       return true;
     });
-  }, [spots, blockedUsers, selectedCategories, displayScope, friendsList, mapSearchKeyword]);
+  }, [spots, blockedUsers, selectedCategories, filterPetOk, filterParkingOk, displayScope, friendsList, mapSearchKeyword]);
 
   const timelineSpots = useMemo(() => {
     const validSpots = spots.filter(s => !blockedUsers.includes(s.userId));
@@ -2536,6 +2626,7 @@ export default function WapApp() {
           title: '',
           description: '',
           hasParking: false,
+          isPetFriendly: false,
         });
         continue;
       }
@@ -2550,9 +2641,9 @@ export default function WapApp() {
           if (lat && lon) {
             const latDecimal = convertDMSToDD(lat, latRef);
             const lonDecimal = convertDMSToDD(lon, lonRef);
-            pendingList.push({ id: fileId, file, fileUrl: usableUrl, thumbUrl: usableUrl, fileType: 'image', lat: latDecimal, lon: lonDecimal, hasGps: true, dateTime: new Date().toLocaleDateString(), title: '', description: '', hasParking: false });
+            pendingList.push({ id: fileId, file, fileUrl: usableUrl, thumbUrl: usableUrl, fileType: 'image', lat: latDecimal, lon: lonDecimal, hasGps: true, dateTime: new Date().toLocaleDateString(), title: '', description: '', hasParking: false, isPetFriendly: false });
           } else {
-            pendingList.push({ id: fileId, file, fileUrl: usableUrl, thumbUrl: usableUrl, fileType: 'image', hasGps: false, dateTime: new Date().toLocaleDateString(), title: '', description: '', hasParking: false });
+            pendingList.push({ id: fileId, file, fileUrl: usableUrl, thumbUrl: usableUrl, fileType: 'image', hasGps: false, dateTime: new Date().toLocaleDateString(), title: '', description: '', hasParking: false, isPetFriendly: false });
           }
           resolve();
         });
@@ -2717,6 +2808,7 @@ export default function WapApp() {
         category: postCategory,
         scopes: selectedScopes,
         hasParking: current.hasParking,
+        isPetFriendly: current.isPetFriendly,
         tags: extractedTags,
         comments: [],
         reportCount: 0,
@@ -2731,6 +2823,7 @@ export default function WapApp() {
           ...targetSpot,
           mediaList: updatedMediaList,
           hasParking: targetSpot.hasParking || current.hasParking,
+          isPetFriendly: targetSpot.isPetFriendly || current.isPetFriendly,
         };
         updatedSpotsList[0] = updatedSpot;
       }
@@ -2862,10 +2955,12 @@ export default function WapApp() {
   const headerTextColor = '#0f172a';
 
   const isAnyTimelineCommentOpen = Object.values(openCommentsForSpot).some(Boolean);
-  const isAllModesSelected = ALL_MODES.every((m) => selectedCategories.includes(m.cat));
-  const selectedModeLabels = ALL_MODES
-    .filter((m) => selectedCategories.includes(m.cat))
-    .map((m) => `${m.emoji}${t(m.labelKey)}`);
+  const isAllModesSelected = ALL_MODES.every((m) => selectedCategories.includes(m.cat)) && !filterPetOk && !filterParkingOk;
+  const selectedModeLabels = [
+    ...ALL_MODES.filter((m) => selectedCategories.includes(m.cat)).map((m) => `${m.emoji}${t(m.labelKey)}`),
+    ...(filterPetOk ? [`🐕${t('petOk')}`] : []),
+    ...(filterParkingOk ? [`🅿️${t('parkingOk')}`] : []),
+  ];
 
   const filterButtonDisplayText = isAllModesSelected
     ? `🎛️ ${t('filterBtn')}`
@@ -2964,6 +3059,60 @@ export default function WapApp() {
                   </button>
                 );
               })}
+
+              <button
+                type="button"
+                onClick={() => setFilterPetOk((prev) => !prev)}
+                style={{
+                  padding: '18px 14px',
+                  borderRadius: '16px',
+                  border: `2px solid ${filterPetOk ? '#16a34a' : '#e2e8f0'}`,
+                  background: filterPetOk ? '#f0fdf4' : '#ffffff',
+                  color: filterPetOk ? '#15803d' : '#334155',
+                  fontWeight: '900',
+                  fontSize: '14px',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '8px',
+                  boxShadow: filterPetOk ? '0 4px 14px rgba(22,163,74,0.16)' : 'none',
+                  touchAction: 'manipulation',
+                }}
+              >
+                <span style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                  <span style={{ fontSize: '20px' }}>🐕</span>
+                  <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t('petOk')}</span>
+                </span>
+                <span>{filterPetOk ? '✓' : ''}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setFilterParkingOk((prev) => !prev)}
+                style={{
+                  padding: '18px 14px',
+                  borderRadius: '16px',
+                  border: `2px solid ${filterParkingOk ? '#16a34a' : '#e2e8f0'}`,
+                  background: filterParkingOk ? '#f0fdf4' : '#ffffff',
+                  color: filterParkingOk ? '#15803d' : '#334155',
+                  fontWeight: '900',
+                  fontSize: '14px',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '8px',
+                  boxShadow: filterParkingOk ? '0 4px 14px rgba(22,163,74,0.16)' : 'none',
+                  touchAction: 'manipulation',
+                }}
+              >
+                <span style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                  <span style={{ fontSize: '20px' }}>🅿️</span>
+                  <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t('parkingOk')}</span>
+                </span>
+                <span>{filterParkingOk ? '✓' : ''}</span>
+              </button>
             </div>
           </div>
         )}
@@ -3773,7 +3922,11 @@ export default function WapApp() {
                           </div>
                           <div>
                             <div style={{ fontSize: '14px', fontWeight: 'bold' }}>{spot.userName}</div>
-                            <div style={{ fontSize: '11px', color: '#94a3b8' }}>📍 {spot.cityName} {spot.hasParking ? ' | 🅿️ 駐車場あり' : ''}</div>
+                            <div style={{ fontSize: '11px', color: '#94a3b8' }}>
+                              📍 {spot.cityName}
+                              {spot.hasParking ? ' | 🅿️ 駐車場あり' : ''}
+                              {spot.isPetFriendly ? ' | 🐕 ペットOK' : ''}
+                            </div>
                           </div>
                         </div>
                         <h3 style={{ margin: '0 0 4px 0', fontSize: '16px', fontWeight: 'bold' }}>{spot.title}</h3>
@@ -3878,7 +4031,12 @@ export default function WapApp() {
                   </div>
                   <div style={{ flex: 1 }}>
                     <div style={{ fontSize: '14px', fontWeight: 'bold' }}>{s.title}</div>
-                    <div style={{ fontSize: '11px', color: '#64748b' }}>📍 {s.cityName} {s.hasParking ? ' | 🅿️ 駐車場あり' : ''} | 👀 {s.viewsCount} | ❤️ {s.savedCount}</div>
+                    <div style={{ fontSize: '11px', color: '#64748b' }}>
+                      📍 {s.cityName}
+                      {s.hasParking ? ' | 🅿️ 駐車場あり' : ''}
+                      {s.isPetFriendly ? ' | 🐕 ペットOK' : ''}
+                      {' | 👀 '}{s.viewsCount}{' | ❤️ '}{s.savedCount}
+                    </div>
                   </div>
                 </div>
               ))}
@@ -4519,9 +4677,18 @@ export default function WapApp() {
                 {translatedDescriptions[selectedSpot.id] || (selectedSpot.mediaList?.[activeMediaIndex]?.description || selectedSpot.description)}
               </p>
 
-              {selectedSpot.hasParking && (
-                <div style={{ fontSize: '12px', color: '#15803d', background: '#f0fdf4', padding: '8px 12px', borderRadius: '8px', marginBottom: '16px', border: '1px solid #bbf7d0', fontWeight: 'bold' }}>
-                  🅿️ 駐車場ありスポット
+              {(selectedSpot.hasParking || selectedSpot.isPetFriendly) && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '16px' }}>
+                  {selectedSpot.hasParking && (
+                    <div style={{ fontSize: '12px', color: '#15803d', background: '#f0fdf4', padding: '8px 12px', borderRadius: '8px', border: '1px solid #bbf7d0', fontWeight: 'bold' }}>
+                      🅿️ 駐車場ありスポット
+                    </div>
+                  )}
+                  {selectedSpot.isPetFriendly && (
+                    <div style={{ fontSize: '12px', color: '#15803d', background: '#f0fdf4', padding: '8px 12px', borderRadius: '8px', border: '1px solid #bbf7d0', fontWeight: 'bold' }}>
+                      🐕 ペットOKスポット
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -4786,19 +4953,32 @@ export default function WapApp() {
                   )}
 
                   <div style={{ background: '#f8fafc', padding: '10px 12px', borderRadius: '10px', border: '1px solid #e2e8f0', marginBottom: '12px', touchAction: 'manipulation' }}>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: 'bold', color: '#0f172a', cursor: 'pointer', touchAction: 'manipulation' }}>
-                      <input
-                        type="checkbox"
-                        checked={pendingUploads[currentUploadIndex].hasParking}
-                        onChange={(e) => {
-                          const checked = e.target.checked;
-                          setPendingUploads(prev => prev.map((item, idx) => idx === currentUploadIndex ? { ...item, hasParking: checked } : item));
-                        }}
-                      />
-                      <span>🅿️ 駐車場あり</span>
-                    </label>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '16px', alignItems: 'center' }}>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: 'bold', color: '#0f172a', cursor: 'pointer', touchAction: 'manipulation' }}>
+                        <input
+                          type="checkbox"
+                          checked={pendingUploads[currentUploadIndex].hasParking}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setPendingUploads(prev => prev.map((item, idx) => idx === currentUploadIndex ? { ...item, hasParking: checked } : item));
+                          }}
+                        />
+                        <span>🅿️ 駐車場あり</span>
+                      </label>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: 'bold', color: '#0f172a', cursor: 'pointer', touchAction: 'manipulation' }}>
+                        <input
+                          type="checkbox"
+                          checked={pendingUploads[currentUploadIndex].isPetFriendly}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setPendingUploads(prev => prev.map((item, idx) => idx === currentUploadIndex ? { ...item, isPetFriendly: checked } : item));
+                          }}
+                        />
+                        <span>🐕 ペットOK</span>
+                      </label>
+                    </div>
                     <div style={{ fontSize: '10px', color: PIN_BLUE_COLOR, marginTop: '4px', fontWeight: 'bold' }}>
-                      💡 ここを記入することで、ドライブユーザーからの「いいね」がつきやすくなります！
+                      💡 ここを記入することで、ドライブ・ペット連れユーザーからの「いいね」がつきやすくなります！
                     </div>
                   </div>
 
