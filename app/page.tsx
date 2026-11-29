@@ -313,15 +313,42 @@ const NG_PATTERNS = [
   'anjing', 'babi', 'kampret', 'bangsat', 'kontol', 'memek'
 ];
 
-function checkInappropriateContent(text: string): { isViolating: boolean; matchedWord: string } {
-  if (!text) return { isViolating: false, matchedWord: '' };
-  const lower = text.toLowerCase().replace(/[\s\-_]/g, '');
+const URL_SPAM_REGEX = /(https?:\/\/|www\.|[a-z0-9-]+\.(com|net|org|jp|co|xyz|top|info|biz|ru|cn|tk|link|click)\b)/i;
+const REPEATED_CHAR_SPAM_REGEX = /(.)\1{7,}/;
+
+const POST_COOLDOWN_MS = 15000;
+const COMMENT_COOLDOWN_MS = 5000;
+const AUTO_HIDE_REPORT_THRESHOLD = 3;
+
+function checkSpamAndInappropriateContent(text: string): { isViolating: boolean; reason: string } {
+  if (!text) return { isViolating: false, reason: '' };
+  const trimmed = text.trim();
+
+  if (URL_SPAM_REGEX.test(trimmed)) {
+    return {
+      isViolating: true,
+      reason: '⚠️ スパム防止のため、外部URLやリンクの書き込みは禁止されています。',
+    };
+  }
+
+  if (REPEATED_CHAR_SPAM_REGEX.test(trimmed)) {
+    return {
+      isViolating: true,
+      reason: '⚠️ 同じ文字の極端な連続入力はスパムとみなされるため送信できません。',
+    };
+  }
+
+  const normalized = trimmed.toLowerCase().replace(/[\s\-_・.。、,!！?？]/g, '');
   for (const word of NG_PATTERNS) {
-    if (lower.includes(word.toLowerCase())) {
-      return { isViolating: true, matchedWord: word };
+    if (normalized.includes(word.toLowerCase())) {
+      return {
+        isViolating: true,
+        reason: '⚠️ 暴言・差別発言・不適切な表現が含まれているため送信できません。',
+      };
     }
   }
-  return { isViolating: false, matchedWord: '' };
+
+  return { isViolating: false, reason: '' };
 }
 
 function getUserTitle(count: number, lang: string) {
@@ -462,27 +489,24 @@ export const DICTIONARIES: Record<string, Record<string, string>> = {
 3. カメラ・写真ライブラリ（iOS: NSCameraUsageDescription / NSPhotoLibraryUsageDescription）は、写真・動画の撮影や選択、QRコード読み取り・フレンド追加のために利用され、ユーザーの明示的な許可なしにバックグラウンドでの位置情報追跡や第三者への販売・提供を行うことはありません。
 
 第3条（コンテンツの安全性と免責事項・情報の正確性について）
-1. 本アプリでは、ユーザー生成コンテンツ（UGC）の安全性を保つため、暴言、ヘイトスピーチ、差別的表現、過度な性的表現などの不適切な投稿を厳禁としています。
+1. 本アプリでは、ユーザー生成コンテンツ（UGC）の安全性を保つため、暴言、ヘイトスピーチ、差別的表現、外部URLスパム、連投行為などの不適切な投稿を厳禁としています。
 2. 掲載されているスポットの写真や店舗情報は投稿時点のものであり、現在地において建物がなくなっている、閉店している、またはリニューアルされている場合があります。当サービスは掲載情報の正確性や現状への適合性を保証するものではなく、現地に赴く際はユーザーご自身の責任で最新情報をご確認ください。
-3. 各投稿やコメントには応援機能および悪質ユーザーの「ブロック（🚫）」機能、ならびにお問い合わせ窓口（wap.support.official@gmail.com）を完備しています。`,
+3. 各投稿やコメントには通報機能および悪質ユーザーの「ブロック（🚫）」機能、ならびにお問い合わせ窓口（wap.support.official@gmail.com）を完備しています。`,
     guideFullText: `📖【wap（ワップ）最新操作ガイド】
 
 1️⃣ **マップ画面で地図を見る・探す・絞り込む**
 - 「🗺️ マップ」では、設定した表示言語に合わせて日本・海外の都道府県名や主要都市名が太字で見やすく表示され、最大限まで引いたときは面積が大きい国ほど大きく太字で表示されます。
 - 上部の🔍検索バーで都市名や「#タグ」を検索でき、ピンをダブルタップするとズームイン、右下の「🪟」ボタンで段階的にズームアウトできます。
-- 「ピンを絞り込む」ボタンから全6モード（景色・グルメ・雨の日・カフェ・温泉・ショッピング）や「🐕 ペットOK」「🅿️ 駐車場あり」の条件を一括選択でき、「クリア」で全表示に戻せます。右上では「ワールド／フレンド／マイマップ」の表示範囲を切り替えられます。
-- 左上の「☰」から表示言語・マップの色（ホワイト／ダーク／ナチュラル）・ベースの国を変更できます。
+- 「ピンを絞り込む」ボタンから全6モード（景色・グルメ・雨の日・カフェ・温泉・ショッピング）や「🐕 ペットOK」「🅿️ 駐車場あり」の条件を一括選択でき、「クリア」で全表示に戻せます。
 
 2️⃣ **写真・動画を投稿する**
 - 「📷＋ 写真/動画を追加」から写真や動画を選ぶと、EXIF位置情報がある場合は自動で位置がセットされます（※「地名・住所検索」でも場所を指定できます）。
 - 複数枚・複数本を選んだ場合は1つの投稿にまとめられ、「＋ 写真・動画を追加する」で後から追加したり、「✏️ キャプションを分けて入力する」で1枚ずつタイトル・メモを変えることもできます。
-- プレビュー画面では**2本指のピンチイン・アウトとドラッグ**で拡大・位置調整ができ、枠外にズレても自動で安全な枠内に戻ります。「🅿️ 駐車場あり」「🐕 ペットOK」もチェック可能です。
+- プレビュー画面では**2本指のピンチイン・アウトとドラッグ**で拡大・位置調整ができ、枠外にズレても自動で安全な枠内に戻ります。
 
-3️⃣ **タイムライン・ランキング・マイページ・オフライン対応**
-- 「🗓️ タイムライン」ではベース国の投稿が優先表示され、上下スワイプで次の投稿へ進めます。コメント欄を開いている間は誤スクロールを防ぎます。
-- 「🏆 ランキング」では人気スポットをチェックでき、経路案内は「🧭 Googleマップで経路案内」からGoogleマップへスムーズに連携できます。
-- 「👤 マイページ」では「✏️ プロフィール編集」・投稿一覧・月送り対応の「旅のログ カレンダー」・保存済み・称号・QRコードによるフレンド追加が使えます。
-- 圏外や通信不安定時はオフライン／通信エラー案内と「🔄 再試行する」ボタンを表示します（保存済みのローカルデータは引き続き閲覧可能です）。`
+3️⃣ **安心・安全なコミュニティ機能**
+- スパム・連投防止のため、投稿は15秒間隔・コメントは5秒間隔のクールダウンを設け、外部URLスパムやNGワードは自動ブロックされます。
+- 不適切な投稿は「🚨 この投稿を通報する」「🚫 このユーザーをブロックする」で即座に非表示・記録できます。`
   },
   en: {
     step1Title: 'Step 1: Select Language',
@@ -557,7 +581,7 @@ export const DICTIONARIES: Record<string, Record<string, string>> = {
     scanQrCode: '📷 Scan QR Code',
     retryBtn: '🔄 Retry',
     eulaFullText: `[wap Terms of Service & Location Policy]\nContact: wap.support.official@gmail.com`,
-    guideFullText: `[wap User Guide]\n\n🗺️ Map & Offline: Bold country names scale by country size when zoomed out, bold prefecture and city names appear when zoomed in, and offline/network errors show a retry prompt while keeping local data accessible.`
+    guideFullText: `[wap User Guide]\n\n🗺️ Map & Safety: Includes rate-limiting cooldowns (15s for posts, 5s for comments), URL spam & NG word filtering, and persistent reporting/blocking.`
   },
   ko: {
     step1Title: 'Step 1: 표시 언어 선택',
@@ -632,150 +656,32 @@ export const DICTIONARIES: Record<string, Record<string, string>> = {
     scanQrCode: '📷 QR코드 스캔',
     retryBtn: '🔄 다시 시도',
     eulaFullText: `[wap 이용약관 및 위치정보 정책]\n문의: wap.support.official@gmail.com`,
-    guideFullText: `[wap 사용 가이드]\n\n🗺️ 지도 및 오프라인 안내: 축소 시 면적이 큰 나라일수록 굵고 크게 표시되며, 오프라인이나 통신 오류 시 재시도 안내를 제공합니다.`
+    guideFullText: `[wap 사용 가이드]\n\n🗺️ 지도 및 스팸 방지: 게시물 15초, 댓글 5초 연속 작성 제한과 외부 URL 스팸 및 금칙어 필터링을 지원합니다.`
   },
   zh: {
-    step1Title: 'Step 1: 选择显示语言',
-    step1Desc: '请选择您偏好的语言。',
-    step2Title: 'Step 2: 选择基础国家',
-    step2Desc: '请选择初始地图所在的国家。',
-    step3Title: 'Step 3: 创建个人资料',
-    step3TitleEula: 'Step 4: 服务条款与位置政策',
-    next: '下一步',
-    back: '返回',
-    startApp: '🚀 开始使用 wap',
-    eulaAgree: '同意服务条款和位置信息政策（必填）',
-    map: '地图',
-    feed: '时间线',
-    ranking: '排行榜',
-    profile: '我的主页',
-    addPhoto: '添加照片 / 视频',
-    exportMap: '保存地图',
-    filterBtn: '筛选图钉',
-    selectedModesLabel: '已选模式',
-    clearModesBtn: '清除',
-    view: '风景',
-    gourmet: '美食',
-    rain: '雨天',
-    cafe: '咖啡',
-    onsen: '温泉',
-    shopping: '购物',
-    petOk: '可带宠物',
-    parkingOk: '有停车场',
-    myMap: '我的地图',
-    friends: '好友',
-    world: '世界',
-    openGoogleMaps: '🧭 使用 Google 地图导航',
-    searchPlaceholder: '🔍 搜索城市、地点、#标签',
-    countrySearchPlaceholder: '🔍 搜索国家名称',
-    settings: '⚙️ 设置菜单',
-    langSetting: '🌐 显示语言',
-    mapColorSetting: '🎨 地图颜色',
-    mapColorWhite: '⬜ 白色',
-    mapColorDark: '⬛ 深色',
-    mapColorBase: '🌿 自然色',
-    baseCountrySetting: '📍 基础国家',
-    close: '关闭',
-    retryBtn: '🔄 重试',
+    step1Title: 'Step 1: 选择显示语言', step1Desc: '请选择您偏好的语言。', step2Title: 'Step 2: 选择基础国家', step2Desc: '请选择初始地图所在的国家。', step3Title: 'Step 3: 创建个人资料', step3TitleEula: 'Step 4: 服务条款与位置政策', next: '下一步', back: '返回', startApp: '🚀 开始使用 wap', eulaAgree: '同意服务条款和位置信息政策（必填）', map: '地图', feed: '时间线', ranking: '排行榜', profile: '我的主页', addPhoto: '添加照片 / 视频', exportMap: '保存地图', filterBtn: '筛选图钉', selectedModesLabel: '已选模式', clearModesBtn: '清除', view: '风景', gourmet: '美食', rain: '雨天', cafe: '咖啡', onsen: '温泉', shopping: '购物', petOk: '可带宠物', parkingOk: '有停车场', myMap: '我的地图', friends: '好友', world: '世界', openGoogleMaps: '🧭 使用 Google 地图导航', searchPlaceholder: '🔍 搜索城市、地点、#标签', countrySearchPlaceholder: '🔍 搜索国家名称', settings: '⚙️ 设置菜单', langSetting: '🌐 显示语言', mapColorSetting: '🎨 地图颜色', mapColorWhite: '⬜ 白色', mapColorDark: '⬛ 深色', mapColorBase: '🌿 自然色', baseCountrySetting: '📍 基础国家', close: '关闭', retryBtn: '🔄 重试',
   },
   zh_tw: {
-    step1Title: 'Step 1: 選擇顯示語言',
-    step1Desc: '請選擇您偏好的語言。',
-    step2Title: 'Step 2: 選擇基礎國家',
-    step2Desc: '請選擇初始地圖所在的國家。',
-    step3Title: 'Step 3: 建立個人資料',
-    step3TitleEula: 'Step 4: 服務條款與位置政策',
-    next: '下一步',
-    back: '返回',
-    startApp: '🚀 開始使用 wap',
-    eulaAgree: '同意服務條款與位置資訊政策（必填）',
-    map: '地圖',
-    feed: '動態',
-    ranking: '排行榜',
-    profile: '個人主頁',
-    addPhoto: '新增照片 / 影片',
-    exportMap: '儲存地圖',
-    filterBtn: '篩選地標',
-    selectedModesLabel: '已選模式',
-    clearModesBtn: '清除',
-    view: '風景',
-    gourmet: '美食',
-    rain: '雨天',
-    cafe: '咖啡',
-    onsen: '溫泉',
-    shopping: '購物',
-    petOk: '可帶寵物',
-    parkingOk: '有停車場',
-    myMap: '我的地圖',
-    friends: '好友',
-    world: '世界',
-    openGoogleMaps: '🧭 使用 Google 地圖導航',
-    searchPlaceholder: '🔍 搜尋城市、地點、#標籤',
-    countrySearchPlaceholder: '🔍 搜尋國家名稱',
-    settings: '⚙️ 設定選單',
-    langSetting: '🌐 顯示語言',
-    mapColorSetting: '🎨 地圖顏色',
-    mapColorWhite: '⬜ 白色',
-    mapColorDark: '⬛ 深色',
-    mapColorBase: '🌿 自然色',
-    baseCountrySetting: '📍 基礎國家',
-    close: '關閉',
-    retryBtn: '🔄 重試',
+    step1Title: 'Step 1: 選擇顯示語言', step1Desc: '請選擇您偏好的語言。', step2Title: 'Step 2: 選擇基礎國家', step2Desc: '請選擇初始地圖所在的國家。', step3Title: 'Step 3: 建立個人資料', step3TitleEula: 'Step 4: 服務條款與位置政策', next: '下一步', back: '返回', startApp: '🚀 開始使用 wap', eulaAgree: '同意服務條款與位置資訊政策（必填）', map: '地圖', feed: '動態', ranking: '排行榜', profile: '個人主頁', addPhoto: '新增照片 / 影片', exportMap: '儲存地圖', filterBtn: '篩選地標', selectedModesLabel: '已選模式', clearModesBtn: '清除', view: '風景', gourmet: '美食', rain: '雨天', cafe: '咖啡', onsen: '溫泉', shopping: '購物', petOk: '可帶寵物', parkingOk: '有停車場', myMap: '我的地圖', friends: '好友', world: '世界', openGoogleMaps: '🧭 使用 Google 地圖導航', searchPlaceholder: '🔍 搜尋城市、地點、#標籤', countrySearchPlaceholder: '🔍 搜尋國家名稱', settings: '⚙️ 設定選單', langSetting: '🌐 顯示語言', mapColorSetting: '🎨 地圖顏色', mapColorWhite: '⬜ 白色', mapColorDark: '⬛ 深色', mapColorBase: '🌿 自然色', baseCountrySetting: '📍 基礎國家', close: '關閉', retryBtn: '🔄 重試',
   },
-  es: {
-    map: 'Mapa', feed: 'Cronología', ranking: 'Ranking', profile: 'Perfil', addPhoto: 'Añadir foto / video', filterBtn: 'Filtrar pines', selectedModesLabel: 'Modos elegidos', clearModesBtn: 'Limpiar', view: 'Vista', gourmet: 'Gastronomía', rain: 'Lluvia', cafe: 'Café', onsen: 'Onsen', shopping: 'Compras', petOk: 'Mascotas OK', parkingOk: 'Parking', myMap: 'Mi Mapa', friends: 'Amigos', world: 'Mundo', openGoogleMaps: '🧭 Abrir en Google Maps', searchPlaceholder: '🔍 Buscar ciudad, lugar, #etiqueta', settings: '⚙️ Ajustes', langSetting: '🌐 Idioma', mapColorSetting: '🎨 Color del mapa', mapColorWhite: '⬜ Blanco', mapColorDark: '⬛ Oscuro', mapColorBase: '🌿 Natural', baseCountrySetting: '📍 País base', close: 'Cerrar', retryBtn: '🔄 Reintentar',
-  },
-  fr: {
-    map: 'Carte', feed: 'Fil', ranking: 'Classement', profile: 'Profil', addPhoto: 'Ajouter photo / vidéo', filterBtn: 'Filtrer repères', selectedModesLabel: 'Modes choisis', clearModesBtn: 'Effacer', view: 'Paysage', gourmet: 'Gastronomie', rain: 'Pluie', cafe: 'Café', onsen: 'Onsen', shopping: 'Shopping', petOk: 'Animaux OK', parkingOk: 'Parking', myMap: 'Ma Carte', friends: 'Amis', world: 'Monde', openGoogleMaps: '🧭 Itinéraire Google Maps', searchPlaceholder: '🔍 Rechercher ville, lieu, #tag', settings: '⚙️ Paramètres', langSetting: '🌐 Langue', mapColorSetting: '🎨 Couleur de la carte', mapColorWhite: '⬜ Blanc', mapColorDark: '⬛ Sombre', mapColorBase: '🌿 Naturel', baseCountrySetting: '📍 Pays de base', close: 'Fermer', retryBtn: '🔄 Réessayer',
-  },
-  de: {
-    map: 'Karte', feed: 'Verlauf', ranking: 'Rangliste', profile: 'Profil', addPhoto: 'Foto / Video hinzufügen', filterBtn: 'Pins filtern', selectedModesLabel: 'Gewählte Modi', clearModesBtn: 'Zurücksetzen', view: 'Aussicht', gourmet: 'Kulinarik', rain: 'Regen', cafe: 'Café', onsen: 'Onsen', shopping: 'Shopping', petOk: 'Haustiere OK', parkingOk: 'Parkplatz', myMap: 'Meine Karte', friends: 'Freunde', world: 'Welt', openGoogleMaps: '🧭 Mit Google Maps navigieren', searchPlaceholder: '🔍 Ort, Stadt, #Tag suchen', settings: '⚙️ Einstellungen', langSetting: '🌐 Sprache', mapColorSetting: '🎨 Kartenfarbe', mapColorWhite: '⬜ Weiß', mapColorDark: '⬛ Dunkel', mapColorBase: '🌿 Natürlich', baseCountrySetting: '📍 Basisland', close: 'Schließen', retryBtn: '🔄 Erneut versuchen',
-  },
-  pt: {
-    map: 'Mapa', feed: 'Linha do tempo', ranking: 'Ranking', profile: 'Perfil', addPhoto: 'Adicionar foto / vídeo', filterBtn: 'Filtrar pinos', selectedModesLabel: 'Modos escolhidos', clearModesBtn: 'Limpar', view: 'Vista', gourmet: 'Gastronomia', rain: 'Chuva', cafe: 'Café', onsen: 'Onsen', shopping: 'Compras', petOk: 'Pets OK', parkingOk: 'Estacionamento', myMap: 'Meu Mapa', friends: 'Amigos', world: 'Mundo', openGoogleMaps: '🧭 Navegar no Google Maps', searchPlaceholder: '🔍 Buscar cidade, local, #tag', settings: '⚙️ Configurações', langSetting: '🌐 Idioma', mapColorSetting: '🎨 Cor do mapa', mapColorWhite: '⬜ Branco', mapColorDark: '⬛ Escuro', mapColorBase: '🌿 Natural', baseCountrySetting: '📍 País base', close: 'Fechar', retryBtn: '🔄 Tentar novamente',
-  },
-  it: {
-    map: 'Mappa', feed: 'Feed', ranking: 'Classifica', profile: 'Profilo', addPhoto: 'Aggiungi foto / video', filterBtn: 'Filtra pin', selectedModesLabel: 'Modalità scelte', clearModesBtn: 'Pulisci', view: 'Panorama', gourmet: 'Gourmet', rain: 'Pioggia', cafe: 'Caffè', onsen: 'Onsen', shopping: 'Shopping', petOk: 'Animali OK', parkingOk: 'Parcheggio', myMap: 'La Mia Mappa', friends: 'Amici', world: 'Mondo', openGoogleMaps: '🧭 Naviga con Google Maps', searchPlaceholder: '🔍 Cerca città, luogo, #tag', settings: '⚙️ Impostazioni', langSetting: '🌐 Lingua', mapColorSetting: '🎨 Colore mappa', mapColorWhite: '⬜ Bianco', mapColorDark: '⬛ Scuro', mapColorBase: '🌿 Naturale', baseCountrySetting: '📍 Paese base', close: 'Chiudi', retryBtn: '🔄 Riprova',
-  },
-  ru: {
-    map: 'Карта', feed: 'Лента', ranking: 'Рейтинг', profile: 'Профиль', addPhoto: 'Добавить фото / видео', filterBtn: 'Фильтр меток', selectedModesLabel: 'Выбранные режимы', clearModesBtn: 'Сброс', view: 'Виды', gourmet: 'Еда', rain: 'Дождь', cafe: 'Кафе', onsen: 'Онсэн', shopping: 'Шоппинг', petOk: 'Можно с питомцами', parkingOk: 'Есть парковка', myMap: 'Моя карта', friends: 'Друзья', world: 'Мир', openGoogleMaps: '🧭 Маршрут в Google Картах', searchPlaceholder: '🔍 Поиск города, места, #тега', settings: '⚙️ Настройки', langSetting: '🌐 Язык', mapColorSetting: '🎨 Цвет карты', mapColorWhite: '⬜ Белый', mapColorDark: '⬛ Тёмный', mapColorBase: '🌿 Природный', baseCountrySetting: '📍 Базовая страна', close: 'Закрыть', retryBtn: '🔄 Повторить',
-  },
-  ar: {
-    map: 'الخريطة', feed: 'الخلاصة', ranking: 'الترتيب', profile: 'الملف الشخصي', addPhoto: 'إضافة صورة / فيديو', filterBtn: 'تصفية الدبابيس', selectedModesLabel: 'الأوضاع المختارة', clearModesBtn: 'مسح', view: 'منظر', gourmet: 'طعام', rain: 'مطر', cafe: 'مقهى', onsen: 'ينابيع', shopping: 'تسوق', petOk: 'مسموح بالحيوانات', parkingOk: 'موقف سيارات', myMap: 'خريطتي', friends: 'الأصدقاء', world: 'العالم', openGoogleMaps: '🧭 الانتقال عبر خرائط Google', searchPlaceholder: '🔍 ابحث عن مدينة أو مكان أو #وسم', settings: '⚙️ الإعدادات', langSetting: '🌐 اللغة', mapColorSetting: '🎨 لون الخريطة', mapColorWhite: '⬜ أبيض', mapColorDark: '⬛ داكن', mapColorBase: '🌿 طبيعي', baseCountrySetting: '📍 البلد الأساسي', close: 'إغلاق', retryBtn: '🔄 إعادة المحاولة',
-  },
-  hi: {
-    map: 'मानचित्र', feed: 'फ़ीड', ranking: 'रैंकिंग', profile: 'प्रोफ़ाइल', addPhoto: 'फ़ोटो / वीडियो जोड़ें', filterBtn: 'पिन फ़िल्टर करें', selectedModesLabel: 'चयनित मोड', clearModesBtn: 'साफ़ करें', view: 'दृश्य', gourmet: 'भोजन', rain: 'बारिश', cafe: 'कैफ़े', onsen: 'ऑनसेन', shopping: 'शॉपिंग', petOk: 'पालतू पशु अनुमति', parkingOk: 'पार्किंग उपलब्ध', myMap: 'मेरा मानचित्र', friends: 'मित्र', world: 'विश्व', openGoogleMaps: '🧭 Google Maps से नेविगेट करें', searchPlaceholder: '🔍 शहर, जगह या #टैग खोजें', settings: '⚙️ सेटिंग्स', langSetting: '🌐 भाषा', mapColorSetting: '🎨 मानचित्र का रंग', mapColorWhite: '⬜ सफ़ेद', mapColorDark: '⬛ डार्क', mapColorBase: '🌿 प्राकृतिक', baseCountrySetting: '📍 मुख्य देश', close: 'बंद करें', retryBtn: '🔄 पुनः प्रयास करें',
-  },
-  th: {
-    map: 'แผนที่', feed: 'ไทม์ไลน์', ranking: 'อันดับ', profile: 'โปรไฟล์', addPhoto: 'เพิ่มรูป / วิดีโอ', filterBtn: 'กรองหมุด', selectedModesLabel: 'โหมดที่เลือก', clearModesBtn: 'ล้าง', view: 'วิว', gourmet: 'ของอร่อย', rain: 'วันฝนตก', cafe: 'คาเฟ่', onsen: 'ออนเซ็น', shopping: 'ช้อปปิ้ง', petOk: 'สัตว์เลี้ยงเข้าได้', parkingOk: 'มีที่จอดรถ', myMap: 'แผนที่ของฉัน', friends: 'เพื่อน', world: 'ทั่วโลก', openGoogleMaps: '🧭 นำทางด้วย Google Maps', searchPlaceholder: '🔍 ค้นหาเมือง สถานที่ หรือ #แท็ก', settings: '⚙️ ตั้งค่า', langSetting: '🌐 ภาษา', mapColorSetting: '🎨 สีแผนที่', mapColorWhite: '⬜ ขาว', mapColorDark: '⬛ มืด', mapColorBase: '🌿 ธรรมชาติ', baseCountrySetting: '📍 ประเทศหลัก', close: 'ปิด', retryBtn: '🔄 ลองอีกครั้ง',
-  },
-  vi: {
-    map: 'Bản đồ', feed: 'Dòng thời gian', ranking: 'Xếp hạng', profile: 'Hồ sơ', addPhoto: 'Thêm ảnh / video', filterBtn: 'Lọc ghim', selectedModesLabel: 'Chế độ đã chọn', clearModesBtn: 'Xóa lọc', view: 'Cảnh đẹp', gourmet: 'Ẩm thực', rain: 'Ngày mưa', cafe: 'Cà phê', onsen: 'Suối nước nóng', shopping: 'Mua sắm', petOk: 'Cho phép thú cưng', parkingOk: 'Có bãi đỗ xe', myMap: 'Bản đồ của tôi', friends: 'Bạn bè', world: 'Thế giới', openGoogleMaps: '🧭 Chỉ đường bằng Google Maps', searchPlaceholder: '🔍 Tìm thành phố, địa điểm, #thẻ', settings: '⚙️ Cài đặt', langSetting: '🌐 Ngôn ngữ', mapColorSetting: '🎨 Màu bản đồ', mapColorWhite: '⬜ Trắng', mapColorDark: '⬛ Tối', mapColorBase: '🌿 Tự nhiên', baseCountrySetting: '📍 Quốc gia mặc định', close: 'Đóng', retryBtn: '🔄 Thử lại',
-  },
-  id: {
-    map: 'Peta', feed: 'Linimasa', ranking: 'Peringkat', profile: 'Profil', addPhoto: 'Tambah foto / video', filterBtn: 'Filter pin', selectedModesLabel: 'Mode terpilih', clearModesBtn: 'Hapus', view: 'Pemandangan', gourmet: 'Kuliner', rain: 'Hari hujan', cafe: 'Kafe', onsen: 'Onsen', shopping: 'Belanja', petOk: 'Boleh bawa hewan', parkingOk: 'Ada parkir', myMap: 'Petaku', friends: 'Teman', world: 'Dunia', openGoogleMaps: '🧭 Navigasi dengan Google Maps', searchPlaceholder: '🔍 Cari kota, tempat, #tagar', settings: '⚙️ Pengaturan', langSetting: '🌐 Bahasa', mapColorSetting: '🎨 Warna peta', mapColorWhite: '⬜ Putih', mapColorDark: '⬛ Gelap', mapColorBase: '🌿 Alami', baseCountrySetting: '📍 Negara utama', close: 'Tutup', retryBtn: '🔄 Coba lagi',
-  },
-  ms: {
-    map: 'Peta', feed: 'Garis masa', ranking: 'Kedudukan', profile: 'Profil', addPhoto: 'Tambah foto / video', filterBtn: 'Tapis pin', selectedModesLabel: 'Mod dipilih', clearModesBtn: 'Kosongkan', view: 'Pemandangan', gourmet: 'Makanan', rain: 'Hari hujan', cafe: 'Kafe', onsen: 'Onsen', shopping: 'Membeli-belah', petOk: 'Haiwan peliharaan OK', parkingOk: 'Ada parkir', myMap: 'Peta Saya', friends: 'Rakan', world: 'Dunia', openGoogleMaps: '🧭 Pandu arah dengan Google Maps', searchPlaceholder: '🔍 Cari bandar, tempat, #tag', settings: '⚙️ Tetapan', langSetting: '🌐 Bahasa', mapColorSetting: '🎨 Warna peta', mapColorWhite: '⬜ Putih', mapColorDark: '⬛ Gelap', mapColorBase: '🌿 Semula jadi', baseCountrySetting: '📍 Negara utama', close: 'Tutup', retryBtn: '🔄 Cuba semula',
-  },
-  tl: {
-    map: 'Mapa', feed: 'Timeline', ranking: 'Ranking', profile: 'Profile', addPhoto: 'Magdagdag ng photo / video', filterBtn: 'I-filter ang pin', selectedModesLabel: 'Napiling mode', clearModesBtn: 'I-clear', view: 'Tanawin', gourmet: 'Pagkain', rain: 'Maulan', cafe: 'Cafe', onsen: 'Onsen', shopping: 'Shopping', petOk: 'Pwede ang Pet', parkingOk: 'May Parking', myMap: 'Aking Mapa', friends: 'Mga Kaibigan', world: 'Mundo', openGoogleMaps: '🧭 Mag-navigate gamit ang Google Maps', searchPlaceholder: '🔍 Maghanap ng lungsod, lugar, #tag', settings: '⚙️ Mga Setting', langSetting: '🌐 Wika', mapColorSetting: '🎨 Kulay ng mapa', mapColorWhite: '⬜ Puti', mapColorDark: '⬛ Madilim', mapColorBase: '🌿 Natural', baseCountrySetting: '📍 Pangunahing bansa', close: 'Isara', retryBtn: '🔄 Subukan muli',
-  },
-  tr: {
-    map: 'Harita', feed: 'Akış', ranking: 'Sıralama', profile: 'Profil', addPhoto: 'Fotoğraf / video ekle', filterBtn: 'Pin filtrele', selectedModesLabel: 'Seçili modlar', clearModesBtn: 'Temizle', view: 'Manzara', gourmet: 'Gurme', rain: 'Yağmurlu', cafe: 'Kafe', onsen: 'Kaplıca', shopping: 'Alışveriş', petOk: 'Evcil Hayvan OK', parkingOk: 'Otopark Var', myMap: 'Haritam', friends: 'Arkadaşlar', world: 'Dünya', openGoogleMaps: '🧭 Google Haritalar ile yol tarifi', searchPlaceholder: '🔍 Şehir, mekan, #etiket ara', settings: '⚙️ Ayarlar', langSetting: '🌐 Dil', mapColorSetting: '🎨 Harita rengi', mapColorWhite: '⬜ Beyaz', mapColorDark: '⬛ Koyu', mapColorBase: '🌿 Doğal', baseCountrySetting: '📍 Ana ülke', close: 'Kapat', retryBtn: '🔄 Tekrar dene',
-  },
-  nl: {
-    map: 'Kaart', feed: 'Tijdlijn', ranking: 'Ranglijst', profile: 'Profiel', addPhoto: 'Foto / video toevoegen', filterBtn: 'Pins filteren', selectedModesLabel: 'Gekozen modi', clearModesBtn: 'Wissen', view: 'Uitzicht', gourmet: 'Gastronomie', rain: 'Regen', cafe: 'Café', onsen: 'Onsen', shopping: 'Shoppen', petOk: 'Huisdieren OK', parkingOk: 'Parkeerplaats', myMap: 'Mijn Kaart', friends: 'Vrienden', world: 'Wereld', openGoogleMaps: '🧭 Navigeren met Google Maps', searchPlaceholder: '🔍 Zoek stad, plek, #tag', settings: '⚙️ Instellingen', langSetting: '🌐 Taal', mapColorSetting: '🎨 Kaartkleur', mapColorWhite: '⬜ Wit', mapColorDark: '⬛ Donker', mapColorBase: '🌿 Natuurlijk', baseCountrySetting: '📍 Basisland', close: 'Sluiten', retryBtn: '🔄 Opnieuw proberen',
-  },
-  pl: {
-    map: 'Mapa', feed: 'Oś czasu', ranking: 'Ranking', profile: 'Profil', addPhoto: 'Dodaj zdjęcie / wideo', filterBtn: 'Filtruj pinezki', selectedModesLabel: 'Wybrane tryby', clearModesBtn: 'Wyczyść', view: 'Widok', gourmet: 'Kulinaria', rain: 'Deszcz', cafe: 'Kawiarnia', onsen: 'Onsen', shopping: 'Zakupy', petOk: 'Zwierzęta OK', parkingOk: 'Parking', myMap: 'Moja Mapa', friends: 'Znajomi', world: 'Świat', openGoogleMaps: '🧭 Nawiguj w Google Maps', searchPlaceholder: '🔍 Szukaj miasta, miejsca, #tagu', settings: '⚙️ Ustawienia', langSetting: '🌐 Język', mapColorSetting: '🎨 Kolor mapy', mapColorWhite: '⬜ Biały', mapColorDark: '⬛ Ciemny', mapColorBase: '🌿 Naturalny', baseCountrySetting: '📍 Kraj bazowy', close: 'Zamknij', retryBtn: '🔄 Ponów',
-  },
-  sv: {
-    map: 'Karta', feed: 'Flöde', ranking: 'Topplista', profile: 'Profil', addPhoto: 'Lägg till foto / video', filterBtn: 'Filtrera nålar', selectedModesLabel: 'Valda lägen', clearModesBtn: 'Rensa', view: 'Vy', gourmet: 'Mat', rain: 'Regn', cafe: 'Café', onsen: 'Onsen', shopping: 'Shopping', petOk: 'Husdjur OK', parkingOk: 'Parkering', myMap: 'Min Karta', friends: 'Vänner', world: 'Världen', openGoogleMaps: '🧭 Navigera med Google Maps', searchPlaceholder: '🔍 Sök stad, plats, #tagg', settings: '⚙️ Inställningar', langSetting: '🌐 Språk', mapColorSetting: '🎨 Kartfärg', mapColorWhite: '⬜ Vit', mapColorDark: '⬛ Mörk', mapColorBase: '🌿 Naturlig', baseCountrySetting: '📍 Basland', close: 'Stäng', retryBtn: '🔄 Försök igen',
-  },
-  uk: {
-    map: 'Карта', feed: 'Стрічка', ranking: 'Рейтинг', profile: 'Профіль', addPhoto: 'Додати фото / відео', filterBtn: 'Фільтр міток', selectedModesLabel: 'Обрані режими', clearModesBtn: 'Очистити', view: 'Краєвид', gourmet: 'Їжа', rain: 'Дощ', cafe: 'Кафе', onsen: 'Онсен', shopping: 'Шопінг', petOk: 'Можна з тваринами', parkingOk: 'Є парковка', myMap: 'Моя карта', friends: 'Друзі', world: 'Світ', openGoogleMaps: '🧭 Навігація в Google Картах', searchPlaceholder: '🔍 Пошук міста, місця, #тегу', settings: '⚙️ Налаштування', langSetting: '🌐 Мова', mapColorSetting: '🎨 Колір карти', mapColorWhite: '⬜ Білий', mapColorDark: '⬛ Темний', mapColorBase: '🌿 Природний', baseCountrySetting: '📍 Базова країна', close: 'Закрити', retryBtn: '🔄 Повторити',
-  }
+  es: { map: 'Mapa', feed: 'Cronología', ranking: 'Ranking', profile: 'Perfil', addPhoto: 'Añadir foto / video', filterBtn: 'Filtrar pines', selectedModesLabel: 'Modos elegidos', clearModesBtn: 'Limpiar', view: 'Vista', gourmet: 'Gastronomía', rain: 'Lluvia', cafe: 'Café', onsen: 'Onsen', shopping: 'Compras', petOk: 'Mascotas OK', parkingOk: 'Parking', myMap: 'Mi Mapa', friends: 'Amigos', world: 'Mundo', openGoogleMaps: '🧭 Abrir en Google Maps', searchPlaceholder: '🔍 Buscar ciudad, lugar, #etiqueta', settings: '⚙️ Ajustes', langSetting: '🌐 Idioma', mapColorSetting: '🎨 Color del mapa', mapColorWhite: '⬜ Blanco', mapColorDark: '⬛ Oscuro', mapColorBase: '🌿 Natural', baseCountrySetting: '📍 País base', close: 'Cerrar', retryBtn: '🔄 Reintentar' },
+  fr: { map: 'Carte', feed: 'Fil', ranking: 'Classement', profile: 'Profil', addPhoto: 'Ajouter photo / vidéo', filterBtn: 'Filtrer repères', selectedModesLabel: 'Modes choisis', clearModesBtn: 'Effacer', view: 'Paysage', gourmet: 'Gastronomie', rain: 'Pluie', cafe: 'Café', onsen: 'Onsen', shopping: 'Shopping', petOk: 'Animaux OK', parkingOk: 'Parking', myMap: 'Ma Carte', friends: 'Amis', world: 'Monde', openGoogleMaps: '🧭 Itinéraire Google Maps', searchPlaceholder: '🔍 Rechercher ville, lieu, #tag', settings: '⚙️ Paramètres', langSetting: '🌐 Langue', mapColorSetting: '🎨 Couleur de la carte', mapColorWhite: '⬜ Blanc', mapColorDark: '⬛ Sombre', mapColorBase: '🌿 Naturel', baseCountrySetting: '📍 Pays de base', close: 'Fermer', retryBtn: '🔄 Réessayer' },
+  de: { map: 'Karte', feed: 'Verlauf', ranking: 'Rangliste', profile: 'Profil', addPhoto: 'Foto / Video hinzufügen', filterBtn: 'Pins filtern', selectedModesLabel: 'Gewählte Modi', clearModesBtn: 'Zurücksetzen', view: 'Aussicht', gourmet: 'Kulinarik', rain: 'Regen', cafe: 'Café', onsen: 'Onsen', shopping: 'Shopping', petOk: 'Haustiere OK', parkingOk: 'Parkplatz', myMap: 'Meine Karte', friends: 'Freunde', world: 'Welt', openGoogleMaps: '🧭 Mit Google Maps navigieren', searchPlaceholder: '🔍 Ort, Stadt, #Tag suchen', settings: '⚙️ Einstellungen', langSetting: '🌐 Sprache', mapColorSetting: '🎨 Kartenfarbe', mapColorWhite: '⬜ Weiß', mapColorDark: '⬛ Dunkel', mapColorBase: '🌿 Natürlich', baseCountrySetting: '📍 Basisland', close: 'Schließen', retryBtn: '🔄 Erneut versuchen' },
+  pt: { map: 'Mapa', feed: 'Linha do tempo', ranking: 'Ranking', profile: 'Perfil', addPhoto: 'Adicionar foto / vídeo', filterBtn: 'Filtrar pinos', selectedModesLabel: 'Modos escolhidos', clearModesBtn: 'Limpar', view: 'Vista', gourmet: 'Gastronomia', rain: 'Chuva', cafe: 'Café', onsen: 'Onsen', shopping: 'Compras', petOk: 'Pets OK', parkingOk: 'Estacionamento', myMap: 'Meu Mapa', friends: 'Amigos', world: 'Mundo', openGoogleMaps: '🧭 Navegar no Google Maps', searchPlaceholder: '🔍 Buscar cidade, local, #tag', settings: '⚙️ Configurações', langSetting: '🌐 Idioma', mapColorSetting: '🎨 Cor do mapa', mapColorWhite: '⬜ Branco', mapColorDark: '⬛ Escuro', mapColorBase: '🌿 Natural', baseCountrySetting: '📍 País base', close: 'Fechar', retryBtn: '🔄 Tentar novamente' },
+  it: { map: 'Mappa', feed: 'Feed', ranking: 'Classifica', profile: 'Profilo', addPhoto: 'Aggiungi foto / video', filterBtn: 'Filtra pin', selectedModesLabel: 'Modalità scelte', clearModesBtn: 'Pulisci', view: 'Panorama', gourmet: 'Gourmet', rain: 'Pioggia', cafe: 'Caffè', onsen: 'Onsen', shopping: 'Shopping', petOk: 'Animali OK', parkingOk: 'Parcheggio', myMap: 'La Mia Mappa', friends: 'Amici', world: 'Mondo', openGoogleMaps: '🧭 Naviga con Google Maps', searchPlaceholder: '🔍 Cerca città, luogo, #tag', settings: '⚙️ Impostazioni', langSetting: '🌐 Lingua', mapColorSetting: '🎨 Colore mappa', mapColorWhite: '⬜ Bianco', mapColorDark: '⬛ Scuro', mapColorBase: '🌿 Naturale', baseCountrySetting: '📍 Paese base', close: 'Chiudi', retryBtn: '🔄 Riprova' },
+  ru: { map: 'Карта', feed: 'Лента', ranking: 'Рейтинг', profile: 'Профиль', addPhoto: 'Добавить фото / видео', filterBtn: 'Фильтр меток', selectedModesLabel: 'Выбранные режимы', clearModesBtn: 'Сброс', view: 'Виды', gourmet: 'Еда', rain: 'Дождь', cafe: 'Кафе', onsen: 'Онсэн', shopping: 'Шоппинг', petOk: 'Можно с питомцами', parkingOk: 'Есть парковка', myMap: 'Моя карта', friends: 'Друзья', world: 'Мир', openGoogleMaps: '🧭 Маршрут в Google Картах', searchPlaceholder: '🔍 Поиск города, места, #тега', settings: '⚙️ Настройки', langSetting: '🌐 Язык', mapColorSetting: '🎨 Цвет карты', mapColorWhite: '⬜ Белый', mapColorDark: '⬛ Тёмный', mapColorBase: '🌿 Природный', baseCountrySetting: '📍 Базовая страна', close: 'Закрыть', retryBtn: '🔄 Повторить' },
+  ar: { map: 'الخريطة', feed: 'الخلاصة', ranking: 'الترتيب', profile: 'الملف الشخصي', addPhoto: 'إضافة صورة / فيديو', filterBtn: 'تصفية الدبابيس', selectedModesLabel: 'الأوضاع المختارة', clearModesBtn: 'مسح', view: 'منظر', gourmet: 'طعام', rain: 'مطر', cafe: 'مقهى', onsen: 'ينابيع', shopping: 'تسوق', petOk: 'مسموح بالحيوانات', parkingOk: 'موقف سيارات', myMap: 'خريطتي', friends: 'الأصدقاء', world: 'العالم', openGoogleMaps: '🧭 الانتقال عبر خرائط Google', searchPlaceholder: '🔍 ابحث عن مدينة أو مكان أو #وسم', settings: '⚙️ الإعدادات', langSetting: '🌐 اللغة', mapColorSetting: '🎨 لون الخريطة', mapColorWhite: '⬜ أبيض', mapColorDark: '⬛ داكن', mapColorBase: '🌿 طبيعي', baseCountrySetting: '📍 البلد الأساسي', close: 'إغلاق', retryBtn: '🔄 إعادة المحاولة' },
+  hi: { map: 'मानचित्र', feed: 'फ़ीड', ranking: 'रैंकिंग', profile: 'प्रोफ़ाइल', addPhoto: 'फ़ोटो / वीडियो जोड़ें', filterBtn: 'पिन फ़िल्टर करें', selectedModesLabel: 'चयनित मोड', clearModesBtn: 'साफ़ करें', view: 'दृश्य', gourmet: 'भोजन', rain: 'बारिश', cafe: 'कैफ़े', onsen: 'ऑनसेन', shopping: 'शॉपिंग', petOk: 'पालतू पशु अनुमति', parkingOk: 'पार्किंग उपलब्ध', myMap: 'मेरा मानचित्र', friends: 'मित्र', world: 'विश्व', openGoogleMaps: '🧭 Google Maps से नेविगेट करें', searchPlaceholder: '🔍 शहर, जगह या #टैग खोजें', settings: '⚙️ सेटिंग्स', langSetting: '🌐 भाषा', mapColorSetting: '🎨 मानचित्र का रंग', mapColorWhite: '⬜ सफ़ेद', mapColorDark: '⬛ डार्क', mapColorBase: '🌿 प्राकृतिक', baseCountrySetting: '📍 मुख्य देश', close: 'बंद करें', retryBtn: '🔄 पुनः प्रयास करें' },
+  th: { map: 'แผนที่', feed: 'ไทม์ไลน์', ranking: 'อันดับ', profile: 'โปรไฟล์', addPhoto: 'เพิ่มรูป / วิดีโอ', filterBtn: 'กรองหมุด', selectedModesLabel: 'โหมดที่เลือก', clearModesBtn: 'ล้าง', view: 'วิว', gourmet: 'ของอร่อย', rain: 'วันฝนตก', cafe: 'คาเฟ่', onsen: 'ออนเซ็น', shopping: 'ช้อปปิ้ง', petOk: 'สัตว์เลี้ยงเข้าได้', parkingOk: 'มีที่จอดรถ', myMap: 'แผนที่ของฉัน', friends: 'เพื่อน', world: 'ทั่วโลก', openGoogleMaps: '🧭 นำทางด้วย Google Maps', searchPlaceholder: '🔍 ค้นหาเมือง สถานที่ หรือ #แท็ก', settings: '⚙️ ตั้งค่า', langSetting: '🌐 ภาษา', mapColorSetting: '🎨 สีแผนที่', mapColorWhite: '⬜ ขาว', mapColorDark: '⬛ มืด', mapColorBase: '🌿 ธรรมชาติ', baseCountrySetting: '📍 ประเทศหลัก', close: 'ปิด', retryBtn: '🔄 ลองอีกครั้ง' },
+  vi: { map: 'Bản đồ', feed: 'Dòng thời gian', ranking: 'Xếp hạng', profile: 'Hồ sơ', addPhoto: 'Thêm ảnh / video', filterBtn: 'Lọc ghim', selectedModesLabel: 'Chế độ đã chọn', clearModesBtn: 'Xóa lọc', view: 'Cảnh đẹp', gourmet: 'Ẩm thực', rain: 'Ngày mưa', cafe: 'Cà phê', onsen: 'Suối nước nóng', shopping: 'Mua sắm', petOk: 'Cho phép thú cưng', parkingOk: 'Có bãi đỗ xe', myMap: 'Bản đồ của tôi', friends: 'Bạn bè', world: 'Thế giới', openGoogleMaps: '🧭 Chỉ đường bằng Google Maps', searchPlaceholder: '🔍 Tìm thành phố, địa điểm, #thẻ', settings: '⚙️ Cài đặt', langSetting: '🌐 Ngôn ngữ', mapColorSetting: '🎨 Màu bản đồ', mapColorWhite: '⬜ Trắng', mapColorDark: '⬛ Tối', mapColorBase: '🌿 Tự nhiên', baseCountrySetting: '📍 Quốc gia mặc định', close: 'Đóng', retryBtn: '🔄 Thử lại' },
+  id: { map: 'Peta', feed: 'Linimasa', ranking: 'Peringkat', profile: 'Profil', addPhoto: 'Tambah foto / video', filterBtn: 'Filter pin', selectedModesLabel: 'Mode terpilih', clearModesBtn: 'Hapus', view: 'Pemandangan', gourmet: 'Kuliner', rain: 'Hari hujan', cafe: 'Kafe', onsen: 'Onsen', shopping: 'Belanja', petOk: 'Boleh bawa hewan', parkingOk: 'Ada parkir', myMap: 'Petaku', friends: 'Teman', world: 'Dunia', openGoogleMaps: '🧭 Navigasi dengan Google Maps', searchPlaceholder: '🔍 Cari kota, tempat, #tagar', settings: '⚙️ Pengaturan', langSetting: '🌐 Bahasa', mapColorSetting: '🎨 Warna peta', mapColorWhite: '⬜ Putih', mapColorDark: '⬛ Gelap', mapColorBase: '🌿 Alami', baseCountrySetting: '📍 Negara utama', close: 'Tutup', retryBtn: '🔄 Coba lagi' },
+  ms: { map: 'Peta', feed: 'Garis masa', ranking: 'Kedudukan', profile: 'Profil', addPhoto: 'Tambah foto / video', filterBtn: 'Tapis pin', selectedModesLabel: 'Mod dipilih', clearModesBtn: 'Kosongkan', view: 'Pemandangan', gourmet: 'Makanan', rain: 'Hari hujan', cafe: 'Kafe', onsen: 'Onsen', shopping: 'Membeli-belah', petOk: 'Haiwan peliharaan OK', parkingOk: 'Ada parkir', myMap: 'Peta Saya', friends: 'Rakan', world: 'Dunia', openGoogleMaps: '🧭 Pandu arah dengan Google Maps', searchPlaceholder: '🔍 Cari bandar, tempat, #tag', settings: '⚙️ Tetapan', langSetting: '🌐 Bahasa', mapColorSetting: '🎨 Warna peta', mapColorWhite: '⬜ Putih', mapColorDark: '⬛ Gelap', mapColorBase: '🌿 Semula jadi', baseCountrySetting: '📍 Negara utama', close: 'Tutup', retryBtn: '🔄 Cuba semula' },
+  tl: { map: 'Mapa', feed: 'Timeline', ranking: 'Ranking', profile: 'Profile', addPhoto: 'Magdagdag ng photo / video', filterBtn: 'I-filter ang pin', selectedModesLabel: 'Napiling mode', clearModesBtn: 'I-clear', view: 'Tanawin', gourmet: 'Pagkain', rain: 'Maulan', cafe: 'Cafe', onsen: 'Onsen', shopping: 'Shopping', petOk: 'Pwede ang Pet', parkingOk: 'May Parking', myMap: 'Aking Mapa', friends: 'Mga Kaibigan', world: 'Mundo', openGoogleMaps: '🧭 Mag-navigate gamit ang Google Maps', searchPlaceholder: '🔍 Maghanap ng lungsod, lugar, #tag', settings: '⚙️ Mga Setting', langSetting: '🌐 Wika', mapColorSetting: '🎨 Kulay ng mapa', mapColorWhite: '⬜ Puti', mapColorDark: '⬛ Madilim', mapColorBase: '🌿 Natural', baseCountrySetting: '📍 Pangunahing bansa', close: 'Isara', retryBtn: '🔄 Subukan muli' },
+  tr: { map: 'Harita', feed: 'Akış', ranking: 'Sıralama', profile: 'Profil', addPhoto: 'Fotoğraf / video ekle', filterBtn: 'Pin filtrele', selectedModesLabel: 'Seçili modlar', clearModesBtn: 'Temizle', view: 'Manzara', gourmet: 'Gurme', rain: 'Yağmurlu', cafe: 'Kafe', onsen: 'Kaplıca', shopping: 'Alışveriş', petOk: 'Evcil Hayvan OK', parkingOk: 'Otopark Var', myMap: 'Haritam', friends: 'Arkadaşlar', world: 'Dünya', openGoogleMaps: '🧭 Google Haritalar ile yol tarifi', searchPlaceholder: '🔍 Şehir, mekan, #etiket ara', settings: '⚙️ Ayarlar', langSetting: '🌐 Dil', mapColorSetting: '🎨 Harita rengi', mapColorWhite: '⬜ Beyaz', mapColorDark: '⬛ Koyu', mapColorBase: '🌿 Doğal', baseCountrySetting: '📍 Ana ülke', close: 'Kapat', retryBtn: '🔄 Tekrar dene' },
+  nl: { map: 'Kaart', feed: 'Tijdlijn', ranking: 'Ranglijst', profile: 'Profiel', addPhoto: 'Foto / video toevoegen', filterBtn: 'Pins filteren', selectedModesLabel: 'Gekozen modi', clearModesBtn: 'Wissen', view: 'Uitzicht', gourmet: 'Gastronomie', rain: 'Regen', cafe: 'Café', onsen: 'Onsen', shopping: 'Shoppen', petOk: 'Huisdieren OK', parkingOk: 'Parkeerplaats', myMap: 'Mijn Kaart', friends: 'Vrienden', world: 'Wereld', openGoogleMaps: '🧭 Navigeren met Google Maps', searchPlaceholder: '🔍 Zoek stad, plek, #tag', settings: '⚙️ Instellingen', langSetting: '🌐 Taal', mapColorSetting: '🎨 Kaartkleur', mapColorWhite: '⬜ Wit', mapColorDark: '⬛ Donker', mapColorBase: '🌿 Natuurlijk', baseCountrySetting: '📍 Basisland', close: 'Sluiten', retryBtn: '🔄 Opnieuw proberen' },
+  pl: { map: 'Mapa', feed: 'Oś czasu', ranking: 'Ranking', profile: 'Profil', addPhoto: 'Dodaj zdjęcie / wideo', filterBtn: 'Filtruj pinezki', selectedModesLabel: 'Wybrane tryby', clearModesBtn: 'Wyczyść', view: 'Widok', gourmet: 'Kulinaria', rain: 'Deszcz', cafe: 'Kawiarnia', onsen: 'Onsen', shopping: 'Zakupy', petOk: 'Zwierzęta OK', parkingOk: 'Parking', myMap: 'Moja Mapa', friends: 'Znajomi', world: 'Świat', openGoogleMaps: '🧭 Nawiguj w Google Maps', searchPlaceholder: '🔍 Szukaj miasta, miejsca, #tagu', settings: '⚙️ Ustawienia', langSetting: '🌐 Język', mapColorSetting: '🎨 Kolor mapy', mapColorWhite: '⬜ Biały', mapColorDark: '⬛ Ciemny', mapColorBase: '🌿 Naturalny', baseCountrySetting: '📍 Kraj bazowy', close: 'Zamknij', retryBtn: '🔄 Ponów' },
+  sv: { map: 'Karta', feed: 'Flöde', ranking: 'Topplista', profile: 'Profil', addPhoto: 'Lägg till foto / video', filterBtn: 'Filtrera nålar', selectedModesLabel: 'Valda lägen', clearModesBtn: 'Rensa', view: 'Vy', gourmet: 'Mat', rain: 'Regn', cafe: 'Café', onsen: 'Onsen', shopping: 'Shopping', petOk: 'Husdjur OK', parkingOk: 'Parkering', myMap: 'Min Karta', friends: 'Vänner', world: 'Världen', openGoogleMaps: '🧭 Navigera med Google Maps', searchPlaceholder: '🔍 Sök stad, plats, #tagg', settings: '⚙️ Inställningar', langSetting: '🌐 Språk', mapColorSetting: '🎨 Kartfärg', mapColorWhite: '⬜ Vit', mapColorDark: '⬛ Mörk', mapColorBase: '🌿 Naturlig', baseCountrySetting: '📍 Basland', close: 'Stäng', retryBtn: '🔄 Försök igen' },
+  uk: { map: 'Карта', feed: 'Стрічка', ranking: 'Рейтинг', profile: 'Профіль', addPhoto: 'Додати фото / відео', filterBtn: 'Фільтр міток', selectedModesLabel: 'Обрані режими', clearModesBtn: 'Очистити', view: 'Краєвид', gourmet: 'Їжа', rain: 'Дощ', cafe: 'Кафе', onsen: 'Онсен', shopping: 'Шопінг', petOk: 'Можна з тваринами', parkingOk: 'Є парковка', myMap: 'Моя карта', friends: 'Друзі', world: 'Світ', openGoogleMaps: '🧭 Навігація в Google Картах', searchPlaceholder: '🔍 Пошук міста, місця, #тегу', settings: '⚙️ Налаштування', langSetting: '🌐 Мова', mapColorSetting: '🎨 Колір карти', mapColorWhite: '⬜ Білий', mapColorDark: '⬛ Темний', mapColorBase: '🌿 Природний', baseCountrySetting: '📍 Базова країна', close: 'Закрити', retryBtn: '🔄 Повторити' }
 };
 
 export const COUNTRIES: Record<string, { names: Record<string, string>; flag: string; region: string; lat: number; lon: number; zoom: number }> = {
@@ -858,7 +764,7 @@ export const COUNTRIES: Record<string, { names: Record<string, string>; flag: st
   VA: { names: { ja: 'バチカン市国', en: 'Vatican City', ko: '바티칸', zh: '梵蒂冈' }, flag: '🇻🇦', region: '🇪🇺 ヨーロッパ', lat: 41.9029, lon: 12.4534, zoom: 15 },
   SM: { names: { ja: 'サンマリノ', en: 'San Marino', ko: '산마리노', zh: '圣马力诺' }, flag: '🇸🇲', region: '🇪🇺 ヨーロッパ', lat: 43.9424, lon: 12.4578, zoom: 12 },
   AD: { names: { ja: 'アンドラ', en: 'Andorra', ko: '안도라', zh: '安道尔' }, flag: '🇦🇩', region: '🇪🇺 ヨーロッパ', lat: 42.5063, lon: 1.5218, zoom: 10 },
-  LI: { names: { ja: 'リヒテンシュタイン', en: 'Liechtenstein', ko: '리히텐슈타인', zh: '列支敦士登' }, flag: '🇱🇮', region: '🇪🇺 ヨーロッパ', lat: 47.1660, lon: 9.5550, zoom: 11 },
+  LI: { names: { ja: 'リヒテンシュタイン', en: 'Liechtenstein', ko: '리히텐슈タ인', zh: '列支敦士登' }, flag: '🇱🇮', region: '🇪🇺 ヨーロッパ', lat: 47.1660, lon: 9.5550, zoom: 11 },
   CY: { names: { ja: 'キプロス', en: 'Cyprus', ko: '키프로스', zh: '塞浦路斯' }, flag: '🇨🇾', region: '🇪🇺 ヨーロッパ', lat: 35.1264, lon: 33.4299, zoom: 8 },
   MT: { names: { ja: 'マルタ', en: 'Malta', ko: '몰타', zh: '马耳他' }, flag: '🇲🇹', region: '🇪🇺 ヨーロッパ', lat: 35.9375, lon: 14.3754, zoom: 11 },
   AL: { names: { ja: 'アルバニア', en: 'Albania', ko: '알바니아', zh: '阿尔巴尼亚' }, flag: '🇦🇱', region: '🇪🇺 ヨーロッパ', lat: 41.1533, lon: 20.1683, zoom: 7 },
@@ -1111,7 +1017,7 @@ function escapeHtmlAttr(str: string): string {
 }
 
 // ==========================================
-// 2. Leaflet コンポーネント（高速タイル先読み＋国内外太字地名＋国面積スケール）
+// 2. Leaflet コンポーネント
 // ==========================================
 const LeafletMapComponent = ({
   spots,
@@ -1550,6 +1456,11 @@ export default function WapApp() {
   const [replyTargetUser, setReplyTargetUser] = useState<string | null>(null);
   const [openCommentsForSpot, setOpenCommentsForSpot] = useState<Record<string, boolean>>({});
 
+  // スパム・連投防止用のタイムスタンプ＆直前テキスト管理
+  const lastPostTimestampRef = useRef<number>(0);
+  const lastCommentTimestampRef = useRef<number>(0);
+  const lastCommentTextRef = useRef<string>('');
+
   const scannerRef = useRef<HTMLDivElement>(null);
   const html5QrCodeRef = useRef<any>(null);
 
@@ -1566,12 +1477,29 @@ export default function WapApp() {
   const [targetCenter, setTargetCenter] = useState<[number, number] | null>(null);
   const [targetZoom, setTargetZoom] = useState<number | null>(null);
 
+  const [likedSpotIds, setLikedSpotIds] = useState<string[]>([]);
+  const [blockedUsers, setBlockedUsers] = useState<string[]>([]);
+  const [reportedSpotIds, setReportedSpotIds] = useState<string[]>([]);
+
   useEffect(() => {
     setIsClient(true);
     const hasCompleted = localStorage.getItem('wap_onboarded_v1');
     if (hasCompleted) {
       setIsOnboarding(false);
     }
+
+    try {
+      const savedBlocked = localStorage.getItem('wap_blocked_users_v1');
+      if (savedBlocked) {
+        const parsed = JSON.parse(savedBlocked);
+        if (Array.isArray(parsed)) setBlockedUsers(parsed);
+      }
+      const savedReported = localStorage.getItem('wap_reported_spots_v1');
+      if (savedReported) {
+        const parsed = JSON.parse(savedReported);
+        if (Array.isArray(parsed)) setReportedSpotIds(parsed);
+      }
+    } catch {}
 
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       setIsOffline(true);
@@ -1595,6 +1523,20 @@ export default function WapApp() {
       window.removeEventListener('offline', handleOffline);
     };
   }, []);
+
+  useEffect(() => {
+    if (!isClient) return;
+    try {
+      localStorage.setItem('wap_blocked_users_v1', JSON.stringify(blockedUsers));
+    } catch {}
+  }, [blockedUsers, isClient]);
+
+  useEffect(() => {
+    if (!isClient) return;
+    try {
+      localStorage.setItem('wap_reported_spots_v1', JSON.stringify(reportedSpotIds));
+    } catch {}
+  }, [reportedSpotIds, isClient]);
 
   useEffect(() => {
     const conf = COUNTRIES[userCountry];
@@ -1621,8 +1563,6 @@ export default function WapApp() {
 
   const [selectedSpot, setSelectedSpot] = useState<Spot | null>(null);
   const [activeMediaIndex, setActiveMediaIndex] = useState<number>(0);
-  const [likedSpotIds, setLikedSpotIds] = useState<string[]>([]);
-  const [blockedUsers, setBlockedUsers] = useState<string[]>([]);
 
   const [profileSubTab, setProfileSubTab] = useState<'posts' | 'timeline' | 'saved' | 'badges' | 'friends'>('posts');
 
@@ -1683,6 +1623,13 @@ export default function WapApp() {
     setTimeout(() => setWarningMessage(null), 5000);
   };
 
+  const isSpotVisibleForUser = (s: Spot) => {
+    if (blockedUsers.includes(s.userId)) return false;
+    if (reportedSpotIds.includes(s.id)) return false;
+    if ((s.reportCount || 0) >= AUTO_HIDE_REPORT_THRESHOLD) return false;
+    return true;
+  };
+
   const resetPreviewToSafeCenter = () => {
     setPreviewScale(1);
     setPreviewOffset({ x: 0, y: 0 });
@@ -1706,15 +1653,17 @@ export default function WapApp() {
   const sortedAndFilteredMultiPosts = useMemo(() => {
     const kw = multiPostSearchKeyword.trim().toLowerCase();
 
-    const baseSorted = [...multiPostsList].sort((a, b) => {
-      if (multiPostSortType === 'likes') {
-        return (b.savedCount || 0) - (a.savedCount || 0);
-      }
-      if (multiPostSortType === 'views') {
-        return (b.viewsCount || 0) - (a.viewsCount || 0);
-      }
-      return b.id.localeCompare(a.id);
-    });
+    const baseSorted = [...multiPostsList]
+      .filter((s) => isSpotVisibleForUser(s))
+      .sort((a, b) => {
+        if (multiPostSortType === 'likes') {
+          return (b.savedCount || 0) - (a.savedCount || 0);
+        }
+        if (multiPostSortType === 'views') {
+          return (b.viewsCount || 0) - (a.viewsCount || 0);
+        }
+        return b.id.localeCompare(a.id);
+      });
 
     if (!kw) return baseSorted;
 
@@ -1729,7 +1678,7 @@ export default function WapApp() {
     const matched = baseSorted.filter(isMatch);
     const unmatched = baseSorted.filter((s) => !isMatch(s));
     return [...matched, ...unmatched];
-  }, [multiPostsList, multiPostSearchKeyword, multiPostSortType]);
+  }, [multiPostsList, multiPostSearchKeyword, multiPostSortType, blockedUsers, reportedSpotIds]);
 
   useEffect(() => {
     if (spots.length > 0) {
@@ -2081,7 +2030,7 @@ export default function WapApp() {
 
   const filteredSpots = useMemo(() => {
     return spots.filter((s) => {
-      if (blockedUsers.includes(s.userId)) return false;
+      if (!isSpotVisibleForUser(s)) return false;
       if (!selectedCategories.includes(s.category)) return false;
 
       if (filterPetOk) {
@@ -2113,10 +2062,10 @@ export default function WapApp() {
       }
       return true;
     });
-  }, [spots, blockedUsers, selectedCategories, filterPetOk, filterParkingOk, displayScope, friendsList, mapSearchKeyword]);
+  }, [spots, blockedUsers, reportedSpotIds, selectedCategories, filterPetOk, filterParkingOk, displayScope, friendsList, mapSearchKeyword]);
 
   const timelineSpots = useMemo(() => {
-    const validSpots = spots.filter(s => !blockedUsers.includes(s.userId));
+    const validSpots = spots.filter((s) => isSpotVisibleForUser(s));
     const baseCountrySpots = validSpots.filter(s => s.countryCode === userCountry);
     const otherCountrySpots = validSpots.filter(s => s.countryCode !== userCountry);
     const sortedSpots = [...baseCountrySpots, ...otherCountrySpots];
@@ -2130,16 +2079,16 @@ export default function WapApp() {
       }
       return s.title.toLowerCase().includes(kw) || s.description.toLowerCase().includes(kw) || s.cityName.toLowerCase().includes(kw);
     });
-  }, [spots, blockedUsers, timelineSearchKeyword, userCountry]);
+  }, [spots, blockedUsers, reportedSpotIds, timelineSearchKeyword, userCountry]);
 
   const rankingSpots = useMemo(() => {
     return [...spots]
-      .filter(s => !blockedUsers.includes(s.userId))
+      .filter((s) => isSpotVisibleForUser(s))
       .sort((a, b) => ((b.savedCount || 0) * 3 + (b.viewsCount || 0)) - ((a.savedCount || 0) * 3 + (a.viewsCount || 0)));
-  }, [spots, blockedUsers]);
+  }, [spots, blockedUsers, reportedSpotIds]);
 
   const mySpots = useMemo(() => spots.filter((s) => s.userId === 'me'), [spots]);
-  const savedSpots = useMemo(() => spots.filter((s) => likedSpotIds.includes(s.id) && !blockedUsers.includes(s.userId)), [spots, likedSpotIds, blockedUsers]);
+  const savedSpots = useMemo(() => spots.filter((s) => likedSpotIds.includes(s.id) && isSpotVisibleForUser(s)), [spots, likedSpotIds, blockedUsers, reportedSpotIds]);
   const visitedCountryCount = useMemo(() => new Set(mySpots.map((s) => s.countryCode)).size, [mySpots]);
   const totalMySavedCount = useMemo(() => mySpots.reduce((acc, cur) => acc + (cur.savedCount || 0), 0), [mySpots]);
   const totalMyViewsCount = useMemo(() => mySpots.reduce((acc, cur) => acc + (cur.viewsCount || 0), 0), [mySpots]);
@@ -2190,7 +2139,7 @@ export default function WapApp() {
   };
 
   const handleOpenSpot = (spot: Spot) => {
-    if (blockedUsers.includes(spot.userId)) return;
+    if (!isSpotVisibleForUser(spot)) return;
     setSpots(prev => prev.map(s => s.id === spot.id ? { ...s, viewsCount: s.viewsCount + 1 } : s));
     setSelectedSpot({ ...spot, viewsCount: spot.viewsCount + 1 });
     setActiveMediaIndex(0);
@@ -2209,10 +2158,25 @@ export default function WapApp() {
     }
   };
 
-  const handleReportSpot = (spotId: string) => {
+  const handleReportSpot = async (spotId: string) => {
+    setReportedSpotIds((prev) => (prev.includes(spotId) ? prev : [...prev, spotId]));
     setSpots(prev => prev.map(s => s.id === spotId ? { ...s, reportCount: (s.reportCount || 0) + 1 } : s));
     setSelectedSpot(null);
-    showToast('🚨 通報を受け付けました。ご協力ありがとうございます。');
+
+    if (supabase) {
+      try {
+        await supabase.from('reports').insert({
+          spot_id: spotId,
+          reporter_name: userName,
+          reason: 'user_reported',
+          created_at: new Date().toISOString(),
+        });
+      } catch (err) {
+        console.log('Report sync fallback used:', err);
+      }
+    }
+
+    showToast('🚨 通報を受け付け、該当投稿を非表示にしました。ご協力ありがとうございます。');
   };
 
   const handleBlockUser = (userId: string) => {
@@ -2220,9 +2184,9 @@ export default function WapApp() {
       showWarning('⚠️ 公式アカウントはブロックできません。');
       return;
     }
-    setBlockedUsers(prev => [...prev, userId]);
+    setBlockedUsers((prev) => (prev.includes(userId) ? prev : [...prev, userId]));
     setSelectedSpot(null);
-    showToast('🚫 ユーザーをブロックしました。');
+    showToast('🚫 ユーザーをブロックしました（再読み込み後も非表示が維持されます）。');
   };
 
   const handleTranslateDescription = (spotId: string, originalText: string) => {
@@ -2258,22 +2222,38 @@ export default function WapApp() {
     const trimmedText = textToUse.trim();
     if (!trimmedText) return;
 
-    const check = checkInappropriateContent(trimmedText);
-    if (check.isViolating) {
-      showWarning('⚠️ 暴言・差別発言・不適切な表現が含まれているため、コメントを送信できません。');
+    const nowMs = Date.now();
+    const elapsedSinceLastComment = nowMs - lastCommentTimestampRef.current;
+    if (elapsedSinceLastComment < COMMENT_COOLDOWN_MS) {
+      const waitSec = Math.ceil((COMMENT_COOLDOWN_MS - elapsedSinceLastComment) / 1000);
+      showWarning(`⏳ 連投防止のため、あと${waitSec}秒待ってからコメントしてください。`);
+      return;
+    }
+
+    if (lastCommentTextRef.current === trimmedText && elapsedSinceLastComment < 60000) {
+      showWarning('⚠️ 同じコメントの連続投稿はできません。');
+      return;
+    }
+
+    const spamCheck = checkSpamAndInappropriateContent(trimmedText);
+    if (spamCheck.isViolating) {
+      showWarning(spamCheck.reason);
       return;
     }
 
     const commentTextFinal = replyTargetUser ? `@${replyTargetUser} ${trimmedText}` : trimmedText;
 
     const newComment: CommentItem = {
-      id: 'com-' + Date.now(),
+      id: 'com-' + nowMs,
       userName: userName,
       userAvatar: userAvatar || '',
       text: commentTextFinal,
       replyTo: replyTargetUser || undefined,
       createdAt: new Date().toLocaleDateString(),
     };
+
+    lastCommentTimestampRef.current = nowMs;
+    lastCommentTextRef.current = trimmedText;
 
     setSpots((prev) =>
       prev.map((s) => {
@@ -2402,6 +2382,15 @@ export default function WapApp() {
     const current = pendingUploads[currentUploadIndex];
     if (!current || isSubmitting) return;
 
+    if (currentUploadIndex === 0) {
+      const elapsedSinceLastPost = Date.now() - lastPostTimestampRef.current;
+      if (elapsedSinceLastPost < POST_COOLDOWN_MS) {
+        const waitSec = Math.ceil((POST_COOLDOWN_MS - elapsedSinceLastPost) / 1000);
+        showWarning(`⏳ 連投スパム防止のため、あと${waitSec}秒待ってから新規投稿してください。`);
+        return;
+      }
+    }
+
     const hasValidManualLocation = manualLat !== '' && manualLon !== '' && !isNaN(parseFloat(manualLat)) && !isNaN(parseFloat(manualLon));
 
     if (!hasValidManualLocation) {
@@ -2417,10 +2406,10 @@ export default function WapApp() {
       ? (current.description || firstItem?.description || '旅の思い出')
       : (firstItem?.description || current.description || '旅の思い出');
 
-    const checkTitle = checkInappropriateContent(effectiveTitle);
-    const checkDesc = checkInappropriateContent(effectiveDescription);
+    const checkTitle = checkSpamAndInappropriateContent(effectiveTitle);
+    const checkDesc = checkSpamAndInappropriateContent(effectiveDescription);
     if (checkTitle.isViolating || checkDesc.isViolating) {
-      showWarning('⚠️ 暴言・差別発言・不適切な表現が含まれているため投稿できません。');
+      showWarning(checkTitle.reason || checkDesc.reason);
       return;
     }
 
@@ -2537,6 +2526,7 @@ export default function WapApp() {
       setManualLat(finalLat.toString());
       setManualLon(finalLon.toString());
     } else {
+      lastPostTimestampRef.current = Date.now();
       setPendingUploads([]);
       setCurrentUploadIndex(0);
       showToast(
@@ -3095,6 +3085,12 @@ export default function WapApp() {
 
               <button
                 onClick={() => {
+                  const checkName = checkSpamAndInappropriateContent(userName);
+                  const checkBio = checkSpamAndInappropriateContent(userBio);
+                  if (checkName.isViolating || checkBio.isViolating) {
+                    showWarning(checkName.reason || checkBio.reason);
+                    return;
+                  }
                   setIsEditProfileOpen(false);
                   showToast('✨ プロフィールを更新しました！');
                 }}
@@ -3498,7 +3494,7 @@ export default function WapApp() {
                 isVisibleTab={currentTab === 'map'}
                 onMoveEnd={handleMapMoveEnd}
                 onSelectSpot={(spot) => {
-                  const nearby = spots.filter(s => Math.abs(s.lat - spot.lat) < 0.005 && Math.abs(s.lon - spot.lon) < 0.005);
+                  const nearby = spots.filter(s => isSpotVisibleForUser(s) && Math.abs(s.lat - spot.lat) < 0.005 && Math.abs(s.lon - spot.lon) < 0.005);
                   if (nearby.length > 1) {
                     setMultiPostsList(nearby);
                     setMultiPostSearchKeyword('');
@@ -4184,6 +4180,31 @@ export default function WapApp() {
                 </div>
               </div>
 
+              {blockedUsers.length > 0 && (
+                <div style={{ marginBottom: '14px', background: '#f8fafc', padding: '10px', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
+                  <div style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b', marginBottom: '6px' }}>
+                    {t('blockListTitle')} ({blockedUsers.length})
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    {blockedUsers.map((uid) => (
+                      <div key={uid} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '11px', background: '#fff', padding: '4px 8px', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
+                        <span>ID: {uid}</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBlockedUsers((prev) => prev.filter((id) => id !== uid));
+                            showToast('ブロックを解除しました');
+                          }}
+                          style={{ background: '#f1f5f9', border: 'none', borderRadius: '6px', padding: '3px 8px', fontSize: '10px', fontWeight: 'bold', cursor: 'pointer' }}
+                        >
+                          解除
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '16px' }}>
                 <button
                   onClick={() => setIsGuideModalOpen(true)}
@@ -4218,6 +4239,8 @@ export default function WapApp() {
                     if (window.confirm('⚠️ 本当にアカウントおよびすべてのデータを削除しますか？')) {
                       localStorage.clear();
                       setSpots([]);
+                      setBlockedUsers([]);
+                      setReportedSpotIds([]);
                       setIsOnboarding(true);
                       setIsSettingsOpen(false);
                       showToast('🗑️ アカウントを削除しました');
