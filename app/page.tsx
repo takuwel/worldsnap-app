@@ -1585,7 +1585,7 @@ export default function WapApp() {
     if (!supabase) return;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       setIsOffline(true);
-      setNetworkErrorNotice('現在オフラインです。通信環境を確認して再試行してください。');
+      setNetworkErrorNotice('現在オフラインです。電波の良い場所で再試行してください。');
       return;
     }
     try {
@@ -3481,4 +3481,1192 @@ export default function WapApp() {
 
                       <div style={{ position: 'absolute', bottom: '110px', left: '16px', right: '85px', color: '#fff', pointerEvents: 'auto', touchAction: 'manipulation' }} onClick={(e) => e.stopPropagation()}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
-                          <div style={{ width: '36px', height: '36px', borderRadius: '50%', background: PIN_BLUE_COLOR, display: 'flex', alignItems: 'center', justifyContent:
+                          <div style={{ width: '36px', height: '36px', borderRadius: '50%', background: PIN_BLUE_COLOR, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'bold' }}>
+                            {spot.userName.charAt(0)}
+                          </div>
+                          <div>
+                            <div style={{ fontSize: '14px', fontWeight: 'bold' }}>{spot.userName}</div>
+                            <div style={{ fontSize: '11px', color: '#94a3b8' }}>
+                              📍 {spot.cityName}
+                              {spot.hasParking ? ' | 🅿️ 駐車場あり' : ''}
+                              {spot.isPetFriendly ? ' | 🐕 ペットOK' : ''}
+                            </div>
+                          </div>
+                        </div>
+                        <h3 style={{ margin: '0 0 4px 0', fontSize: '16px', fontWeight: 'bold' }}>{spot.title}</h3>
+                        <p style={{ margin: '0 0 6px 0', fontSize: '12px', color: '#cbd5e1', lineHeight: '1.4' }}>{spot.description}</p>
+                      </div>
+
+                      <div style={{ position: 'absolute', right: '16px', bottom: '140px', display: 'flex', flexDirection: 'column', gap: '16px', alignItems: 'center', color: '#fff', pointerEvents: 'auto', touchAction: 'manipulation' }} onClick={(e) => e.stopPropagation()}>
+                        <button
+                          onClick={() => handleToggleLike(spot.id)}
+                          style={{ background: 'transparent', border: 'none', color: '#fff', fontSize: '26px', cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px', touchAction: 'manipulation' }}
+                        >
+                          <span>{likedSpotIds.includes(spot.id) ? '❤️' : '🤍'}</span>
+                          <span style={{ fontSize: '11px', fontWeight: 'bold' }}>{spot.savedCount}</span>
+                        </button>
+
+                        <button
+                          onClick={() => setOpenCommentsForSpot(prev => ({ ...prev, [spot.id]: !prev[spot.id] }))}
+                          style={{ background: 'transparent', border: 'none', color: '#fff', fontSize: '24px', cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px', touchAction: 'manipulation' }}
+                        >
+                          <span>💬</span>
+                          <span style={{ fontSize: '11px', fontWeight: 'bold' }}>{spot.comments?.length || 0}</span>
+                        </button>
+                      </div>
+
+                      {isCommentsOpen && (
+                        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 99990, display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', animation: 'fadeIn 0.2s ease', touchAction: 'none' }} onClick={(e) => { e.stopPropagation(); setOpenCommentsForSpot(prev => ({ ...prev, [spot.id]: false })); }}>
+                          <div style={{ background: '#ffffff', color: '#0f172a', width: '100%', maxHeight: '65vh', borderTopLeftRadius: '24px', borderTopRightRadius: '24px', display: 'flex', flexDirection: 'column', boxShadow: '0 -10px 40px rgba(0,0,0,0.3)', padding: '16px', boxSizing: 'border-box', touchAction: 'pan-y' }} onClick={(e) => e.stopPropagation()}>
+                            <div style={{ width: '40px', height: '4px', background: '#cbd5e1', borderRadius: '2px', alignSelf: 'center', marginBottom: '12px' }}></div>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                              <h3 style={{ margin: 0, fontSize: '15px', fontWeight: '900', color: '#0f172a' }}>{spot.comments?.length || 0}件のコメント</h3>
+                              <button onClick={() => setOpenCommentsForSpot(prev => ({ ...prev, [spot.id]: false }))} style={{ background: 'transparent', border: 'none', fontSize: '18px', cursor: 'pointer', color: '#64748b', touchAction: 'manipulation' }}>✕</button>
+                            </div>
+
+                            <div className="scrollable-content" style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '14px', paddingBottom: '12px', touchAction: 'pan-y', WebkitOverflowScrolling: 'touch' }}>
+                              {spot.comments && spot.comments.length > 0 ? (
+                                spot.comments.map(c => (
+                                  <div key={c.id} style={{ display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
+                                    <div style={{ width: '32px', height: '32px', borderRadius: '50%', background: PIN_BLUE_COLOR, color: '#fff', fontSize: '13px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'bold', flexShrink: 0 }}>
+                                      {c.userName.charAt(0)}
+                                    </div>
+                                    <div style={{ flex: 1 }}>
+                                      <div style={{ fontSize: '12px', fontWeight: 'bold', color: '#64748b', marginBottom: '2px' }}>{c.userName}</div>
+                                      <div style={{ fontSize: '13px', color: '#0f172a', lineHeight: '1.4' }}>{c.text}</div>
+                                      <div style={{ fontSize: '10px', color: '#94a3b8', marginTop: '2px' }}>{c.createdAt}</div>
+                                    </div>
+                                  </div>
+                                ))
+                              ) : (
+                                <div style={{ textAlign: 'center', padding: '40px', color: '#94a3b8', fontSize: '12px' }}>コメントはまだありません。最初のコメントを投稿しよう！</div>
+                              )}
+                            </div>
+
+                            <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: '10px', display: 'flex', alignItems: 'center', gap: '8px', touchAction: 'manipulation' }}>
+                              <input
+                                type="text"
+                                placeholder="すてきなコメントを書く..."
+                                value={newCommentText}
+                                onChange={(e) => setNewCommentText(e.target.value)}
+                                style={{ flex: 1, padding: '10px 14px', borderRadius: '24px', border: '1px solid #cbd5e1', background: '#f8fafc', color: '#0f172a', fontSize: '14px', outline: 'none', touchAction: 'manipulation' }}
+                              />
+                              <button
+                                onClick={() => {
+                                  handleAddComment(spot.id, newCommentText);
+                                }}
+                                style={{ padding: '8px 16px', background: PIN_BLUE_COLOR, color: '#fff', border: 'none', borderRadius: '20px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer', touchAction: 'manipulation' }}
+                              >
+                                {t('commentSend')}
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+                {timelineSpots.length === 0 && (
+                  <div style={{ textAlign: 'center', padding: '60px', color: '#94a3b8', fontSize: '13px' }}>
+                    該当する投稿が見つかりませんでした 📭
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* ランキングタブ */}
+          {currentTab === 'ranking' && (
+            <div className="scrollable-content" style={{ flex: 1, overflowY: 'auto', padding: '16px', paddingBottom: '90px', background: '#ffffff', touchAction: 'pan-y', boxSizing: 'border-box' }}>
+              <h2 style={{ fontSize: '16px', fontWeight: 'bold', marginBottom: '12px' }}>🏆 {t('ranking')}</h2>
+              {rankingSpots.map((s, i) => (
+                <div key={s.id} onClick={() => handleOpenSpot(s)} style={{ padding: '12px', borderBottom: '1px solid #e2e8f0', display: 'flex', gap: '12px', alignItems: 'center', cursor: 'pointer' }}>
+                  <span style={{ fontSize: '16px', fontWeight: 'bold', width: '24px' }}>#{i + 1}</span>
+                  <div style={{ width: '50px', height: '50px', borderRadius: '8px', overflow: 'hidden', background: '#000', flexShrink: 0 }}>
+                    {s.fileType === 'video' ? (
+                      <video src={s.fileUrl} autoPlay loop muted playsInline style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    ) : (
+                      <img
+                        src={resolveMediaSrc(s.thumbUrl, s.fileUrl)}
+                        alt={s.title}
+                        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                      />
+                    )}
+                  </div>
+                  <div style={{ flex: 1 }}>
+                    <div style={{ fontSize: '14px', fontWeight: 'bold' }}>{s.title}</div>
+                    <div style={{ fontSize: '11px', color: '#64748b' }}>
+                      📍 {s.cityName}
+                      {s.hasParking ? ' | 🅿️ 駐車場あり' : ''}
+                      {s.isPetFriendly ? ' | 🐕 ペットOK' : ''}
+                      {' | 👀 '}{s.viewsCount}{' | ❤️ '}{s.savedCount}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* マイページタブ */}
+          {currentTab === 'profile' && (
+            <div className="scrollable-content" style={{ flex: 1, overflowY: 'auto', padding: '16px', paddingBottom: '90px', background: '#ffffff', touchAction: 'pan-y', boxSizing: 'border-box' }}>
+              <div style={{ background: '#f8fafc', borderRadius: '20px', padding: '20px', border: '1px solid #e2e8f0', textAlign: 'center', boxSizing: 'border-box', marginBottom: '12px' }}>
+                <div
+                  onClick={() => profileAvatarInputRef.current?.click()}
+                  style={{ width: '70px', height: '70px', borderRadius: '50%', background: userAvatar ? `url(${userAvatar}) center/cover` : themeAccent, color: '#fff', fontSize: '30px', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 10px auto', boxShadow: '0 4px 12px rgba(0,0,0,0.1)', cursor: 'pointer', position: 'relative', overflow: 'hidden' }}
+                >
+                  {!userAvatar && <span>👤</span>}
+                </div>
+                <h2 style={{ margin: '0 0 4px 0', fontSize: '18px' }}>{userName}</h2>
+                <span style={{ fontSize: '11px', background: userRank.color, color: '#fff', padding: '2px 8px', borderRadius: '10px', fontWeight: 'bold', display: 'inline-block', marginBottom: '8px' }}>{userRank.title}</span>
+                <p style={{ margin: '0 0 12px 0', fontSize: '12px', color: '#64748b' }}>{userBio}</p>
+
+                <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '14px' }}>
+                  <button
+                    type="button"
+                    onClick={() => setIsEditProfileOpen(true)}
+                    style={{ padding: '7px 14px', background: '#ffffff', color: '#0f172a', border: '1px solid #cbd5e1', borderRadius: '10px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer', touchAction: 'manipulation' }}
+                  >
+                    ✏️ プロフィール編集
+                  </button>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px', textAlign: 'center', marginBottom: '16px' }}>
+                  <div style={{ background: '#fff', padding: '8px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+                    <div style={{ fontSize: '14px', fontWeight: 'bold' }}>{mySpots.length}</div>
+                    <div style={{ fontSize: '10px', color: '#64748b' }}>{t('posts')}</div>
+                  </div>
+                  <div style={{ background: '#fff', padding: '8px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+                    <div style={{ fontSize: '14px', fontWeight: 'bold' }}>{visitedCountryCount}</div>
+                    <div style={{ fontSize: '10px', color: '#64748b' }}>{t('visited')}</div>
+                  </div>
+                  <div style={{ background: '#fff', padding: '8px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+                    <div style={{ fontSize: '14px', fontWeight: 'bold', color: PIN_BLUE_COLOR }}>{totalMyViewsCount}</div>
+                    <div style={{ fontSize: '10px', color: '#64748b' }}>Views</div>
+                  </div>
+                  <div style={{ background: '#fff', padding: '8px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+                    <div style={{ fontSize: '14px', fontWeight: 'bold', color: '#f43f5e' }}>{totalMySavedCount}</div>
+                    <div style={{ fontSize: '10px', color: '#64748b' }}>Saves</div>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', gap: '8px', justifyContent: 'center' }}>
+                  <button
+                    onClick={() => setIsMyQrOpen(true)}
+                    style={{ flex: 1, padding: '10px 12px', background: PIN_BLUE_COLOR, color: '#fff', border: 'none', borderRadius: '10px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}
+                  >
+                    <span>📱</span>
+                    <span>{t('myQrCode')}</span>
+                  </button>
+                  <button
+                    onClick={() => setIsScanQrOpen(true)}
+                    style={{ flex: 1, padding: '10px 12px', background: '#10b981', color: '#fff', border: 'none', borderRadius: '10px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}
+                  >
+                    <span>📷</span>
+                    <span>{t('scanQrCode')}</span>
+                  </button>
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '4px', marginBottom: '12px' }}>
+                {(['posts', 'timeline', 'saved', 'badges', 'friends'] as const).map((tab) => (
+                  <button
+                    key={tab}
+                    onClick={() => setProfileSubTab(tab)}
+                    style={{
+                      padding: '8px 2px',
+                      borderRadius: '10px',
+                      border: '1px solid #e2e8f0',
+                      background: profileSubTab === tab ? themeAccent : '#f8fafc',
+                      color: profileSubTab === tab ? '#fff' : '#64748b',
+                      fontWeight: 'bold',
+                      fontSize: '10px',
+                      cursor: 'pointer',
+                      textAlign: 'center',
+                    }}
+                  >
+                    {tab === 'posts' ? t('tabPosts') : tab === 'timeline' ? t('tabTimeline') : tab === 'saved' ? t('tabSaved') : tab === 'badges' ? t('tabBadges') : t('tabFriends')}
+                  </button>
+                ))}
+              </div>
+
+              {profileSubTab === 'posts' && (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(100px, 1fr))', gap: '6px' }}>
+                  {mySpots.map((s) => (
+                    <div key={s.id} onClick={() => handleOpenSpot(s)} style={{ height: '100px', borderRadius: '10px', overflow: 'hidden', cursor: 'pointer', background: '#000', position: 'relative' }}>
+                      {s.fileType === 'video' ? (
+                        <video src={s.fileUrl} autoPlay loop muted playsInline style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                      ) : (
+                        <img
+                          src={resolveMediaSrc(s.thumbUrl, s.fileUrl)}
+                          alt={s.title}
+                          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                          loading="lazy"
+                        />
+                      )}
+                    </div>
+                  ))}
+                  {mySpots.length === 0 && (
+                    <div style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '30px', color: '#64748b', fontSize: '12px' }}>
+                      投稿したスポットがありません 📸
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {profileSubTab === 'timeline' && (
+                <div style={{ background: '#f8fafc', borderRadius: '16px', padding: '16px', border: '1px solid #e2e8f0', position: 'relative' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+                    <button
+                      type="button"
+                      onClick={() => handleStepCalendarMonth(-1)}
+                      aria-label="前の月へ"
+                      style={{ width: '32px', height: '32px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#ffffff', color: PIN_BLUE_COLOR, fontWeight: 'bold', fontSize: '14px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                    >
+                      ◀
+                    </button>
+                    <h3 style={{ margin: 0, fontSize: '14px', fontWeight: 'bold', textAlign: 'center' }}>🗓️ 旅のログ カレンダー</h3>
+                    {isViewingPastMonth ? (
+                      <button
+                        type="button"
+                        onClick={() => handleStepCalendarMonth(1)}
+                        aria-label="次の月へ"
+                        style={{ width: '32px', height: '32px', borderRadius: '8px', border: `1px solid ${PIN_BLUE_COLOR}`, background: '#f0f9ff', color: PIN_BLUE_COLOR, fontWeight: 'bold', fontSize: '14px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                      >
+                        ▶
+                      </button>
+                    ) : (
+                      <div style={{ width: '32px', height: '32px' }} />
+                    )}
+                  </div>
+
+                  <div style={{ display: 'flex', justifyContent: 'center', gap: '8px', marginBottom: '14px' }}>
+                    <select
+                      value={calendarYear}
+                      onChange={(e) => setCalendarYear(Number(e.target.value))}
+                      style={{ padding: '6px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', fontWeight: 'bold', fontSize: '13px' }}
+                    >
+                      {[2024, 2025, 2026, 2027, 2028].map(y => (
+                        <option key={y} value={y}>{y}年</option>
+                      ))}
+                    </select>
+                    <select
+                      value={calendarMonth}
+                      onChange={(e) => setCalendarMonth(Number(e.target.value))}
+                      style={{ padding: '6px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', fontWeight: 'bold', fontSize: '13px' }}
+                    >
+                      {Array.from({ length: 12 }, (_, i) => i + 1).map(m => (
+                        <option key={m} value={m}>{m}月</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {(() => {
+                    const year = calendarYear;
+                    const month = calendarMonth - 1;
+                    const firstDayIndex = new Date(year, month, 1).getDay();
+                    const daysInMonth = new Date(year, month + 1, 0).getDate();
+
+                    const postMap = new Map<string, Spot>();
+                    mySpots.forEach(s => {
+                      if (s.createdAt) postMap.set(s.createdAt, s);
+                      s.mediaList?.forEach(m => {
+                        if (m.createdAt) postMap.set(m.createdAt, s);
+                      });
+                    });
+
+                    const daysArray = [];
+                    for (let i = 0; i < firstDayIndex; i++) {
+                      daysArray.push(null);
+                    }
+                    for (let d = 1; d <= daysInMonth; d++) {
+                      const mStr = String(month + 1).padStart(2, '0');
+                      const dStr = String(d).padStart(2, '0');
+                      const dateKey3 = `${year}-${mStr}-${dStr}`;
+                      const dateKeyJP = `${year}年${Number(mStr)}月${Number(dStr)}日`;
+
+                      let foundSpot: Spot | undefined = undefined;
+                      for (const [k, v] of postMap.entries()) {
+                        if (k.includes(`${month + 1}/${d}/${year}`) || k.includes(`${year}/${mStr}/${dStr}`) || k === dateKey3 || k === dateKeyJP) {
+                          foundSpot = v;
+                          break;
+                        }
+                      }
+
+                      daysArray.push({ day: d, dateStr: `${year}/${mStr}/${dStr}`, spot: foundSpot });
+                    }
+
+                    return (
+                      <div>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '4px', textAlign: 'center', marginBottom: '6px', fontSize: '11px', fontWeight: 'bold', color: '#64748b' }}>
+                          <div>日</div><div>月</div><div>火</div><div>水</div><div>木</div><div>金</div><div>土</div>
+                        </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '6px' }}>
+                          {daysArray.map((item, idx) => {
+                            if (!item) return <div key={idx} style={{ height: '44px' }}></div>;
+                            return (
+                              <div
+                                key={idx}
+                                onClick={() => {
+                                  if (item.spot) {
+                                    setSelectedCalendarDate(item.dateStr);
+                                  } else {
+                                    showToast('この日の投稿はありません');
+                                  }
+                                }}
+                                style={{
+                                  height: '44px',
+                                  borderRadius: '8px',
+                                  background: '#ffffff',
+                                  color: '#334155',
+                                  border: `2px solid ${item.spot ? PIN_BLUE_COLOR : '#e2e8f0'}`,
+                                  display: 'flex',
+                                  flexDirection: 'column',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  cursor: item.spot ? 'pointer' : 'default',
+                                  position: 'relative',
+                                  overflow: 'hidden'
+                                }}
+                              >
+                                {item.spot ? (
+                                  <>
+                                    <img
+                                      src={resolveMediaSrc(item.spot.thumbUrl, item.spot.fileUrl)}
+                                      alt="thumb"
+                                      style={{ width: '100%', height: '100%', objectFit: 'cover', position: 'absolute', inset: 0 }}
+                                    />
+                                    <div style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.3)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                      <span style={{ fontSize: '11px', fontWeight: '900', color: '#fff', textShadow: '0 1px 3px rgba(0,0,0,0.8)' }}>{item.day}</span>
+                                    </div>
+                                  </>
+                                ) : (
+                                  <span style={{ fontSize: '11px', color: '#94a3b8' }}>{item.day}</span>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })()}
+                </div>
+              )}
+
+              {profileSubTab === 'saved' && (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(100px, 1fr))', gap: '6px' }}>
+                  {savedSpots.map((s) => (
+                    <div key={s.id} onClick={() => handleOpenSpot(s)} style={{ height: '100px', borderRadius: '10px', overflow: 'hidden', cursor: 'pointer', background: '#000', position: 'relative' }}>
+                      {s.fileType === 'video' ? (
+                        <video src={s.fileUrl} autoPlay loop muted playsInline style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                      ) : (
+                        <img
+                          src={resolveMediaSrc(s.thumbUrl, s.fileUrl)}
+                          alt={s.title}
+                          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                          loading="lazy"
+                        />
+                      )}
+                    </div>
+                  ))}
+                  {savedSpots.length === 0 && (
+                    <div style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '30px', color: '#64748b', fontSize: '12px' }}>
+                      保存したスポットがありません ❤️
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {profileSubTab === 'badges' && (
+                <div style={{ padding: '16px', background: '#f8fafc', borderRadius: '12px', textAlign: 'center', color: '#64748b', fontSize: '12px', border: '1px solid #e2e8f0' }}>
+                  🏅 獲得称号: {userRank.title}
+                </div>
+              )}
+
+              {profileSubTab === 'friends' && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+                    <span style={{ fontSize: '13px', fontWeight: 'bold' }}>👥 フレンド ({friendsList.length})</span>
+                    <button onClick={() => setIsScanQrOpen(true)} style={{ background: PIN_BLUE_COLOR, color: '#fff', border: 'none', borderRadius: '8px', padding: '4px 10px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}>
+                      + 追加する
+                    </button>
+                  </div>
+                  {friendsList.map((f) => (
+                    <div
+                      key={f.id}
+                      onClick={() => setSelectedFriend(f)}
+                      style={{ display: 'flex', alignItems: 'center', gap: '10px', background: '#f8fafc', padding: '10px 12px', borderRadius: '12px', border: '1px solid #e2e8f0', cursor: 'pointer' }}
+                    >
+                      <div style={{ width: '36px', height: '36px', borderRadius: '50%', background: PIN_BLUE_COLOR, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'bold', fontSize: '14px', flexShrink: 0 }}>
+                        {f.name.charAt(0)}
+                      </div>
+                      <div style={{ flex: 1 }}>
+                        <div style={{ fontSize: '13px', fontWeight: 'bold' }}>{f.name}</div>
+                        <div style={{ fontSize: '11px', color: '#64748b' }}>{f.bio}</div>
+                      </div>
+                      <span style={{ fontSize: '12px', color: '#94a3b8' }}>›</span>
+                    </div>
+                  ))}
+                  {friendsList.length === 0 && (
+                    <div style={{ textAlign: 'center', padding: '30px', color: '#64748b', fontSize: '12px' }}>
+                      まだフレンドがいません。QRコードから追加しよう！ 📱
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* ボトムナビゲーション */}
+        {!isMultiPostsModalOpen && !isModeSelectScreenOpen && (
+          <nav style={{ position: 'fixed', bottom: '12px', left: '16px', right: '16px', maxWidth: '420px', margin: '0 auto', height: '60px', background: 'rgba(255, 255, 255, 0.98)', backdropFilter: 'blur(12px)', border: '1px solid #cbd5e1', borderRadius: '30px', boxShadow: '0 8px 30px rgba(0, 0, 0, 0.2)', display: 'flex', justifyContent: 'space-around', alignItems: 'center', zIndex: 99999, boxSizing: 'border-box', padding: '0 8px', touchAction: 'manipulation' }}>
+            <button onClick={() => { setSelectedSpot(null); setCurrentTab('map'); }} style={{ background: 'transparent', border: 'none', cursor: 'pointer', fontSize: '12px', fontWeight: currentTab === 'map' ? 'bold' : 'normal', color: currentTab === 'map' ? themeAccent : '#64748b', padding: '6px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px', flex: 1, touchAction: 'manipulation' }}>
+              <span style={{ fontSize: '20px' }}>🗺️</span><span>{t('map')}</span>
+            </button>
+            <button onClick={() => { setSelectedSpot(null); setCurrentTab('timeline'); }} style={{ background: 'transparent', border: 'none', cursor: 'pointer', fontSize: '12px', fontWeight: currentTab === 'timeline' ? 'bold' : 'normal', color: currentTab === 'timeline' ? themeAccent : '#64748b', padding: '6px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px', flex: 1, touchAction: 'manipulation' }}>
+              <span style={{ fontSize: '20px' }}>🗓️</span><span>{t('feed')}</span>
+            </button>
+            <button onClick={() => { setSelectedSpot(null); setCurrentTab('ranking'); }} style={{ background: 'transparent', border: 'none', cursor: 'pointer', fontSize: '12px', fontWeight: currentTab === 'ranking' ? 'bold' : 'normal', color: currentTab === 'ranking' ? themeAccent : '#64748b', padding: '6px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px', flex: 1, touchAction: 'manipulation' }}>
+              <span style={{ fontSize: '20px' }}>🏆</span><span>{t('ranking')}</span>
+            </button>
+            <button onClick={() => { setSelectedSpot(null); setCurrentTab('profile'); }} style={{ background: 'transparent', border: 'none', cursor: 'pointer', fontSize: '12px', fontWeight: currentTab === 'profile' ? 'bold' : 'normal', color: currentTab === 'profile' ? themeAccent : '#64748b', padding: '6px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px', flex: 1, touchAction: 'manipulation' }}>
+              <span style={{ fontSize: '20px' }}>👤</span><span>{t('profile')}</span>
+            </button>
+          </nav>
+        )}
+
+        {isSettingsOpen && (
+          <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 6000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', touchAction: 'manipulation' }}>
+            <div className="scrollable-content" style={{ background: '#ffffff', color: '#0f172a', padding: '24px', borderRadius: '20px', maxWidth: '400px', width: '100%', maxHeight: '85vh', overflowY: 'auto', touchAction: 'pan-y' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+                <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '900' }}>{t('settings')}</h3>
+                <button onClick={() => setIsSettingsOpen(false)} style={{ background: 'transparent', border: 'none', fontSize: '16px', cursor: 'pointer' }}>✕</button>
+              </div>
+
+              <div style={{ marginBottom: '14px' }}>
+                <label style={{ fontSize: '12px', fontWeight: 'bold', color: '#64748b', display: 'block', marginBottom: '4px' }}>{t('langSetting')}</label>
+                <select
+                  value={userLangCode}
+                  onChange={(e) => setUserLangCode(e.target.value)}
+                  style={{ width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px', fontWeight: 'bold' }}
+                >
+                  {Object.entries(LANGUAGES).map(([code, lang]) => (
+                    <option key={code} value={code}>
+                      {lang.flag} {lang.nativeName} ({lang.name})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div style={{ marginBottom: '14px' }}>
+                <label style={{ fontSize: '12px', fontWeight: 'bold', color: '#64748b', display: 'block', marginBottom: '4px' }}>{t('mapColorSetting')}</label>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px' }}>
+                  {(
+                    [
+                      { id: 'light', labelKey: 'mapColorWhite' },
+                      { id: 'dark', labelKey: 'mapColorDark' },
+                      { id: 'pastel', labelKey: 'mapColorBase' },
+                    ] as const
+                  ).map(({ id, labelKey }) => {
+                    const active = mapTheme === id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => setMapTheme(id)}
+                        style={{
+                          padding: '8px 6px',
+                          borderRadius: '10px',
+                          border: `2px solid ${active ? PIN_BLUE_COLOR : '#cbd5e1'}`,
+                          background: active ? '#f0f9ff' : '#ffffff',
+                          color: active ? PIN_BLUE_COLOR : '#0f172a',
+                          fontSize: '11px',
+                          fontWeight: 'bold',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {t(labelKey)}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div style={{ marginBottom: '16px' }}>
+                <label style={{ fontSize: '12px', fontWeight: 'bold', color: '#64748b', display: 'block', marginBottom: '4px' }}>{t('baseCountrySetting')}</label>
+                <input
+                  type="text"
+                  placeholder={t('countrySearchPlaceholder')}
+                  value={countrySearchQuery}
+                  onChange={(e) => setCountrySearchQuery(e.target.value)}
+                  style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '16px', marginBottom: '6px', boxSizing: 'border-box', touchAction: 'manipulation' }}
+                />
+
+                <div className="scrollable-content" style={{ maxHeight: '150px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '6px', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '6px', touchAction: 'pan-y' }}>
+                  {Object.entries(filteredCountries).map(([region, countries]) => (
+                    <div key={region}>
+                      <div style={{ fontSize: '10px', fontWeight: 'bold', color: PIN_BLUE_COLOR, margin: '4px 0' }}>{region}</div>
+                      {countries.map(([code, c]) => {
+                        const isSelected = userCountry === code;
+                        return (
+                          <div
+                            key={code}
+                            onClick={() => setUserCountry(code)}
+                            style={{
+                              padding: '6px 8px',
+                              borderRadius: '6px',
+                              background: isSelected ? '#f0f9ff' : '#ffffff',
+                              border: `1px solid ${isSelected ? PIN_BLUE_COLOR : '#f1f5f9'}`,
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              cursor: 'pointer',
+                              fontSize: '12px'
+                            }}
+                          >
+                            <span style={{ fontWeight: isSelected ? 'bold' : 'normal', color: isSelected ? PIN_BLUE_COLOR : '#0f172a' }}>
+                              {c.flag} {getLocalizedLabelText(c.names, userLangCode)}
+                            </span>
+                            {isSelected && <span style={{ color: PIN_BLUE_COLOR, fontSize: '11px' }}>✓</span>}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {blockedUsers.length > 0 && (
+                <div style={{ marginBottom: '14px', background: '#f8fafc', padding: '10px', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
+                  <div style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b', marginBottom: '6px' }}>
+                    {t('blockListTitle')} ({blockedUsers.length})
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    {blockedUsers.map((uid) => (
+                      <div key={uid} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '11px', background: '#fff', padding: '4px 8px', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
+                        <span>ID: {uid}</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBlockedUsers((prev) => prev.filter((id) => id !== uid));
+                            showToast('ブロックを解除しました');
+                          }}
+                          style={{ background: '#f1f5f9', border: 'none', borderRadius: '6px', padding: '3px 8px', fontSize: '10px', fontWeight: 'bold', cursor: 'pointer' }}
+                        >
+                          解除
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '16px' }}>
+                <button
+                  onClick={() => setIsGuideModalOpen(true)}
+                  style={{ padding: '10px', background: '#f1f5f9', border: 'none', borderRadius: '8px', fontSize: '12px', fontWeight: 'bold', cursor: 'pointer', textAlign: 'left' }}
+                >
+                  📖 {t('guideTitle')}
+                </button>
+                <button
+                  onClick={() => setIsEulaModalOpen(true)}
+                  style={{ padding: '10px', background: '#f1f5f9', border: 'none', borderRadius: '8px', fontSize: '12px', fontWeight: 'bold', cursor: 'pointer', textAlign: 'left' }}
+                >
+                  📜 {t('eulaTitle')}
+                </button>
+                <a
+                  href="mailto:wap.support.official@gmail.com?subject=【wap】お問い合わせ"
+                  style={{
+                    padding: '10px',
+                    background: '#e0f2fe',
+                    color: PIN_BLUE_COLOR,
+                    borderRadius: '8px',
+                    fontSize: '12px',
+                    fontWeight: 'bold',
+                    textDecoration: 'none',
+                    textAlign: 'center',
+                    display: 'block'
+                  }}
+                >
+                  {t('supportContactBtn')}
+                </a>
+                <button
+                  onClick={() => {
+                    if (window.confirm('⚠️ 本当にアカウントおよびすべてのデータを削除しますか？')) {
+                      localStorage.clear();
+                      setSpots([]);
+                      setBlockedUsers([]);
+                      setReportedSpotIds([]);
+                      setIsOnboarding(true);
+                      setIsSettingsOpen(false);
+                      showToast('🗑️ アカウントを削除しました');
+                    }
+                  }}
+                  style={{ padding: '10px', background: '#fef2f2', color: '#ef4444', border: 'none', borderRadius: '8px', fontSize: '12px', fontWeight: 'bold', cursor: 'pointer', textAlign: 'center' }}
+                >
+                  {t('deleteAccountBtn')}
+                </button>
+              </div>
+
+              <button
+                onClick={() => {
+                  setIsSettingsOpen(false);
+                  showToast('⚙️ 設定を保存しました！');
+                }}
+                style={{ width: '100%', padding: '12px', background: themeAccent, color: '#fff', border: 'none', borderRadius: '12px', fontWeight: 'bold', fontSize: '14px', cursor: 'pointer' }}
+              >
+                {t('close')}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {isEulaModalOpen && (
+          <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 7000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', touchAction: 'manipulation' }}>
+            <div className="scrollable-content" style={{ background: '#ffffff', color: '#0f172a', padding: '24px', borderRadius: '20px', maxWidth: '420px', width: '100%', maxHeight: '80vh', overflowY: 'auto', touchAction: 'pan-y' }}>
+              <h3 style={{ margin: '0 0 10px 0', fontSize: '16px', fontWeight: 'bold' }}>{t('eulaTitle')}</h3>
+              <div style={{ fontSize: '12px', color: '#475569', lineHeight: '1.6', whiteSpace: 'pre-line', marginBottom: '16px' }}>
+                {t('eulaFullText')}
+              </div>
+              <button onClick={() => setIsEulaModalOpen(false)} style={{ width: '100%', padding: '10px', background: themeAccent, color: '#fff', border: 'none', borderRadius: '8px', fontWeight: 'bold', cursor: 'pointer' }}>
+                {t('close')}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {isGuideModalOpen && (
+          <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 7000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', touchAction: 'manipulation' }}>
+            <div className="scrollable-content" style={{ background: '#ffffff', color: '#0f172a', padding: '24px', borderRadius: '20px', maxWidth: '420px', width: '100%', maxHeight: '80vh', overflowY: 'auto', touchAction: 'pan-y', whiteSpace: 'pre-line', fontSize: '13px', lineHeight: '1.6' }}>
+              {t('guideFullText')}
+              <button onClick={() => setIsGuideModalOpen(false)} style={{ width: '100%', padding: '10px', background: themeAccent, color: '#fff', border: 'none', borderRadius: '8px', fontWeight: 'bold', cursor: 'pointer', marginTop: '16px' }}>
+                {t('close')}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* 詳細モーダル */}
+        {selectedSpot && (
+          <div className="scrollable-content" style={{ position: 'fixed', inset: 0, background: '#ffffff', color: '#0f172a', zIndex: 2000, display: 'flex', flexDirection: 'column', overflowY: 'auto', boxSizing: 'border-box', touchAction: 'pan-y', paddingBottom: '90px' }}>
+            <div style={{ height: '48px', padding: '0 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #e2e8f0', position: 'sticky', top: 0, background: '#ffffff', zIndex: 10, boxSizing: 'border-box' }}>
+              <button onClick={() => setSelectedSpot(null)} style={{ background: 'transparent', border: 'none', fontSize: '16px', fontWeight: 'bold', cursor: 'pointer' }}>
+                ← 戻る
+              </button>
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <button
+                  onClick={() => handleReportSpot(selectedSpot.id)}
+                  style={{ background: '#fef2f2', color: '#ef4444', border: '1px solid #fee2e2', borderRadius: '8px', padding: '4px 8px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}
+                >
+                  {t('reportSpot')}
+                </button>
+                {selectedSpot.userId !== 'me' && selectedSpot.userId !== 'user-official' && (
+                  <button
+                    onClick={() => handleBlockUser(selectedSpot.userId)}
+                    style={{ background: '#f1f5f9', color: '#64748b', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '4px 8px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}
+                  >
+                    {t('blockUser')}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div style={{ padding: '16px', maxWidth: '600px', margin: '0 auto', width: '100%', boxSizing: 'border-box' }}>
+              <div
+                onClick={() => {
+                  if (selectedSpot.mediaList && selectedSpot.mediaList.length > 1) {
+                    setActiveMediaIndex((prev) => (prev + 1) % selectedSpot.mediaList!.length);
+                  }
+                }}
+                style={{ width: '100%', height: '280px', background: '#000', borderRadius: '16px', overflow: 'hidden', marginBottom: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative', cursor: selectedSpot.mediaList && selectedSpot.mediaList.length > 1 ? 'pointer' : 'default' }}
+              >
+                {(() => {
+                  const currentMedia = selectedSpot.mediaList && selectedSpot.mediaList[activeMediaIndex]
+                    ? selectedSpot.mediaList[activeMediaIndex]
+                    : { fileUrl: selectedSpot.fileUrl, fileType: selectedSpot.fileType };
+                  return currentMedia.fileType === 'video' ? (
+                    <video src={currentMedia.fileUrl} controls autoPlay loop muted={false} playsInline style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+                  ) : (
+                    <img
+                      src={resolveMediaSrc(currentMedia.fileUrl, selectedSpot.fileUrl)}
+                      alt={selectedSpot.title}
+                      style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                    />
+                  );
+                })()}
+
+                {selectedSpot.mediaList && selectedSpot.mediaList.length > 1 && (
+                  <div style={{ position: 'absolute', bottom: '10px', background: 'rgba(0,0,0,0.6)', color: '#fff', padding: '4px 10px', borderRadius: '12px', fontSize: '11px', fontWeight: 'bold' }}>
+                    📷 {activeMediaIndex + 1} / {selectedSpot.mediaList.length} (タップして次の写真へ)
+                  </div>
+                )}
+              </div>
+
+              <div style={{ display: 'flex', gap: '8px', marginBottom: '12px', boxSizing: 'border-box' }}>
+                <a
+                  href={`https://www.google.com/maps/search/?api=1&query=${selectedSpot.lat},${selectedSpot.lon}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{
+                    flex: 2,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '6px',
+                    padding: '12px',
+                    background: '#10b981',
+                    color: '#fff',
+                    borderRadius: '12px',
+                    fontWeight: 'bold',
+                    fontSize: '13px',
+                    textDecoration: 'none',
+                    boxSizing: 'border-box'
+                  }}
+                >
+                  <span>🧭</span>
+                  <span>{t('openGoogleMaps')}</span>
+                </a>
+
+                <button
+                  onClick={() => handleToggleLike(selectedSpot.id)}
+                  style={{
+                    flex: 1,
+                    padding: '12px',
+                    background: likedSpotIds.includes(selectedSpot.id) ? '#f43f5e' : '#f1f5f9',
+                    color: likedSpotIds.includes(selectedSpot.id) ? '#fff' : '#0f172a',
+                    border: 'none',
+                    borderRadius: '12px',
+                    fontWeight: 'bold',
+                    fontSize: '13px',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '4px',
+                    boxSizing: 'border-box'
+                  }}
+                >
+                  <span style={{ color: '#f43f5e' }}>❤️</span>
+                  <span>{selectedSpot.savedCount}</span>
+                </button>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '10px' }}>
+                <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 'bold' }}>
+                  {selectedSpot.mediaList && selectedSpot.mediaList[activeMediaIndex]?.title ? selectedSpot.mediaList[activeMediaIndex].title : selectedSpot.title}
+                </h2>
+                <button
+                  onClick={() => handleTranslateDescription(selectedSpot.id, selectedSpot.mediaList?.[activeMediaIndex]?.description || selectedSpot.description)}
+                  style={{ background: '#e0f2fe', color: PIN_BLUE_COLOR, border: 'none', borderRadius: '16px', padding: '6px 14px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}
+                >
+                  {t('translate')}
+                </button>
+              </div>
+
+              <p style={{ fontSize: '13px', color: '#334155', lineHeight: '1.6', whiteSpace: 'pre-wrap', marginBottom: '16px' }}>
+                {translatedDescriptions[selectedSpot.id] || (selectedSpot.mediaList?.[activeMediaIndex]?.description || selectedSpot.description)}
+              </p>
+
+              {(selectedSpot.hasParking || selectedSpot.isPetFriendly) && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '16px' }}>
+                  {selectedSpot.hasParking && (
+                    <div style={{ fontSize: '12px', color: '#15803d', background: '#f0fdf4', padding: '8px 12px', borderRadius: '8px', border: '1px solid #bbf7d0', fontWeight: 'bold' }}>
+                      🅿️ 駐車場ありスポット
+                    </div>
+                  )}
+                  {selectedSpot.isPetFriendly && (
+                    <div style={{ fontSize: '12px', color: '#15803d', background: '#f0fdf4', padding: '8px 12px', borderRadius: '8px', border: '1px solid #bbf7d0', fontWeight: 'bold' }}>
+                      🐕 ペットOKスポット
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: '16px', marginBottom: '20px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+                  <h3 style={{ fontSize: '14px', fontWeight: 'bold', margin: 0 }}>
+                    💬 コメント ({selectedSpot.comments?.length || 0})
+                  </h3>
+                  {replyTargetUser && (
+                    <span onClick={() => setReplyTargetUser(null)} style={{ color: '#ef4444', fontSize: '11px', cursor: 'pointer' }}>返信先: @{replyTargetUser} (解除 ✕)</span>
+                  )}
+                </div>
+
+                <div className="scrollable-content" style={{ maxHeight: '140px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '12px', touchAction: 'pan-y' }}>
+                  {selectedSpot.comments?.map((c) => (
+                    <div
+                      key={c.id}
+                      onClick={() => setReplyTargetUser(c.userName)}
+                      style={{ background: replyTargetUser === c.userName ? '#e0f2fe' : '#f8fafc', padding: '8px 12px', borderRadius: '8px', border: '1px solid #e2e8f0', cursor: 'pointer' }}
+                    >
+                      <div style={{ fontSize: '11px', fontWeight: 'bold', color: PIN_BLUE_COLOR, marginBottom: '2px' }}>{c.userName} (タップして返信)</div>
+                      <div style={{ fontSize: '12px', color: '#334155' }}>{c.text}</div>
+                    </div>
+                  ))}
+                  {(!selectedSpot.comments || selectedSpot.comments.length === 0) && (
+                    <div style={{ fontSize: '11px', color: '#64748b' }}>コメントはまだありません</div>
+                  )}
+                </div>
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  <input
+                    type="text"
+                    placeholder={replyTargetUser ? `@${replyTargetUser} への返信...` : t('commentPlaceholder')}
+                    value={newCommentText}
+                    onChange={(e) => setNewCommentText(e.target.value)}
+                    style={{ flex: 1, padding: '8px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '16px', touchAction: 'manipulation' }}
+                  />
+                  <button
+                    onClick={() => handleAddComment(selectedSpot.id)}
+                    style={{ padding: '8px 16px', background: themeAccent, color: '#fff', border: 'none', borderRadius: '8px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer' }}
+                  >
+                    {t('commentSend')}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* 投稿作成モーダル */}
+        {pendingUploads.length > 0 && (
+          <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.75)', zIndex: 4000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', touchAction: 'pan-y' }}>
+            <div className="scrollable-content" style={{ background: '#ffffff', color: '#0f172a', padding: '20px', borderRadius: '20px', maxWidth: '420px', width: '100%', maxHeight: '82vh', overflowY: 'auto', touchAction: 'pan-y', WebkitOverflowScrolling: 'touch', boxSizing: 'border-box', marginBottom: '40px' }}>
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+                <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 'bold' }}>
+                  📷 投稿の作成 ({currentUploadIndex + 1}/{pendingUploads.length})
+                </h3>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', background: '#f1f5f9', padding: '4px 10px', borderRadius: '20px' }}>
+                  <div style={{ width: '24px', height: '24px', borderRadius: '50%', background: userAvatar ? `url(${userAvatar}) center/cover` : themeAccent, color: '#fff', fontSize: '11px', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+                    {!userAvatar && userName.charAt(0)}
+                  </div>
+                  <span style={{ fontSize: '11px', fontWeight: 'bold', color: '#0f172a' }}>{userName}</span>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '10px', touchAction: 'manipulation' }}>
+                <button
+                  type="button"
+                  onClick={() => appendMoreMediaInputRef.current?.click()}
+                  style={{ flex: 1, padding: '7px 10px', background: '#f0f9ff', color: PIN_BLUE_COLOR, border: '1px solid #bae6fd', borderRadius: '8px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer', touchAction: 'manipulation' }}
+                >
+                  ＋ 写真・動画を追加する
+                </button>
+                {pendingUploads.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => setSeparateCaptionsMode(prev => !prev)}
+                    style={{
+                      flex: 1,
+                      padding: '7px 10px',
+                      background: separateCaptionsMode ? PIN_BLUE_COLOR : '#f8fafc',
+                      color: separateCaptionsMode ? '#ffffff' : '#0f172a',
+                      border: `1px solid ${separateCaptionsMode ? PIN_BLUE_COLOR : '#cbd5e1'}`,
+                      borderRadius: '8px',
+                      fontSize: '11px',
+                      fontWeight: 'bold',
+                      cursor: 'pointer',
+                      touchAction: 'manipulation'
+                    }}
+                  >
+                    {separateCaptionsMode ? '✓ キャプションを分けて入力中' : '✏️ キャプションを分けて入力する'}
+                  </button>
+                )}
+              </div>
+
+              <div
+                ref={previewBoxRef}
+                onMouseDown={(e) => {
+                  isDraggingRef.current = true;
+                  dragStartRef.current = { x: e.clientX - previewOffset.x, y: e.clientY - previewOffset.y };
+                }}
+                onMouseMove={(e) => {
+                  if (!isDraggingRef.current) return;
+                  applySafePreviewMove(previewScale, {
+                    x: e.clientX - dragStartRef.current.x,
+                    y: e.clientY - dragStartRef.current.y,
+                  });
+                }}
+                onMouseUp={() => {
+                  isDraggingRef.current = false;
+                  applySafePreviewMove(previewScale, previewOffset);
+                }}
+                onMouseLeave={() => {
+                  if (isDraggingRef.current) {
+                    isDraggingRef.current = false;
+                    applySafePreviewMove(previewScale, previewOffset);
+                  }
+                }}
+                onTouchStart={(e) => {
+                  if (e.touches.length === 1) {
+                    isDraggingRef.current = true;
+                    dragStartRef.current = { x: e.touches[0].clientX - previewOffset.x, y: e.touches[0].clientY - previewOffset.y };
+                    initialPinchDistRef.current = null;
+                  } else if (e.touches.length === 2) {
+                    isDraggingRef.current = false;
+                    const dx = e.touches[0].clientX - e.touches[1].clientX;
+                    const dy = e.touches[0].clientY - e.touches[1].clientY;
+                    initialPinchDistRef.current = Math.sqrt(dx * dx + dy * dy);
+                    initialScaleRef.current = previewScale;
+                  }
+                }}
+                onTouchMove={(e) => {
+                  if (e.touches.length === 2 && initialPinchDistRef.current !== null) {
+                    const dx = e.touches[0].clientX - e.touches[1].clientX;
+                    const dy = e.touches[0].clientY - e.touches[1].clientY;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+                    const nextScale = initialScaleRef.current * (dist / initialPinchDistRef.current);
+                    applySafePreviewMove(nextScale, previewOffset);
+                  } else if (isDraggingRef.current && e.touches.length === 1) {
+                    applySafePreviewMove(previewScale, {
+                      x: e.touches[0].clientX - dragStartRef.current.x,
+                      y: e.touches[0].clientY - dragStartRef.current.y,
+                    });
+                  }
+                }}
+                onTouchEnd={() => {
+                  isDraggingRef.current = false;
+                  initialPinchDistRef.current = null;
+                  applySafePreviewMove(previewScale, previewOffset);
+                }}
+                style={{ width: '100%', height: '180px', borderRadius: '12px', overflow: 'hidden', background: '#ffffff', border: '1px solid #e2e8f0', marginBottom: '8px', position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'grab', touchAction: 'none' }}
+              >
+                {pendingUploads[currentUploadIndex].fileType === 'image' ? (
+                  <img
+                    src={pendingUploads[currentUploadIndex].fileUrl}
+                    alt="preview"
+                    style={{
+                      width: '100%',
+                      height: '100%',
+                      objectFit: 'cover',
+                      transform: `translate(${previewOffset.x}px, ${previewOffset.y}px) scale(${previewScale})`,
+                      transformOrigin: 'center center',
+                      transition: isDraggingRef.current ? 'none' : 'transform 0.2s ease-out'
+                    }}
+                  />
+                ) : (
+                  <video
+                    src={pendingUploads[currentUploadIndex].fileUrl}
+                    controls={false}
+                    autoPlay
+                    loop
+                    muted
+                    playsInline
+                    style={{
+                      width: '100%',
+                      height: '100%',
+                      objectFit: 'cover',
+                      transform: `translate(${previewOffset.x}px, ${previewOffset.y}px) scale(${previewScale})`,
+                      transformOrigin: 'center center',
+                      transition: isDraggingRef.current ? 'none' : 'transform 0.2s ease-out'
+                    }}
+                  />
+                )}
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '12px', background: '#f8fafc', padding: '6px 10px', borderRadius: '8px', border: '1px solid #e2e8f0', touchAction: 'manipulation' }}>
+                <span style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b' }}>🔍 2本指でピンチ＆ドラッグ調整（枠外は自動復帰）</span>
+                <button
+                  type="button"
+                  onClick={resetPreviewToSafeCenter}
+                  style={{ background: '#e2e8f0', border: 'none', borderRadius: '6px', padding: '0 8px', height: '28px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer', touchAction: 'manipulation' }}
+                >
+                  位置をリセット
+                </button>
+              </div>
+
+              {(currentUploadIndex === 0 || separateCaptionsMode) && (
+                <>
+                  {currentUploadIndex === 0 && (
+                    <>
+                      <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b', display: 'block', marginBottom: '4px' }}>
+                        🏷️ スポットのカテゴリを選択
+                      </label>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px', marginBottom: '12px', touchAction: 'manipulation' }}>
+                        {ALL_MODES.map(({ cat, emoji, labelKey }) => {
+                          const isSelected = postCategory === cat;
+                          return (
+                            <button
+                              key={cat}
+                              type="button"
+                              onClick={() => setPostCategory(cat)}
+                              style={{
+                                padding: '8px 4px',
+                                borderRadius: '10px',
+                                border: `2px solid ${isSelected ? themeAccent : '#e2e8f0'}`,
+                                background: isSelected ? '#f0f9ff' : '#ffffff',
+                                color: isSelected ? themeAccent : '#64748b',
+                                fontWeight: 'bold',
+                                fontSize: '11px',
+                                cursor: 'pointer',
+                                touchAction: 'manipulation'
+                              }}
+                            >
+                              {emoji} {t(labelKey)}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b', display: 'block', marginBottom: '4px' }}>
+                        🌐 反映させるマップモードを選択
+                      </label>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '12px', touchAction: 'manipulation' }}>
+                        {(['world', 'friends', 'my'] as const).map((scope) => {
+                          const isSelected = selectedScopes.includes(scope);
+                          return (
+                            <div
+                              key={scope}
+                              onClick={() => toggleScopeSelection(scope)}
+                              style={{
+                                padding: '10px 12px',
+                                borderRadius: '10px',
+                                border: `2px solid ${isSelected ? themeAccent : '#e2e8f0'}`,
+                                background: isSelected ? '#f0f9ff' : '#ffffff',
+                                cursor: 'pointer',
+                                fontSize: '12px',
+                                fontWeight: 'bold',
+                                color: isSelected ? themeAccent : '#0f172a',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                touchAction: 'manipulation'
+                              }}
+                            >
+                              <span>{scope === 'world' ? `🌎 ${t('world')}` : scope === 'friends' ? `👥 ${t('friends')}` : `📍 ${t('myMap')}`}</span>
+                              <span>{isSelected ? '☑️' : '☐'}</span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </>
+                  )}
+
+                  <div style={{ background: '#f8fafc', padding: '10px 12px', borderRadius: '10px', border: '1px solid #e2e8f0', marginBottom: '12px', touchAction: 'manipulation' }}>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '16px', alignItems: 'center' }}>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: 'bold', color: '#0f172a', cursor: 'pointer', touchAction: 'manipulation' }}>
+                        <input
+                          type="checkbox"
+                          checked={pendingUploads[currentUploadIndex].hasParking}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setPendingUploads(prev => prev.map((item, idx) => idx === currentUploadIndex ? { ...item, hasParking: checked } : item));
+                          }}
+                        />
+                        <span>🅿️ 駐車場あり</span>
+                      </label>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: 'bold', color: '#0f172a', cursor: 'pointer', touchAction: 'manipulation' }}>
+                        <input
+                          type="checkbox"
+                          checked={pendingUploads[currentUploadIndex].isPetFriendly}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setPendingUploads(prev => prev.map((item, idx) => idx === currentUploadIndex ? { ...item, isPetFriendly: checked } : item));
+                          }}
+                        />
+                        <span>🐕 ペットOK</span>
+                      </label>
+                    </div>
+                    <div style={{ fontSize: '10px', color: PIN_BLUE_COLOR, marginTop: '4px', fontWeight: 'bold' }}>
+                      💡 ここを記入することで、ドライブ・ペット連れユーザーからの「いいね」がつきやすくなります！
+                    </div>
+                  </div>
+
+                  <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b' }}>スポット名（タイトル）</label>
+                  <input
+                    type="text"
+                    placeholder="例: 絶景の展望台カフェ"
+                    value={pendingUploads[currentUploadIndex].title}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setPendingUploads(prev => prev.map((item, idx) => idx === currentUploadIndex ? { ...item, title: val } : item));
+                    }}
+                    style={{ width: '100%', padding: '8px 10px', marginTop: '3px', marginBottom: '10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '16px', touchAction: 'manipulation', boxSizing: 'border-box' }}
+                  />
+
+                  <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b' }}>思い出・メモ (#タグ)</label>
+                  <textarea
+                    rows={2}
+                    placeholder="思い出や感想を自由に入力 (#絶景)"
+                    value={pendingUploads[currentUploadIndex].description}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setPendingUploads(prev => prev.map((item, idx) => idx === currentUploadIndex ? { ...item, description: val } : item));
+                    }}
+                    style={{ width: '100%', padding: '8px 10px', marginTop: '3px', marginBottom: '10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '16px', touchAction: 'manipulation', boxSizing: 'border-box' }}
+                  />
+                </>
+              )}
+
+              {currentUploadIndex === 0 && (
+                <div style={{ background: '#f0fdf4', padding: '10px', borderRadius: '10px', border: '1px solid #bbf7d0', marginBottom: '12px', position: 'relative', boxSizing: 'border-box' }}>
+                  <div style={{ fontSize: '11px', fontWeight: 'bold', color: '#15803d', marginBottom: '6px' }}>
+                    📍 住所・場所名を検索
+                  </div>
+                  <input
+                    type="text"
+                    placeholder="住所・場所名を入力"
+                    value={addressSearchQuery}
+                    onChange={(e) => setAddressSearchQuery(e.target.value)}
+                    style={{ width: '100%', padding: '7px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '16px', background: '#ffffff', marginBottom: '4px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', touchAction: 'manipulation', boxSizing: 'border-box' }}
+                  />
+
+                  {addressSuggestions.length > 0 && (
+                    <div style={{ background: '#ffffff', borderRadius: '8px', boxShadow: '0 4px 16px rgba(0,0,0,0.15)', overflow: 'hidden', marginBottom: '6px', border: '1px solid #cbd5e1', zIndex: 700 }}>
+                      {addressSuggestions.map((item) => (
+                        <div
+                          key={item.place_id}
+                          onClick={() => handleSelectAddressSuggestion(item)}
+                          style={{ padding: '8px 10px', fontSize: '11px', borderBottom: '1px solid #f1f5f9', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', touchAction: 'manipulation' }}
+                        >
+                          <span>📍</span>
+                          <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.display_name}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div style={{ display: 'flex', gap: '6px' }}>
+                    <input type="number" step="any" placeholder="緯度" value={manualLat} onChange={(e) => setManualLat(e.target.value)} style={{ flex: 1, width: '50%', padding: '5px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '16px', background: '#ffffff', touchAction: 'manipulation', boxSizing: 'border-box' }} />
+                    <input type="number" step="any" placeholder="経度" value={manualLon} onChange={(e) => setManualLon(e.target.value)} style={{ flex: 1, width: '50%', padding: '5px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '16px', background: '#ffffff', touchAction: 'manipulation', boxSizing: 'border-box' }} />
+                  </div>
+                </div>
+              )}
+
+              {currentUploadIndex > 0 && !separateCaptionsMode && (
+                <div style={{ background: '#f0fdf4', padding: '10px 12px', borderRadius: '10px', border: '1px solid #bbf7d0', marginBottom: '12px', fontSize: '12px', color: '#15803d', fontWeight: 'bold' }}>
+                  ✓ 1枚目の場所・キャプション・モード設定を引き継ぎます（上で2枚目以降も微調整できます）
+                </div>
+              )}
+
+              <div style={{ display: 'flex', gap: '8px', touchAction: 'manipulation' }}>
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() => setPendingUploads([])}
+                  style={{ flex: 1, padding: '10px', background: '#f1f5f9', border: 'none', borderRadius: '10px', color: '#0f172a', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer', touchAction: 'manipulation' }}
+                >
+                  キャンセル
+                </button>
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={handleConfirmPost}
+                  style={{ flex: 2, padding: '10px', background: themeAccent, color: '#fff', border: 'none', borderRadius: '10px', fontWeight: 'bold', fontSize: '12px', cursor: isSubmitting ? 'not-allowed' : 'pointer', touchAction: 'manipulation' }}
+                >
+                  {isSubmitting
+                    ? '保存中...'
+                    : currentUploadIndex + 1 < pendingUploads.length
+                      ? (separateCaptionsMode ? '次の写真のキャプションへ ➡️' : '次の写真の微調整へ ➡️')
+                      : 'マップに反映する 🚀'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+      </div>
+    </>
+  );
+}
