@@ -22,6 +22,49 @@ export const IOS_INFO_PLIST_DESCRIPTIONS = {
     '旅のスポット投稿やプロフィール設定、QRコード画像読み取りのために写真・動画ライブラリを利用します',
 } as const;
 
+function formatZeroPaddedDate(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}/${m}/${d}`;
+}
+
+function normalizeDateKey(raw?: string): string {
+  if (!raw) return '';
+  const trimmed = raw.trim();
+
+  const slashOrDashMatch = trimmed.match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})/);
+  if (slashOrDashMatch) {
+    const y = Number(slashOrDashMatch[1]);
+    const m = String(Number(slashOrDashMatch[2])).padStart(2, '0');
+    const d = String(Number(slashOrDashMatch[3])).padStart(2, '0');
+    return `${y}/${m}/${d}`;
+  }
+
+  const jpMatch = trimmed.match(/^(\d{4})年(\d{1,2})月(\d{1,2})日/);
+  if (jpMatch) {
+    const y = Number(jpMatch[1]);
+    const m = String(Number(jpMatch[2])).padStart(2, '0');
+    const d = String(Number(jpMatch[3])).padStart(2, '0');
+    return `${y}/${m}/${d}`;
+  }
+
+  const usMatch = trimmed.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (usMatch) {
+    const m = String(Number(usMatch[1])).padStart(2, '0');
+    const d = String(Number(usMatch[2])).padStart(2, '0');
+    const y = Number(usMatch[3]);
+    return `${y}/${m}/${d}`;
+  }
+
+  const parsed = new Date(trimmed);
+  if (!isNaN(parsed.getTime())) {
+    return formatZeroPaddedDate(parsed);
+  }
+
+  return trimmed;
+}
+
 function readFileAsPersistentDataUrl(file: File): Promise<string> {
   return new Promise((resolve) => {
     try {
@@ -171,7 +214,6 @@ interface LocalizedPlaceLabel {
   names: Record<string, string>;
 }
 
-// 季節・自然現象マスター（全196カ国に自動適用＆国・地域・気候帯ごとに拡張可能）
 const SEASON_META: Record<SeasonKey, { label: string; emoji: string }> = {
   spring: { label: '春', emoji: '🌸' },
   summer: { label: '夏', emoji: '☀️' },
@@ -182,24 +224,20 @@ const SEASON_META: Record<SeasonKey, { label: string; emoji: string }> = {
 const ALL_SEASON_KEYS: SeasonKey[] = ['spring', 'summer', 'autumn', 'winter'];
 
 const SEASONAL_PHENOMENON_MASTER: SeasonNaturalTag[] = [
-  // 春
   { id: 'sakura', label: '桜・お花見', emoji: '🌸', season: 'spring', keywords: ['桜', 'さくら', 'お花見', 'cherry blossom', 'sakura'] },
   { id: 'flower_field', label: '花畑・ひまわり畑', emoji: '🌻', season: 'spring', keywords: ['花畑', 'ひまわり', 'チューリップ', 'flower', 'tulip', 'sunflower'] },
   { id: 'fresh_greenery', label: '新緑', emoji: '🌿', season: 'spring', keywords: ['新緑', '若葉', '森林', 'greenery', 'fresh green'] },
   { id: 'hotaru', label: '蛍（ほたる）', emoji: '✨', season: 'spring', keywords: ['蛍', 'ほたる', 'ホタル', 'firefly'] },
-  // 夏
   { id: 'beach', label: '海水浴場・ビーチ', emoji: '🏖️', season: 'summer', keywords: ['海水浴', 'ビーチ', '海', 'beach', 'coast', 'island'] },
   { id: 'pool', label: 'プール', emoji: '🏊', season: 'summer', keywords: ['プール', 'pool', 'resort'] },
   { id: 'diving', label: 'ダイビング', emoji: '🤿', season: 'summer', keywords: ['ダイビング', 'シュノーケル', 'diving', 'snorkel', 'coral'] },
   { id: 'sunset', label: 'サンセット', emoji: '🌅', season: 'summer', keywords: ['サンセット', '夕日', '夕焼け', 'sunset', 'dusk'] },
   { id: 'fireworks', label: '花火・夏祭り', emoji: '🎆', season: 'summer', keywords: ['花火', '夏祭り', '祭り', 'fireworks', 'festival'] },
   { id: 'starry_sky', label: '星空', emoji: '🌌', season: 'summer', keywords: ['星空', '天の川', '星', 'starry', 'stargazing', 'milky way'] },
-  // 秋
   { id: 'koyo', label: '紅葉', emoji: '🍁', season: 'autumn', keywords: ['紅葉', 'もみじ', '秋葉', 'autumn leaves', 'fall foliage', 'maple'] },
   { id: 'sea_of_clouds', label: '雲海・朝霧', emoji: '🌫️', season: 'autumn', keywords: ['雲海', '朝霧', '霧', 'sea of clouds', 'mist', 'fog'] },
   { id: 'autumn_sunset', label: 'サンセット', emoji: '🌇', season: 'autumn', keywords: ['サンセット', '夕日', 'sunset'] },
   { id: 'autumn_stars', label: '星空', emoji: '✨', season: 'autumn', keywords: ['星空', '星', 'stargazing'] },
-  // 冬
   { id: 'drift_ice', label: '流氷・氷河', emoji: '🧊', season: 'winter', keywords: ['流氷', '氷河', '氷', 'glacier', 'drift ice', 'ice'] },
   { id: 'snowboard_ski', label: 'スノボー・スキー', emoji: '🏂', season: 'winter', keywords: ['スノボー', 'スキー', '雪山', 'ski', 'snowboard', 'snow'] },
   { id: 'illumination', label: 'イルミネーション', emoji: '🎄', season: 'winter', keywords: ['イルミネーション', 'ライトアップ', 'illumination', 'lights'] },
@@ -208,7 +246,6 @@ const SEASONAL_PHENOMENON_MASTER: SeasonNaturalTag[] = [
   { id: 'yukimi_onsen', label: '雪見温泉', emoji: '♨️', season: 'winter', keywords: ['雪見温泉', '温泉', 'onsen', 'hot spring'] },
 ];
 
-// 南半球の主要国コード（月に対して季節を反転判定）
 const SOUTHERN_HEMISPHERE_COUNTRIES = new Set<string>([
   'AU', 'NZ', 'FJ', 'PG', 'VU', 'WS', 'NC', 'PF', 'SB', 'TO', 'KI', 'TV',
   'BR', 'AR', 'CL', 'PE', 'BO', 'PY', 'UY', 'EC',
@@ -216,7 +253,6 @@ const SOUTHERN_HEMISPHERE_COUNTRIES = new Set<string>([
   'ID', 'TL',
 ]);
 
-// オーロラ・極地/北欧/北米/ロシアなど国別追加タグ定義（全196カ国へ拡張可能）
 const COUNTRY_EXTRA_SEASON_TAGS: Record<string, { season: SeasonKey; tagId: string }[]> = {
   IS: [{ season: 'winter', tagId: 'aurora' }, { season: 'winter', tagId: 'drift_ice' }],
   NO: [{ season: 'winter', tagId: 'aurora' }, { season: 'winter', tagId: 'drift_ice' }, { season: 'winter', tagId: 'snowboard_ski' }],
@@ -630,25 +666,29 @@ export const DICTIONARIES: Record<string, Record<string, string>> = {
 1. 本アプリでは、ユーザー生成コンテンツ（UGC）の安全性を保つため、暴言、ヘイトスピーチ、差別的表現、外部URLスパム、連投行為などの不適切な投稿を厳禁としています。
 2. 掲載されているスポットの写真や店舗情報は投稿時点のものであり、現在地において建物がなくなっている、閉店している、またはリニューアルされている場合があります。当サービスは掲載情報の正確性や現状への適合性を保証するものではなく、現地に赴く際はユーザーご自身の責任で最新情報をご確認ください。
 3. 各投稿やコメントには通報機能および悪質ユーザーの「ブロック（🚫）」機能、ならびにお問い合わせ窓口（wap.support.official@gmail.com）を完備しています。`,
-    guideFullText: `📖【wap（ワップ）最新操作ガイド】
+    guideFullText: `📖【wap（ワップ）アップグレード操作ガイド】
 
-1️⃣ **マップ画面で地図を見る・探す・絞り込む**
-- 「🗺️ マップ」では、設定した表示言語に合わせて日本・海外の都道府県名や主要都市名が太字で見やすく表示され、最大限まで引いたときは面積が大きい国ほど大きく太字で表示されます。
-- 上部の🔍検索バーで都市名や「#タグ」を検索でき、ピンをダブルタップするとズームイン、右下の「🪟」ボタンで段階的にズームアウトできます。
-- 「ピンを絞り込む」ボタンから全6モード（景色・グルメ・雨の日・カフェ・温泉・ショッピング）や「🐕 ペットOK」「🅿️ 駐車場あり」、さらに**現在の国×季節の自然現象タグ（「他の季節も見る」切替対応）**でピンを絞り込め、「クリア」で全表示に戻せます。
+1️⃣ **マップの探索・ピン絞り込み・国×季節フィルター**
+- 表示言語に合わせて国・都道府県・主要都市のラベルが切り替わり、広く引いたときは面積が大きい国ほど大きく太字で表示されます。
+- 上部の🔍検索バーで都市名や「#タグ」を検索でき、ピンをダブルタップでズームイン、右下の「🪟」ボタンで段階的にズームアウト、「🎯」で現在地へ移動、「💾」でマップ画像を保存できます。
+- 「ピンを絞り込む」から全6モード（景色・グルメ・雨の日・カフェ・温泉・ショッピング）や「🐕 ペットOK」「🅿️ 駐車場あり」に加え、**選択中の国×現在の季節に応じた自然現象タグ**（桜・お花見、花畑・ひまわり畑、新緑、蛍、海水浴場・ビーチ、プール、ダイビング、サンセット、花火・夏祭り、紅葉、雲海・朝霧、星空、流氷・氷河、スノボー・スキー、イルミネーション、クリスマスマーケット、オーロラ、雪見温泉など）で絞り込めます。「🔄 他の季節も見る」を押すと春夏秋冬を切り替えて探せます。
 
-2️⃣ **写真・動画を投稿する**
-- 「📷＋ 写真/動画を追加」から写真や動画を選ぶと、EXIF位置情報がある場合は自動で位置がセットされます（※「地名・住所検索」でも場所を指定できます）。
-- 季節・自然現象タグの選択欄から、そのスポットに合う季節テーマ・自然現象（桜・お花見、花畑・ひまわり畑、新緑、蛍、海水浴場・ビーチ、プール、ダイビング、サンセット、花火・夏祭り、紅葉、雲海・朝霧、星空、流氷・氷河、スノボー・スキー、イルミネーション、クリスマスマーケット、オーロラ、雪見温泉など）を選べ、マップ絞り込みと連動します。
+2️⃣ **写真・動画の投稿と季節・自然現象タグ選択**
+- 「📷＋ 写真/動画を追加」から写真・動画を選ぶと、EXIF位置情報がある場合は自動で位置がセットされます（※「地名・住所検索」でも場所を指定できます）。
+- 投稿モーダルの「季節・自然現象タグ」欄から、そのスポットに合う自然現象・季節テーマを選ぶと、投稿に紐づいてマップの季節絞り込みと連動します（「🔄 他の季節も見る」で他季節も選択可能）。
 - 複数枚・複数本を選んだ場合は1つの投稿にまとめられ、「＋ 写真・動画を追加する」で後から追加したり、「✏️ キャプションを分けて入力する」で1枚ずつタイトル・メモを変えることもできます。
-- プレビュー画面では**2本指のピンチイン・アウトとドラッグ**で拡大・位置調整ができ、枠外にズレても自動で安全な枠内に戻ります。
+- プレビューでは**2本指のピンチイン・アウトとドラッグ**で拡大・位置調整ができ、枠外にズレても自動で安全な枠内に戻ります。
 
-3️⃣ **安心・安全なコミュニティ機能**
-- スパム・連投防止のため、投稿は15秒間隔・コメントは5秒間隔のクールダウンを設け、外部URLスパムやNGワードは自動ブロックされます。
-- 不適切な投稿は「🚨 この投稿を通報する」「🚫 このユーザーをブロックする」で即座に非表示・記録できます。`
+3️⃣ **マイページ・旅のログ カレンダー・フレンドQR**
+- 「👤 マイページ」では投稿一覧、年月切替付きの**旅のログ カレンダー**（投稿した日の日付枠にサムネイルが表示され、タップするとその日のスポット一覧を確認可能）、保存、バッジ、フレンド一覧を確認できます。
+- 「📱 自分のQRコード」「📷 QRコードをスキャン」からカメラまたはQR画像ファイルでフレンドを追加できます。
+
+4️⃣ **安心・安全なコミュニティ設計**
+- 投稿は15秒間隔・コメントは5秒間隔のクールダウンを設け、外部URLスパムや23言語NGワードは自動ブロックされます。
+- 不適切な投稿は「🚨 この投稿を通報する」「🚫 このユーザーをブロックする」で即座に非表示・記録できます（サポート窓口: wap.support.official@gmail.com）。`
   },
   en: {
-    step1Title: 'Step 1: Select Language', step1Desc: 'Choose your preferred language.', step2Title: 'Step 2: Select Base Country', step2Desc: 'Choose your main country for the initial map.', step3Title: 'Step 3: Create Profile', step3TitleEula: 'Step 4: Terms & Location Policy', next: 'Next', back: 'Back', startApp: '🚀 Start wap', eulaAgree: 'I agree to the Terms & Location Policy (Required)', map: 'Map', feed: 'Timeline', ranking: 'Ranking', profile: 'Profile', addPhoto: 'Add Photo / Video', exportMap: 'Save Map', filterBtn: 'Filter Pins', selectedModesLabel: 'Selected Modes', clearModesBtn: 'Clear', view: 'View', gourmet: 'Gourmet', rain: 'Rainy', cafe: 'Cafe', onsen: 'Onsen', shopping: 'Shopping', petOk: 'Pets OK', parkingOk: 'Parking', myMap: 'My Map', friends: 'Friends', world: 'World', openGoogleMaps: '🧭 Navigate with Google Maps', likeSpot: '❤️ Like', likedSpot: '❤️ Liked', report: '⚠️ Report', block: '🚫 Block', delete: '🗑️ Delete', edit: '✏️ Edit', visited: 'Countries', posts: 'Posts', friendCode: 'Friend Code', searchPlaceholder: '🔍 Search city, place, #tag', countrySearchPlaceholder: '🔍 Search country name', settings: '⚙️ Settings', langSetting: '🌐 Display Language', mapColorSetting: '🎨 Map Color', mapColorWhite: '⬜ White', mapColorDark: '⬛ Dark', mapColorBase: '🌿 Natural', baseCountrySetting: '📍 Base Country', blockListTitle: '🚫 Blocked Users', eulaTitle: '📜 Terms & Policy (EULA)', guideTitle: '📖 How to Use', translate: '🌐 Translate', close: 'Close', tabPosts: '📸 Posts', tabTimeline: '📅 Log', tabSaved: '❤️ Saved', tabBadges: '🏅 Badges', tabFriends: '👥 Friends', reportSpot: '🚨 Report post', blockUser: '🚫 Block user', supportContactBtn: '✉️ Contact Support (wap.support.official@gmail.com)', scopeWorld: '🌎 World', scopeFriends: '👥 Friends', scopeMy: '📍 My Map', deleteAccountBtn: '⚠️ Delete Account', commentPlaceholder: '💬 Write a comment...', commentSend: 'Send', myQrCode: '📱 My QR Code', scanQrCode: '📷 Scan QR Code', retryBtn: '🔄 Retry', eulaFullText: `[wap Terms of Service & Location Policy]\nContact: wap.support.official@gmail.com`, guideFullText: `[wap User Guide]`
+    step1Title: 'Step 1: Select Language', step1Desc: 'Choose your preferred language.', step2Title: 'Step 2: Select Base Country', step2Desc: 'Choose your main country for the initial map.', step3Title: 'Step 3: Create Profile', step3TitleEula: 'Step 4: Terms & Location Policy', next: 'Next', back: 'Back', startApp: '🚀 Start wap', eulaAgree: 'I agree to the Terms & Location Policy (Required)', map: 'Map', feed: 'Timeline', ranking: 'Ranking', profile: 'Profile', addPhoto: 'Add Photo / Video', exportMap: 'Save Map', filterBtn: 'Filter Pins', selectedModesLabel: 'Selected Modes', clearModesBtn: 'Clear', view: 'View', gourmet: 'Gourmet', rain: 'Rainy', cafe: 'Cafe', onsen: 'Onsen', shopping: 'Shopping', petOk: 'Pets OK', parkingOk: 'Parking', myMap: 'My Map', friends: 'Friends', world: 'World', openGoogleMaps: '🧭 Navigate with Google Maps', likeSpot: '❤️ Like', likedSpot: '❤️ Liked', report: '⚠️ Report', block: '🚫 Block', delete: '🗑️ Delete', edit: '✏️ Edit', visited: 'Countries', posts: 'Posts', friendCode: 'Friend Code', searchPlaceholder: '🔍 Search city, place, #tag', countrySearchPlaceholder: '🔍 Search country name', settings: '⚙️ Settings', langSetting: '🌐 Display Language', mapColorSetting: '🎨 Map Color', mapColorWhite: '⬜ White', mapColorDark: '⬛ Dark', mapColorBase: '🌿 Natural', baseCountrySetting: '📍 Base Country', blockListTitle: '🚫 Blocked Users', eulaTitle: '📜 Terms & Policy (EULA)', guideTitle: '📖 How to Use', translate: '🌐 Translate', close: 'Close', tabPosts: '📸 Posts', tabTimeline: '📅 Log', tabSaved: '❤️ Saved', tabBadges: '🏅 Badges', tabFriends: '👥 Friends', reportSpot: '🚨 Report post', blockUser: '🚫 Block user', supportContactBtn: '✉️ Contact Support (wap.support.official@gmail.com)', scopeWorld: '🌎 World', scopeFriends: '👥 Friends', scopeMy: '📍 My Map', deleteAccountBtn: '⚠️ Delete Account', commentPlaceholder: '💬 Write a comment...', commentSend: 'Send', myQrCode: '📱 My QR Code', scanQrCode: '📷 Scan QR Code', retryBtn: '🔄 Retry', eulaFullText: `[wap Terms of Service & Location Policy]\nContact: wap.support.official@gmail.com`, guideFullText: `[wap User Guide - Explore maps, filter pins by country/season & natural phenomena, post photos/videos with tags, track your travel log calendar, and add friends via QR]`
   },
   ko: {
     step1Title: 'Step 1: 표시 언어 선택', step1Desc: '원하는 언어를 선택하세요.', step2Title: 'Step 2: 기본 국가 선택', step2Desc: '초기 지도에 표시할 기본 국가를 선택하세요.', step3Title: 'Step 3: 프로필 만들기', step3TitleEula: 'Step 4: 이용약관 및 위치정보 정책', next: '다음', back: '뒤로', startApp: '🚀 wap 시작하기', eulaAgree: '이용약관 및 위치정보 정책에 동의합니다 (필수)', map: '지도', feed: '타임라인', ranking: '랭킹', profile: '마이페이지', addPhoto: '사진 / 영상 추가', exportMap: '지도 저장', filterBtn: '핀 필터링', selectedModesLabel: '선택된 모드', clearModesBtn: '초기화', view: '풍경', gourmet: '맛집', rain: '비 오는 날', cafe: '카페', onsen: '온천', shopping: '쇼핑', petOk: '반려동물 OK', parkingOk: '주차장 있음', myMap: '내 지도', friends: '친구', world: '전체', openGoogleMaps: '🧭 Google 지도로 길찾기', likeSpot: '❤️ 좋아요', likedSpot: '❤️ 좋아요 완료', report: '⚠️ 신고', block: '🚫 차단', delete: '🗑️ 삭제', edit: '✏️ 수정', visited: '방문국', posts: '게시물', friendCode: '친구 코드', searchPlaceholder: '🔍 도시, 장소, #태그 검색', countrySearchPlaceholder: '🔍 국가명 검색', settings: '⚙️ 설정 메뉴', langSetting: '🌐 표시 언어', mapColorSetting: '🎨 지도 색상', mapColorWhite: '⬜ 화이트', mapColorDark: '⬛ 다크', mapColorBase: '🌿 내추럴', baseCountrySetting: '📍 기본 국가', blockListTitle: '🚫 차단된 사용자', eulaTitle: '📜 이용약관', guideTitle: '📖 앱 사용 안내', translate: '🌐 번역하기', close: '닫기', tabPosts: '📸 게시물', tabTimeline: '📅 로그', tabSaved: '❤️ 저장', tabBadges: '🏅 배지', tabFriends: '👥 친구', reportSpot: '🚨 게시물 신고', blockUser: '🚫 사용자 차단', supportContactBtn: '✉️ 고객지원 문의 (wap.support.official@gmail.com)', scopeWorld: '🌎 전체', scopeFriends: '👥 친구', scopeMy: '📍 내 지도', deleteAccountBtn: '⚠️ 계정 삭제', commentPlaceholder: '💬 댓글 입력...', commentSend: '전송', myQrCode: '📱 내 QR코드', scanQrCode: '📷 QR코드 스캔', retryBtn: '🔄 다시 시도', eulaFullText: `[wap 이용약관 및 위치정보 정책]\n문의: wap.support.official@gmail.com`, guideFullText: `[wap 사용 가이드]`
@@ -1420,7 +1460,6 @@ export default function WapApp() {
   const [isSearchingLocation, setIsSearchingLocation] = useState<boolean>(false);
   const [mapSearchSuggestions, setMapSearchSuggestions] = useState<PlaceSuggestion[]>([]);
 
-  // 国×季節・自然現象絞り込み用ステート
   const nowDateObj = useMemo(() => new Date(), []);
   const currentActualYear = nowDateObj.getFullYear();
   const currentActualMonth = nowDateObj.getMonth() + 1;
@@ -1432,7 +1471,6 @@ export default function WapApp() {
   const [activeFilterSeason, setActiveFilterSeason] = useState<SeasonKey>(currentCountrySeason);
   const [selectedSeasonalTagLabels, setSelectedSeasonalTagLabels] = useState<string[]>([]);
 
-  // ベース国が変わった際、現在の季節に同期
   useEffect(() => {
     setActiveFilterSeason(currentCountrySeason);
   }, [currentCountrySeason]);
@@ -1442,7 +1480,6 @@ export default function WapApp() {
     return getTagsForCountryAndSeason(userCountry, targetSeason);
   }, [userCountry, showOtherSeasons, activeFilterSeason, currentCountrySeason]);
 
-  // 投稿モーダル用：国・季節に応じた自然現象タグ選択ステート
   const [postSeasonKey, setPostSeasonKey] = useState<SeasonKey>(currentCountrySeason);
   const [postShowAllSeasons, setPostShowAllSeasons] = useState<boolean>(false);
   const [selectedPostSeasonalTags, setSelectedPostSeasonalTags] = useState<string[]>([]);
@@ -1799,7 +1836,7 @@ export default function WapApp() {
           fileUrl: d.file_url,
           thumbUrl: d.thumb_url || d.file_url,
           fileType: d.file_type || 'image',
-          mediaList: d.media_list || [{ fileUrl: d.file_url, thumbUrl: d.thumb_url || d.file_url, fileType: d.file_type || 'image', fileName: d.file_name || 'image.jpg', createdAt: d.created_at ? new Date(d.created_at).toLocaleDateString() : '2026/08/12' }],
+          mediaList: d.media_list || [{ fileUrl: d.file_url, thumbUrl: d.thumb_url || d.file_url, fileType: d.file_type || 'image', fileName: d.file_name || 'image.jpg', createdAt: d.created_at ? formatZeroPaddedDate(new Date(d.created_at)) : formatZeroPaddedDate(new Date()) }],
           lat: Number(d.lat),
           lon: Number(d.lon),
           countryCode: d.country_code || 'JP',
@@ -1813,7 +1850,7 @@ export default function WapApp() {
           season: d.season || undefined,
           comments: d.comments || [],
           reportCount: d.report_count || 0,
-          createdAt: d.created_at ? new Date(d.created_at).toLocaleDateString() : '2026/08/12',
+          createdAt: d.created_at ? formatZeroPaddedDate(new Date(d.created_at)) : formatZeroPaddedDate(new Date()),
         }));
 
         setSpots((prev) => {
@@ -2103,7 +2140,6 @@ export default function WapApp() {
         if (!s.hasParking && !hasParkTag) return false;
       }
 
-      // 国×季節・自然現象タグ絞り込み（選択中タグがある場合）
       if (selectedSeasonalTagLabels.length > 0) {
         const spotSeasonTags = inferSpotSeasonalTags(s);
         const matchesSelectedTag = selectedSeasonalTagLabels.some((selectedLabel) =>
@@ -2319,7 +2355,7 @@ export default function WapApp() {
       userAvatar: userAvatar || '',
       text: commentTextFinal,
       replyTo: replyTargetUser || undefined,
-      createdAt: new Date().toLocaleDateString(),
+      createdAt: formatZeroPaddedDate(new Date()),
     };
 
     lastCommentTimestampRef.current = nowMs;
@@ -2347,6 +2383,7 @@ export default function WapApp() {
     const EXIFModule = await import('exif-js');
     const EXIF = EXIFModule.default || EXIFModule;
     const pendingList: PendingUploadItem[] = [];
+    const todayFormatted = formatZeroPaddedDate(new Date());
 
     for (const file of files) {
       const previewBlobUrl = URL.createObjectURL(file);
@@ -2366,7 +2403,7 @@ export default function WapApp() {
           thumbUrl: thumbUrl || usableUrl,
           fileType: 'video',
           hasGps: false,
-          dateTime: new Date().toLocaleDateString(),
+          dateTime: todayFormatted,
           title: '',
           description: '',
           hasParking: false,
@@ -2386,9 +2423,9 @@ export default function WapApp() {
           if (lat && lon) {
             const latDecimal = convertDMSToDD(lat, latRef);
             const lonDecimal = convertDMSToDD(lon, lonRef);
-            pendingList.push({ id: fileId, file, fileUrl: usableUrl, thumbUrl: usableUrl, fileType: 'image', lat: latDecimal, lon: lonDecimal, hasGps: true, dateTime: new Date().toLocaleDateString(), title: '', description: '', hasParking: false, isPetFriendly: false, seasonalTags: [] });
+            pendingList.push({ id: fileId, file, fileUrl: usableUrl, thumbUrl: usableUrl, fileType: 'image', lat: latDecimal, lon: lonDecimal, hasGps: true, dateTime: todayFormatted, title: '', description: '', hasParking: false, isPetFriendly: false, seasonalTags: [] });
           } else {
-            pendingList.push({ id: fileId, file, fileUrl: usableUrl, thumbUrl: usableUrl, fileType: 'image', hasGps: false, dateTime: new Date().toLocaleDateString(), title: '', description: '', hasParking: false, isPetFriendly: false, seasonalTags: [] });
+            pendingList.push({ id: fileId, file, fileUrl: usableUrl, thumbUrl: usableUrl, fileType: 'image', hasGps: false, dateTime: todayFormatted, title: '', description: '', hasParking: false, isPetFriendly: false, seasonalTags: [] });
           }
           resolve();
         });
@@ -2525,7 +2562,8 @@ export default function WapApp() {
       }
     }
 
-    const todayStr = new Date().toLocaleDateString();
+    const postDateObj = new Date();
+    const todayStr = formatZeroPaddedDate(postDateObj);
     const newMediaItem: MediaItem = {
       fileUrl: uploadedUrl,
       thumbUrl: finalThumbUrl,
@@ -2594,6 +2632,8 @@ export default function WapApp() {
     }
 
     setSpots(updatedSpotsList);
+    setCalendarYear(postDateObj.getFullYear());
+    setCalendarMonth(postDateObj.getMonth() + 1);
     try {
       localStorage.setItem('wap_local_spots_v13', JSON.stringify(updatedSpotsList));
     } catch {}
@@ -2613,8 +2653,8 @@ export default function WapApp() {
       setSelectedPostSeasonalTags([]);
       showToast(
         pendingUploads.length > 1
-          ? `📍 写真・動画を1つの投稿にまとめてマップに反映しました！🚀`
-          : `📍 マップにピンを反映しました！🚀`
+          ? `📍 写真・動画を1つの投稿にまとめてマップ＆ログに反映しました！🚀`
+          : `📍 マップ＆旅のログにピンを反映しました！🚀`
       );
     }
   };
@@ -2904,7 +2944,6 @@ export default function WapApp() {
                 </button>
               </div>
 
-              {/* 国×季節・自然現象絞り込みセクション */}
               <div style={{ background: '#f8fafc', borderRadius: '16px', padding: '14px', border: '1px solid #e2e8f0' }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '10px', flexWrap: 'wrap' }}>
                   <div>
@@ -3521,9 +3560,10 @@ export default function WapApp() {
 
               <div className="scrollable-content" style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '10px', paddingRight: '4px' }}>
                 {(() => {
+                  const targetNorm = normalizeDateKey(selectedCalendarDate);
                   const daySpots = mySpots.filter(s => {
-                    if (s.createdAt === selectedCalendarDate) return true;
-                    if (s.mediaList?.some(m => m.createdAt === selectedCalendarDate)) return true;
+                    if (normalizeDateKey(s.createdAt) === targetNorm) return true;
+                    if (s.mediaList?.some(m => normalizeDateKey(m.createdAt) === targetNorm)) return true;
                     return false;
                   });
 
@@ -4061,28 +4101,42 @@ export default function WapApp() {
 
               {profileSubTab === 'timeline' && (
                 <div style={{ background: '#f8fafc', borderRadius: '16px', padding: '16px', border: '1px solid #e2e8f0', position: 'relative' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', gap: '6px' }}>
                     <button
                       type="button"
                       onClick={() => handleStepCalendarMonth(-1)}
                       aria-label="前の月へ"
-                      style={{ width: '32px', height: '32px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#ffffff', color: PIN_BLUE_COLOR, fontWeight: 'bold', fontSize: '14px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                      style={{ width: '32px', height: '32px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#ffffff', color: PIN_BLUE_COLOR, fontWeight: 'bold', fontSize: '14px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}
                     >
                       ◀
                     </button>
                     <h3 style={{ margin: 0, fontSize: '14px', fontWeight: 'bold', textAlign: 'center' }}>🗓️ 旅のログ カレンダー</h3>
-                    {isViewingPastMonth ? (
-                      <button
-                        type="button"
-                        onClick={() => handleStepCalendarMonth(1)}
-                        aria-label="次の月へ"
-                        style={{ width: '32px', height: '32px', borderRadius: '8px', border: `1px solid ${PIN_BLUE_COLOR}`, background: '#f0f9ff', color: PIN_BLUE_COLOR, fontWeight: 'bold', fontSize: '14px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                      >
-                        ▶
-                      </button>
-                    ) : (
-                      <div style={{ width: '32px', height: '32px' }} />
-                    )}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
+                      {(calendarYear !== currentActualYear || calendarMonth !== currentActualMonth) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCalendarYear(currentActualYear);
+                            setCalendarMonth(currentActualMonth);
+                          }}
+                          style={{ padding: '4px 8px', borderRadius: '8px', border: `1px solid ${PIN_BLUE_COLOR}`, background: '#f0f9ff', color: PIN_BLUE_COLOR, fontWeight: 'bold', fontSize: '10px', cursor: 'pointer' }}
+                        >
+                          今月
+                        </button>
+                      )}
+                      {isViewingPastMonth ? (
+                        <button
+                          type="button"
+                          onClick={() => handleStepCalendarMonth(1)}
+                          aria-label="次の月へ"
+                          style={{ width: '32px', height: '32px', borderRadius: '8px', border: `1px solid ${PIN_BLUE_COLOR}`, background: '#f0f9ff', color: PIN_BLUE_COLOR, fontWeight: 'bold', fontSize: '14px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                        >
+                          ▶
+                        </button>
+                      ) : (
+                        <div style={{ width: '32px', height: '32px' }} />
+                      )}
+                    </div>
                   </div>
 
                   <div style={{ display: 'flex', justifyContent: 'center', gap: '8px', marginBottom: '14px' }}>
@@ -4114,9 +4168,11 @@ export default function WapApp() {
 
                     const postMap = new Map<string, Spot>();
                     mySpots.forEach(s => {
-                      if (s.createdAt) postMap.set(s.createdAt, s);
+                      const normMain = normalizeDateKey(s.createdAt);
+                      if (normMain) postMap.set(normMain, s);
                       s.mediaList?.forEach(m => {
-                        if (m.createdAt) postMap.set(m.createdAt, s);
+                        const normMedia = normalizeDateKey(m.createdAt);
+                        if (normMedia) postMap.set(normMedia, s);
                       });
                     });
 
@@ -4127,18 +4183,10 @@ export default function WapApp() {
                     for (let d = 1; d <= daysInMonth; d++) {
                       const mStr = String(month + 1).padStart(2, '0');
                       const dStr = String(d).padStart(2, '0');
-                      const dateKey3 = `${year}-${mStr}-${dStr}`;
-                      const dateKeyJP = `${year}年${Number(mStr)}月${Number(dStr)}日`;
+                      const canonicalKey = `${year}/${mStr}/${dStr}`;
+                      const foundSpot: Spot | undefined = postMap.get(canonicalKey);
 
-                      let foundSpot: Spot | undefined = undefined;
-                      for (const [k, v] of postMap.entries()) {
-                        if (k.includes(`${month + 1}/${d}/${year}`) || k.includes(`${year}/${mStr}/${dStr}`) || k === dateKey3 || k === dateKeyJP) {
-                          foundSpot = v;
-                          break;
-                        }
-                      }
-
-                      daysArray.push({ day: d, dateStr: `${year}/${mStr}/${dStr}`, spot: foundSpot });
+                      daysArray.push({ day: d, dateStr: canonicalKey, spot: foundSpot });
                     }
 
                     return (
@@ -4864,7 +4912,6 @@ export default function WapApp() {
                         })}
                       </div>
 
-                      {/* 投稿モーダル：国×季節・自然現象タグ選択欄 */}
                       <div style={{ background: '#f8fafc', padding: '10px 12px', borderRadius: '12px', border: '1px solid #e2e8f0', marginBottom: '12px', touchAction: 'manipulation' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', marginBottom: '8px', flexWrap: 'wrap' }}>
                           <span style={{ fontSize: '11px', fontWeight: '900', color: '#0f172a' }}>
