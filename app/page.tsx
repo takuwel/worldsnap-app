@@ -62,13 +62,22 @@ function clampPreviewTransform(
 }
 
 // ==========================================
-// 1. 型定義 & 多言語マスターデータ
+// 1. 型定義 & 多言語・国×季節・自然現象マスターデータ
 // ==========================================
 export type ViewCategory = 'view' | 'gourmet' | 'rain' | 'cafe' | 'onsen' | 'shopping';
 export type DisplayScope = 'my' | 'friends' | 'world';
 export type TabType = 'map' | 'timeline' | 'ranking' | 'profile';
 export type MapThemeType = 'light' | 'dark' | 'pastel';
 export type MultiPostSortType = 'newest' | 'likes' | 'views';
+export type SeasonKey = 'spring' | 'summer' | 'autumn' | 'winter';
+
+export interface SeasonNaturalTag {
+  id: string;
+  label: string;
+  emoji: string;
+  season: SeasonKey;
+  keywords: string[];
+}
 
 export interface CommentItem {
   id: string;
@@ -123,6 +132,8 @@ export interface Spot {
   hasParking?: boolean;
   isPetFriendly?: boolean;
   tags?: string[];
+  seasonalTags?: string[];
+  season?: SeasonKey;
   comments?: CommentItem[];
   reportCount?: number;
   createdAt: string;
@@ -142,6 +153,7 @@ export interface PendingUploadItem {
   description: string;
   hasParking: boolean;
   isPetFriendly: boolean;
+  seasonalTags?: string[];
 }
 
 export interface PlaceSuggestion {
@@ -157,6 +169,132 @@ interface LocalizedPlaceLabel {
   lon: number;
   minZoom: number;
   names: Record<string, string>;
+}
+
+// 季節・自然現象マスター（全196カ国に自動適用＆国・地域・気候帯ごとに拡張可能）
+const SEASON_META: Record<SeasonKey, { label: string; emoji: string }> = {
+  spring: { label: '春', emoji: '🌸' },
+  summer: { label: '夏', emoji: '☀️' },
+  autumn: { label: '秋', emoji: '🍁' },
+  winter: { label: '冬', emoji: '❄️' },
+};
+
+const ALL_SEASON_KEYS: SeasonKey[] = ['spring', 'summer', 'autumn', 'winter'];
+
+const SEASONAL_PHENOMENON_MASTER: SeasonNaturalTag[] = [
+  // 春
+  { id: 'sakura', label: '桜・お花見', emoji: '🌸', season: 'spring', keywords: ['桜', 'さくら', 'お花見', 'cherry blossom', 'sakura'] },
+  { id: 'flower_field', label: '花畑・ひまわり畑', emoji: '🌻', season: 'spring', keywords: ['花畑', 'ひまわり', 'チューリップ', 'flower', 'tulip', 'sunflower'] },
+  { id: 'fresh_greenery', label: '新緑', emoji: '🌿', season: 'spring', keywords: ['新緑', '若葉', '森林', 'greenery', 'fresh green'] },
+  { id: 'hotaru', label: '蛍（ほたる）', emoji: '✨', season: 'spring', keywords: ['蛍', 'ほたる', 'ホタル', 'firefly'] },
+  // 夏
+  { id: 'beach', label: '海水浴場・ビーチ', emoji: '🏖️', season: 'summer', keywords: ['海水浴', 'ビーチ', '海', 'beach', 'coast', 'island'] },
+  { id: 'pool', label: 'プール', emoji: '🏊', season: 'summer', keywords: ['プール', 'pool', 'resort'] },
+  { id: 'diving', label: 'ダイビング', emoji: '🤿', season: 'summer', keywords: ['ダイビング', 'シュノーケル', 'diving', 'snorkel', 'coral'] },
+  { id: 'sunset', label: 'サンセット', emoji: '🌅', season: 'summer', keywords: ['サンセット', '夕日', '夕焼け', 'sunset', 'dusk'] },
+  { id: 'fireworks', label: '花火・夏祭り', emoji: '🎆', season: 'summer', keywords: ['花火', '夏祭り', '祭り', 'fireworks', 'festival'] },
+  { id: 'starry_sky', label: '星空', emoji: '🌌', season: 'summer', keywords: ['星空', '天の川', '星', 'starry', 'stargazing', 'milky way'] },
+  // 秋
+  { id: 'koyo', label: '紅葉', emoji: '🍁', season: 'autumn', keywords: ['紅葉', 'もみじ', '秋葉', 'autumn leaves', 'fall foliage', 'maple'] },
+  { id: 'sea_of_clouds', label: '雲海・朝霧', emoji: '🌫️', season: 'autumn', keywords: ['雲海', '朝霧', '霧', 'sea of clouds', 'mist', 'fog'] },
+  { id: 'autumn_sunset', label: 'サンセット', emoji: '🌇', season: 'autumn', keywords: ['サンセット', '夕日', 'sunset'] },
+  { id: 'autumn_stars', label: '星空', emoji: '✨', season: 'autumn', keywords: ['星空', '星', 'stargazing'] },
+  // 冬
+  { id: 'drift_ice', label: '流氷・氷河', emoji: '🧊', season: 'winter', keywords: ['流氷', '氷河', '氷', 'glacier', 'drift ice', 'ice'] },
+  { id: 'snowboard_ski', label: 'スノボー・スキー', emoji: '🏂', season: 'winter', keywords: ['スノボー', 'スキー', '雪山', 'ski', 'snowboard', 'snow'] },
+  { id: 'illumination', label: 'イルミネーション', emoji: '🎄', season: 'winter', keywords: ['イルミネーション', 'ライトアップ', 'illumination', 'lights'] },
+  { id: 'christmas_market', label: 'クリスマスマーケット', emoji: '🎅', season: 'winter', keywords: ['クリスマスマーケット', 'クリスマス', 'christmas market', 'christmas'] },
+  { id: 'aurora', label: 'オーロラ', emoji: '🌠', season: 'winter', keywords: ['オーロラ', 'aurora', 'northern lights'] },
+  { id: 'yukimi_onsen', label: '雪見温泉', emoji: '♨️', season: 'winter', keywords: ['雪見温泉', '温泉', 'onsen', 'hot spring'] },
+];
+
+// 南半球の主要国コード（月に対して季節を反転判定）
+const SOUTHERN_HEMISPHERE_COUNTRIES = new Set<string>([
+  'AU', 'NZ', 'FJ', 'PG', 'VU', 'WS', 'NC', 'PF', 'SB', 'TO', 'KI', 'TV',
+  'BR', 'AR', 'CL', 'PE', 'BO', 'PY', 'UY', 'EC',
+  'ZA', 'KE', 'TZ', 'MU', 'SC', 'MG', 'RW', 'UG', 'ZM', 'ZW', 'BW', 'NA', 'AO', 'MZ', 'CD', 'CG', 'KM', 'LS', 'MW', 'ST',
+  'ID', 'TL',
+]);
+
+// オーロラ・極地/北欧/北米/ロシアなど国別追加タグ定義（全196カ国へ拡張可能）
+const COUNTRY_EXTRA_SEASON_TAGS: Record<string, { season: SeasonKey; tagId: string }[]> = {
+  IS: [{ season: 'winter', tagId: 'aurora' }, { season: 'winter', tagId: 'drift_ice' }],
+  NO: [{ season: 'winter', tagId: 'aurora' }, { season: 'winter', tagId: 'drift_ice' }, { season: 'winter', tagId: 'snowboard_ski' }],
+  SE: [{ season: 'winter', tagId: 'aurora' }, { season: 'winter', tagId: 'christmas_market' }, { season: 'winter', tagId: 'snowboard_ski' }],
+  FI: [{ season: 'winter', tagId: 'aurora' }, { season: 'winter', tagId: 'christmas_market' }],
+  CA: [{ season: 'winter', tagId: 'aurora' }, { season: 'winter', tagId: 'snowboard_ski' }, { season: 'autumn', tagId: 'koyo' }],
+  US: [{ season: 'winter', tagId: 'aurora' }, { season: 'winter', tagId: 'snowboard_ski' }, { season: 'autumn', tagId: 'koyo' }],
+  RU: [{ season: 'winter', tagId: 'aurora' }, { season: 'winter', tagId: 'drift_ice' }],
+  JP: [
+    { season: 'spring', tagId: 'sakura' },
+    { season: 'spring', tagId: 'hotaru' },
+    { season: 'summer', tagId: 'fireworks' },
+    { season: 'autumn', tagId: 'koyo' },
+    { season: 'autumn', tagId: 'sea_of_clouds' },
+    { season: 'winter', tagId: 'yukimi_onsen' },
+    { season: 'winter', tagId: 'drift_ice' },
+    { season: 'winter', tagId: 'illumination' },
+  ],
+  DE: [{ season: 'winter', tagId: 'christmas_market' }, { season: 'winter', tagId: 'illumination' }],
+  AT: [{ season: 'winter', tagId: 'christmas_market' }, { season: 'winter', tagId: 'snowboard_ski' }],
+  CH: [{ season: 'winter', tagId: 'snowboard_ski' }, { season: 'winter', tagId: 'drift_ice' }],
+  FR: [{ season: 'summer', tagId: 'flower_field' }, { season: 'winter', tagId: 'christmas_market' }],
+  CL: [{ season: 'winter', tagId: 'drift_ice' }, { season: 'summer', tagId: 'starry_sky' }],
+  AR: [{ season: 'winter', tagId: 'drift_ice' }, { season: 'winter', tagId: 'snowboard_ski' }],
+  MV: [{ season: 'summer', tagId: 'diving' }, { season: 'spring', tagId: 'diving' }, { season: 'autumn', tagId: 'diving' }, { season: 'winter', tagId: 'diving' }],
+  PW: [{ season: 'summer', tagId: 'diving' }, { season: 'spring', tagId: 'diving' }, { season: 'autumn', tagId: 'diving' }, { season: 'winter', tagId: 'diving' }],
+};
+
+function getSeasonFromMonth(month: number, countryCode: string): SeasonKey {
+  const isSouthern = SOUTHERN_HEMISPHERE_COUNTRIES.has(countryCode);
+  let northernSeason: SeasonKey;
+  if (month >= 3 && month <= 5) northernSeason = 'spring';
+  else if (month >= 6 && month <= 8) northernSeason = 'summer';
+  else if (month >= 9 && month <= 11) northernSeason = 'autumn';
+  else northernSeason = 'winter';
+
+  if (!isSouthern) return northernSeason;
+  const flipMap: Record<SeasonKey, SeasonKey> = {
+    spring: 'autumn',
+    summer: 'winter',
+    autumn: 'spring',
+    winter: 'summer',
+  };
+  return flipMap[northernSeason];
+}
+
+function getTagsForCountryAndSeason(countryCode: string, season: SeasonKey): SeasonNaturalTag[] {
+  const baseSeasonTags = SEASONAL_PHENOMENON_MASTER.filter((item) => item.season === season);
+  const extraDefs = COUNTRY_EXTRA_SEASON_TAGS[countryCode] || [];
+  const extraTags = extraDefs
+    .filter((def) => def.season === season)
+    .map((def) => SEASONAL_PHENOMENON_MASTER.find((m) => m.id === def.tagId))
+    .filter((m): m is SeasonNaturalTag => Boolean(m));
+
+  const seen = new Set<string>();
+  const combined: SeasonNaturalTag[] = [];
+  [...extraTags, ...baseSeasonTags].forEach((tag) => {
+    if (!seen.has(tag.id)) {
+      seen.add(tag.id);
+      combined.push(tag);
+    }
+  });
+  return combined;
+}
+
+function inferSpotSeasonalTags(spot: Spot): string[] {
+  if (spot.seasonalTags && spot.seasonalTags.length > 0) {
+    return spot.seasonalTags;
+  }
+  const haystack = `${spot.title || ''} ${spot.description || ''} ${(spot.tags || []).join(' ')}`.toLowerCase();
+  const matched: string[] = [];
+  SEASONAL_PHENOMENON_MASTER.forEach((item) => {
+    const hit = item.keywords.some((kw) => haystack.includes(kw.toLowerCase())) || haystack.includes(item.label.toLowerCase());
+    if (hit && !matched.includes(item.label)) {
+      matched.push(item.label);
+    }
+  });
+  return matched;
 }
 
 const MAJOR_COUNTRY_LABEL_CODES = [
@@ -497,10 +635,11 @@ export const DICTIONARIES: Record<string, Record<string, string>> = {
 1️⃣ **マップ画面で地図を見る・探す・絞り込む**
 - 「🗺️ マップ」では、設定した表示言語に合わせて日本・海外の都道府県名や主要都市名が太字で見やすく表示され、最大限まで引いたときは面積が大きい国ほど大きく太字で表示されます。
 - 上部の🔍検索バーで都市名や「#タグ」を検索でき、ピンをダブルタップするとズームイン、右下の「🪟」ボタンで段階的にズームアウトできます。
-- 「ピンを絞り込む」ボタンから全6モード（景色・グルメ・雨の日・カフェ・温泉・ショッピング）や「🐕 ペットOK」「🅿️ 駐車場あり」の条件を一括選択でき、「クリア」で全表示に戻せます。
+- 「ピンを絞り込む」ボタンから全6モード（景色・グルメ・雨の日・カフェ・温泉・ショッピング）や「🐕 ペットOK」「🅿️ 駐車場あり」、さらに**現在の国×季節の自然現象タグ（「他の季節も見る」切替対応）**でピンを絞り込め、「クリア」で全表示に戻せます。
 
 2️⃣ **写真・動画を投稿する**
 - 「📷＋ 写真/動画を追加」から写真や動画を選ぶと、EXIF位置情報がある場合は自動で位置がセットされます（※「地名・住所検索」でも場所を指定できます）。
+- 季節・自然現象タグの選択欄から、そのスポットに合う季節テーマ・自然現象（桜・お花見、花畑・ひまわり畑、新緑、蛍、海水浴場・ビーチ、プール、ダイビング、サンセット、花火・夏祭り、紅葉、雲海・朝霧、星空、流氷・氷河、スノボー・スキー、イルミネーション、クリスマスマーケット、オーロラ、雪見温泉など）を選べ、マップ絞り込みと連動します。
 - 複数枚・複数本を選んだ場合は1つの投稿にまとめられ、「＋ 写真・動画を追加する」で後から追加したり、「✏️ キャプションを分けて入力する」で1枚ずつタイトル・メモを変えることもできます。
 - プレビュー画面では**2本指のピンチイン・アウトとドラッグ**で拡大・位置調整ができ、枠外にズレても自動で安全な枠内に戻ります。
 
@@ -754,7 +893,7 @@ const INITIAL_SPOTS: Spot[] = [
     viewsCount: 1250,
     savedCount: 430,
     title: '渋谷スクランブル交差点＆SHIBUYA SKY',
-    description: 'wap公式がおすすめする東京の代表的スポット✨ #東京 #公式スポット',
+    description: 'wap公式がおすすめする東京の代表的スポット✨ #東京 #公式スポット #イルミネーション',
     fileName: 'shibuya.jpg',
     fileUrl: 'https://images.unsplash.com/photo-1542051841857-5f90071e7989?w=1200&auto=format&fit=crop',
     thumbUrl: 'https://images.unsplash.com/photo-1542051841857-5f90071e7989?w=300&h=300&auto=format&fit=crop',
@@ -770,7 +909,9 @@ const INITIAL_SPOTS: Spot[] = [
     scopes: ['world', 'friends', 'my'],
     hasParking: false,
     isPetFriendly: false,
-    tags: ['東京', '公式スポット'],
+    tags: ['東京', '公式スポット', 'イルミネーション'],
+    seasonalTags: ['イルミネーション'],
+    season: 'winter',
     comments: [],
     reportCount: 0,
     createdAt: '2026/08/12',
@@ -1279,6 +1420,54 @@ export default function WapApp() {
   const [isSearchingLocation, setIsSearchingLocation] = useState<boolean>(false);
   const [mapSearchSuggestions, setMapSearchSuggestions] = useState<PlaceSuggestion[]>([]);
 
+  // 国×季節・自然現象絞り込み用ステート
+  const nowDateObj = useMemo(() => new Date(), []);
+  const currentActualYear = nowDateObj.getFullYear();
+  const currentActualMonth = nowDateObj.getMonth() + 1;
+  const currentCountrySeason = useMemo(
+    () => getSeasonFromMonth(currentActualMonth, userCountry),
+    [currentActualMonth, userCountry]
+  );
+  const [showOtherSeasons, setShowOtherSeasons] = useState<boolean>(false);
+  const [activeFilterSeason, setActiveFilterSeason] = useState<SeasonKey>(currentCountrySeason);
+  const [selectedSeasonalTagLabels, setSelectedSeasonalTagLabels] = useState<string[]>([]);
+
+  // ベース国が変わった際、現在の季節に同期
+  useEffect(() => {
+    setActiveFilterSeason(currentCountrySeason);
+  }, [currentCountrySeason]);
+
+  const availableFilterSeasonTags = useMemo(() => {
+    const targetSeason = showOtherSeasons ? activeFilterSeason : currentCountrySeason;
+    return getTagsForCountryAndSeason(userCountry, targetSeason);
+  }, [userCountry, showOtherSeasons, activeFilterSeason, currentCountrySeason]);
+
+  // 投稿モーダル用：国・季節に応じた自然現象タグ選択ステート
+  const [postSeasonKey, setPostSeasonKey] = useState<SeasonKey>(currentCountrySeason);
+  const [postShowAllSeasons, setPostShowAllSeasons] = useState<boolean>(false);
+  const [selectedPostSeasonalTags, setSelectedPostSeasonalTags] = useState<string[]>([]);
+
+  useEffect(() => {
+    setPostSeasonKey(currentCountrySeason);
+  }, [currentCountrySeason]);
+
+  const availablePostSeasonTags = useMemo(() => {
+    if (postShowAllSeasons) {
+      const seen = new Set<string>();
+      const list: SeasonNaturalTag[] = [];
+      ALL_SEASON_KEYS.forEach((sKey) => {
+        getTagsForCountryAndSeason(userCountry, sKey).forEach((tItem) => {
+          if (!seen.has(tItem.label)) {
+            seen.add(tItem.label);
+            list.push(tItem);
+          }
+        });
+      });
+      return list;
+    }
+    return getTagsForCountryAndSeason(userCountry, postSeasonKey);
+  }, [userCountry, postSeasonKey, postShowAllSeasons]);
+
   const [isOffline, setIsOffline] = useState<boolean>(false);
   const [networkErrorNotice, setNetworkErrorNotice] = useState<string | null>(null);
   const [isRetryingNetwork, setIsRetryingNetwork] = useState<boolean>(false);
@@ -1292,9 +1481,6 @@ export default function WapApp() {
   const [selectedFriend, setSelectedFriend] = useState<FriendUser | null>(null);
   const [selectedCalendarDate, setSelectedCalendarDate] = useState<string | null>(null);
 
-  const nowDateObj = useMemo(() => new Date(), []);
-  const currentActualYear = nowDateObj.getFullYear();
-  const currentActualMonth = nowDateObj.getMonth() + 1;
   const [calendarYear, setCalendarYear] = useState<number>(currentActualYear);
   const [calendarMonth, setCalendarMonth] = useState<number>(currentActualMonth);
 
@@ -1527,7 +1713,8 @@ export default function WapApp() {
       const descHit = (s.description || '').toLowerCase().includes(kw);
       const userHit = (s.userName || '').toLowerCase().includes(kw);
       const tagHit = (s.tags || []).some((tag) => tag.toLowerCase().includes(kw.replace(/^#/, '')));
-      return titleHit || descHit || userHit || tagHit;
+      const seasonalHit = inferSpotSeasonalTags(s).some((st) => st.toLowerCase().includes(kw));
+      return titleHit || descHit || userHit || tagHit || seasonalHit;
     };
 
     const matched = baseSorted.filter(isMatch);
@@ -1622,6 +1809,8 @@ export default function WapApp() {
           hasParking: d.has_parking || false,
           isPetFriendly: d.is_pet_friendly || false,
           tags: d.tags || extractHashtags(d.description || ''),
+          seasonalTags: d.seasonal_tags || [],
+          season: d.season || undefined,
           comments: d.comments || [],
           reportCount: d.report_count || 0,
           createdAt: d.created_at ? new Date(d.created_at).toLocaleDateString() : '2026/08/12',
@@ -1751,10 +1940,25 @@ export default function WapApp() {
     });
   };
 
+  const toggleSeasonalFilterTag = (tagLabel: string) => {
+    setSelectedSeasonalTagLabels((prev) =>
+      prev.includes(tagLabel) ? prev.filter((item) => item !== tagLabel) : [...prev, tagLabel]
+    );
+  };
+
+  const togglePostSeasonalTag = (tagLabel: string) => {
+    setSelectedPostSeasonalTags((prev) =>
+      prev.includes(tagLabel) ? prev.filter((item) => item !== tagLabel) : [...prev, tagLabel]
+    );
+  };
+
   const handleClearCategoryFilter = () => {
     setSelectedCategories(ALL_MODES.map((m) => m.cat));
     setFilterPetOk(false);
     setFilterParkingOk(false);
+    setSelectedSeasonalTagLabels([]);
+    setShowOtherSeasons(false);
+    setActiveFilterSeason(currentCountrySeason);
     showToast('✓ すべてのピンを表示します');
   };
 
@@ -1899,6 +2103,15 @@ export default function WapApp() {
         if (!s.hasParking && !hasParkTag) return false;
       }
 
+      // 国×季節・自然現象タグ絞り込み（選択中タグがある場合）
+      if (selectedSeasonalTagLabels.length > 0) {
+        const spotSeasonTags = inferSpotSeasonalTags(s);
+        const matchesSelectedTag = selectedSeasonalTagLabels.some((selectedLabel) =>
+          spotSeasonTags.includes(selectedLabel)
+        );
+        if (!matchesSelectedTag) return false;
+      }
+
       if (displayScope === 'friends') {
         const isMyPost = s.userId === 'me';
         const isFriendPost = friendsList.some((f) => f.name === s.userName || f.id === s.userId);
@@ -1917,7 +2130,7 @@ export default function WapApp() {
       }
       return true;
     });
-  }, [spots, blockedUsers, reportedSpotIds, selectedCategories, filterPetOk, filterParkingOk, displayScope, friendsList, mapSearchKeyword]);
+  }, [spots, blockedUsers, reportedSpotIds, selectedCategories, filterPetOk, filterParkingOk, selectedSeasonalTagLabels, displayScope, friendsList, mapSearchKeyword]);
 
   const timelineSpots = useMemo(() => {
     const validSpots = spots.filter((s) => isSpotVisibleForUser(s));
@@ -2158,6 +2371,7 @@ export default function WapApp() {
           description: '',
           hasParking: false,
           isPetFriendly: false,
+          seasonalTags: [],
         });
         continue;
       }
@@ -2172,9 +2386,9 @@ export default function WapApp() {
           if (lat && lon) {
             const latDecimal = convertDMSToDD(lat, latRef);
             const lonDecimal = convertDMSToDD(lon, lonRef);
-            pendingList.push({ id: fileId, file, fileUrl: usableUrl, thumbUrl: usableUrl, fileType: 'image', lat: latDecimal, lon: lonDecimal, hasGps: true, dateTime: new Date().toLocaleDateString(), title: '', description: '', hasParking: false, isPetFriendly: false });
+            pendingList.push({ id: fileId, file, fileUrl: usableUrl, thumbUrl: usableUrl, fileType: 'image', lat: latDecimal, lon: lonDecimal, hasGps: true, dateTime: new Date().toLocaleDateString(), title: '', description: '', hasParking: false, isPetFriendly: false, seasonalTags: [] });
           } else {
-            pendingList.push({ id: fileId, file, fileUrl: usableUrl, thumbUrl: usableUrl, fileType: 'image', hasGps: false, dateTime: new Date().toLocaleDateString(), title: '', description: '', hasParking: false, isPetFriendly: false });
+            pendingList.push({ id: fileId, file, fileUrl: usableUrl, thumbUrl: usableUrl, fileType: 'image', hasGps: false, dateTime: new Date().toLocaleDateString(), title: '', description: '', hasParking: false, isPetFriendly: false, seasonalTags: [] });
           }
           resolve();
         });
@@ -2195,6 +2409,9 @@ export default function WapApp() {
       setPendingUploads(pendingList);
       setCurrentUploadIndex(0);
       setSeparateCaptionsMode(false);
+      setPostSeasonKey(currentCountrySeason);
+      setPostShowAllSeasons(false);
+      setSelectedPostSeasonalTags([]);
       resetPreviewToSafeCenter();
       const first = pendingList[0];
       setPostCategory('view');
@@ -2322,6 +2539,7 @@ export default function WapApp() {
     const isNearbyExists = spots.some((s) => Math.abs(s.lat - finalLat) < 0.05 && Math.abs(s.lon - finalLon) < 0.05);
     const isFirstExplorer = !isNearbyExists;
     const extractedTags = extractHashtags(effectiveDescription);
+    const mergedTags = Array.from(new Set([...extractedTags, ...selectedPostSeasonalTags]));
 
     let updatedSpotsList = [...spots];
 
@@ -2349,7 +2567,9 @@ export default function WapApp() {
         scopes: selectedScopes,
         hasParking: current.hasParking,
         isPetFriendly: current.isPetFriendly,
-        tags: extractedTags,
+        tags: mergedTags,
+        seasonalTags: selectedPostSeasonalTags,
+        season: postSeasonKey,
         comments: [],
         reportCount: 0,
         createdAt: todayStr,
@@ -2359,11 +2579,15 @@ export default function WapApp() {
       const targetSpot = updatedSpotsList[0];
       if (targetSpot && targetSpot.userId === 'me') {
         const updatedMediaList = [...(targetSpot.mediaList || []), newMediaItem];
+        const combinedSeasonalTags = Array.from(new Set([...(targetSpot.seasonalTags || []), ...selectedPostSeasonalTags]));
+        const combinedTags = Array.from(new Set([...(targetSpot.tags || []), ...extractedTags, ...combinedSeasonalTags]));
         const updatedSpot = {
           ...targetSpot,
           mediaList: updatedMediaList,
           hasParking: targetSpot.hasParking || current.hasParking,
           isPetFriendly: targetSpot.isPetFriendly || current.isPetFriendly,
+          seasonalTags: combinedSeasonalTags,
+          tags: combinedTags,
         };
         updatedSpotsList[0] = updatedSpot;
       }
@@ -2386,6 +2610,7 @@ export default function WapApp() {
       lastPostTimestampRef.current = Date.now();
       setPendingUploads([]);
       setCurrentUploadIndex(0);
+      setSelectedPostSeasonalTags([]);
       showToast(
         pendingUploads.length > 1
           ? `📍 写真・動画を1つの投稿にまとめてマップに反映しました！🚀`
@@ -2496,11 +2721,16 @@ export default function WapApp() {
   const headerTextColor = '#0f172a';
 
   const isAnyTimelineCommentOpen = Object.values(openCommentsForSpot).some(Boolean);
-  const isAllModesSelected = ALL_MODES.every((m) => selectedCategories.includes(m.cat)) && !filterPetOk && !filterParkingOk;
+  const isAllModesSelected =
+    ALL_MODES.every((m) => selectedCategories.includes(m.cat)) &&
+    !filterPetOk &&
+    !filterParkingOk &&
+    selectedSeasonalTagLabels.length === 0;
   const selectedModeLabels = [
     ...ALL_MODES.filter((m) => selectedCategories.includes(m.cat)).map((m) => `${m.emoji}${t(m.labelKey)}`),
     ...(filterPetOk ? [`🐕${t('petOk')}`] : []),
     ...(filterParkingOk ? [`🅿️${t('parkingOk')}`] : []),
+    ...selectedSeasonalTagLabels.map((st) => `🌿${st}`),
   ];
 
   const filterButtonDisplayText = isAllModesSelected
@@ -2558,6 +2788,7 @@ export default function WapApp() {
         <input type="file" ref={onboardingAvatarInputRef} accept="image/*" onChange={handleAvatarFileSelect} style={{ display: 'none' }} />
         <input type="file" ref={appendMoreMediaInputRef} accept="image/*,video/*" multiple onChange={handleAppendMoreMedia} style={{ display: 'none' }} />
 
+        {/* ピン絞り込み画面（モード＋🅿️/🐕＋国×季節・自然現象＆「他の季節も見る」切替） */}
         {isModeSelectScreenOpen && (
           <div style={{ position: 'fixed', inset: 0, width: '100vw', height: '100dvh', background: '#ffffff', color: '#0f172a', zIndex: 100002, display: 'flex', flexDirection: 'column', boxSizing: 'border-box', paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 'calc(24px + env(safe-area-inset-bottom, 0px))', touchAction: 'pan-y' }}>
             <div style={{ height: '54px', padding: '0 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #e2e8f0', background: '#ffffff', flexShrink: 0, gap: '8px' }}>
@@ -2583,93 +2814,198 @@ export default function WapApp() {
               </button>
             </div>
 
-            <div className="scrollable-content" style={{ flex: 1, overflowY: 'auto', padding: '16px', display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '12px', alignContent: 'start', touchAction: 'pan-y', boxSizing: 'border-box' }}>
-              {ALL_MODES.map(({ cat, emoji, labelKey }) => {
-                const isSelected = selectedCategories.includes(cat);
-                return (
+            <div className="scrollable-content" style={{ flex: 1, overflowY: 'auto', padding: '16px', display: 'flex', flexDirection: 'column', gap: '16px', touchAction: 'pan-y', boxSizing: 'border-box' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '10px' }}>
+                {ALL_MODES.map(({ cat, emoji, labelKey }) => {
+                  const isSelected = selectedCategories.includes(cat);
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => toggleCategoryFilter(cat)}
+                      style={{
+                        padding: '14px 12px',
+                        borderRadius: '14px',
+                        border: `2px solid ${isSelected ? PIN_BLUE_COLOR : '#e2e8f0'}`,
+                        background: isSelected ? '#f0f9ff' : '#ffffff',
+                        color: isSelected ? PIN_BLUE_COLOR : '#334155',
+                        fontWeight: '900',
+                        fontSize: '13px',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '8px',
+                        boxShadow: isSelected ? '0 4px 14px rgba(2,132,199,0.14)' : 'none',
+                        touchAction: 'manipulation',
+                      }}
+                    >
+                      <span style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                        <span style={{ fontSize: '18px' }}>{emoji}</span>
+                        <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t(labelKey)}</span>
+                      </span>
+                      <span>{isSelected ? '✓' : ''}</span>
+                    </button>
+                  );
+                })}
+
+                <button
+                  type="button"
+                  onClick={() => setFilterPetOk((prev) => !prev)}
+                  style={{
+                    padding: '14px 12px',
+                    borderRadius: '14px',
+                    border: `2px solid ${filterPetOk ? '#16a34a' : '#e2e8f0'}`,
+                    background: filterPetOk ? '#f0fdf4' : '#ffffff',
+                    color: filterPetOk ? '#15803d' : '#334155',
+                    fontWeight: '900',
+                    fontSize: '13px',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '8px',
+                    boxShadow: filterPetOk ? '0 4px 14px rgba(22,163,74,0.16)' : 'none',
+                    touchAction: 'manipulation',
+                  }}
+                >
+                  <span style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                    <span style={{ fontSize: '18px' }}>🐕</span>
+                    <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t('petOk')}</span>
+                  </span>
+                  <span>{filterPetOk ? '✓' : ''}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setFilterParkingOk((prev) => !prev)}
+                  style={{
+                    padding: '14px 12px',
+                    borderRadius: '14px',
+                    border: `2px solid ${filterParkingOk ? '#16a34a' : '#e2e8f0'}`,
+                    background: filterParkingOk ? '#f0fdf4' : '#ffffff',
+                    color: filterParkingOk ? '#15803d' : '#334155',
+                    fontWeight: '900',
+                    fontSize: '13px',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '8px',
+                    boxShadow: filterParkingOk ? '0 4px 14px rgba(22,163,74,0.16)' : 'none',
+                    touchAction: 'manipulation',
+                  }}
+                >
+                  <span style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                    <span style={{ fontSize: '18px' }}>🅿️</span>
+                    <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t('parkingOk')}</span>
+                  </span>
+                  <span>{filterParkingOk ? '✓' : ''}</span>
+                </button>
+              </div>
+
+              {/* 国×季節・自然現象絞り込みセクション */}
+              <div style={{ background: '#f8fafc', borderRadius: '16px', padding: '14px', border: '1px solid #e2e8f0' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '10px', flexWrap: 'wrap' }}>
+                  <div>
+                    <div style={{ fontSize: '13px', fontWeight: '900', color: '#0f172a' }}>
+                      {currentConfig.flag} {getLocalizedLabelText(currentConfig.names, userLangCode)} × {SEASON_META[showOtherSeasons ? activeFilterSeason : currentCountrySeason].emoji} {SEASON_META[showOtherSeasons ? activeFilterSeason : currentCountrySeason].label}（{currentActualMonth}月基準）
+                    </div>
+                    <div style={{ fontSize: '11px', color: '#64748b' }}>
+                      国と季節に応じた自然現象・季節テーマでピンを絞り込み
+                    </div>
+                  </div>
                   <button
-                    key={cat}
                     type="button"
-                    onClick={() => toggleCategoryFilter(cat)}
+                    onClick={() => setShowOtherSeasons((prev) => !prev)}
                     style={{
-                      padding: '18px 14px',
-                      borderRadius: '16px',
-                      border: `2px solid ${isSelected ? PIN_BLUE_COLOR : '#e2e8f0'}`,
-                      background: isSelected ? '#f0f9ff' : '#ffffff',
-                      color: isSelected ? PIN_BLUE_COLOR : '#334155',
-                      fontWeight: '900',
-                      fontSize: '14px',
+                      padding: '6px 10px',
+                      borderRadius: '10px',
+                      border: `1px solid ${showOtherSeasons ? PIN_BLUE_COLOR : '#cbd5e1'}`,
+                      background: showOtherSeasons ? '#e0f2fe' : '#ffffff',
+                      color: showOtherSeasons ? PIN_BLUE_COLOR : '#334155',
+                      fontSize: '11px',
+                      fontWeight: 'bold',
                       cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: '8px',
-                      boxShadow: isSelected ? '0 4px 14px rgba(2,132,199,0.14)' : 'none',
                       touchAction: 'manipulation',
                     }}
                   >
-                    <span style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
-                      <span style={{ fontSize: '20px' }}>{emoji}</span>
-                      <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t(labelKey)}</span>
-                    </span>
-                    <span>{isSelected ? '✓' : ''}</span>
+                    {showOtherSeasons ? '✓ 他の季節を表示中' : '🔄 他の季節も見る'}
                   </button>
-                );
-              })}
+                </div>
 
-              <button
-                type="button"
-                onClick={() => setFilterPetOk((prev) => !prev)}
-                style={{
-                  padding: '18px 14px',
-                  borderRadius: '16px',
-                  border: `2px solid ${filterPetOk ? '#16a34a' : '#e2e8f0'}`,
-                  background: filterPetOk ? '#f0fdf4' : '#ffffff',
-                  color: filterPetOk ? '#15803d' : '#334155',
-                  fontWeight: '900',
-                  fontSize: '14px',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '8px',
-                  boxShadow: filterPetOk ? '0 4px 14px rgba(22,163,74,0.16)' : 'none',
-                  touchAction: 'manipulation',
-                }}
-              >
-                <span style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
-                  <span style={{ fontSize: '20px' }}>🐕</span>
-                  <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t('petOk')}</span>
-                </span>
-                <span>{filterPetOk ? '✓' : ''}</span>
-              </button>
+                {showOtherSeasons && (
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '6px', marginBottom: '10px' }}>
+                    {ALL_SEASON_KEYS.map((sKey) => {
+                      const isCurrentSeasonTab = activeFilterSeason === sKey;
+                      return (
+                        <button
+                          key={sKey}
+                          type="button"
+                          onClick={() => setActiveFilterSeason(sKey)}
+                          style={{
+                            padding: '7px 4px',
+                            borderRadius: '10px',
+                            border: `1.5px solid ${isCurrentSeasonTab ? PIN_BLUE_COLOR : '#cbd5e1'}`,
+                            background: isCurrentSeasonTab ? PIN_BLUE_COLOR : '#ffffff',
+                            color: isCurrentSeasonTab ? '#ffffff' : '#0f172a',
+                            fontSize: '11px',
+                            fontWeight: 'bold',
+                            cursor: 'pointer',
+                            touchAction: 'manipulation',
+                          }}
+                        >
+                          {SEASON_META[sKey].emoji} {SEASON_META[sKey].label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
 
-              <button
-                type="button"
-                onClick={() => setFilterParkingOk((prev) => !prev)}
-                style={{
-                  padding: '18px 14px',
-                  borderRadius: '16px',
-                  border: `2px solid ${filterParkingOk ? '#16a34a' : '#e2e8f0'}`,
-                  background: filterParkingOk ? '#f0fdf4' : '#ffffff',
-                  color: filterParkingOk ? '#15803d' : '#334155',
-                  fontWeight: '900',
-                  fontSize: '14px',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '8px',
-                  boxShadow: filterParkingOk ? '0 4px 14px rgba(22,163,74,0.16)' : 'none',
-                  touchAction: 'manipulation',
-                }}
-              >
-                <span style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
-                  <span style={{ fontSize: '20px' }}>🅿️</span>
-                  <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t('parkingOk')}</span>
-                </span>
-                <span>{filterParkingOk ? '✓' : ''}</span>
-              </button>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                  {availableFilterSeasonTags.map((tagItem) => {
+                    const isPicked = selectedSeasonalTagLabels.includes(tagItem.label);
+                    return (
+                      <button
+                        key={`${tagItem.season}-${tagItem.id}`}
+                        type="button"
+                        onClick={() => toggleSeasonalFilterTag(tagItem.label)}
+                        style={{
+                          padding: '7px 12px',
+                          borderRadius: '20px',
+                          border: `1.5px solid ${isPicked ? PIN_BLUE_COLOR : '#cbd5e1'}`,
+                          background: isPicked ? PIN_BLUE_COLOR : '#ffffff',
+                          color: isPicked ? '#ffffff' : '#0f172a',
+                          fontSize: '12px',
+                          fontWeight: 'bold',
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                          touchAction: 'manipulation',
+                        }}
+                      >
+                        <span>{tagItem.emoji}</span>
+                        <span>{tagItem.label}</span>
+                        {isPicked && <span>✓</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {selectedSeasonalTagLabels.length > 0 && (
+                  <div style={{ marginTop: '10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '11px', color: PIN_BLUE_COLOR, fontWeight: 'bold' }}>
+                    <span>選択中: {selectedSeasonalTagLabels.join(' / ')}</span>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedSeasonalTagLabels([])}
+                      style={{ background: 'transparent', border: 'none', color: '#ef4444', fontWeight: 'bold', cursor: 'pointer', fontSize: '11px', touchAction: 'manipulation' }}
+                    >
+                      季節タグ解除
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         )}
@@ -3495,6 +3831,15 @@ export default function WapApp() {
                         </div>
                         <h3 style={{ margin: '0 0 4px 0', fontSize: '16px', fontWeight: 'bold' }}>{spot.title}</h3>
                         <p style={{ margin: '0 0 6px 0', fontSize: '12px', color: '#cbd5e1', lineHeight: '1.4' }}>{spot.description}</p>
+                        {inferSpotSeasonalTags(spot).length > 0 && (
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '4px' }}>
+                            {inferSpotSeasonalTags(spot).map((st) => (
+                              <span key={st} style={{ fontSize: '10px', background: 'rgba(2,132,199,0.35)', color: '#e0f2fe', padding: '2px 8px', borderRadius: '10px', fontWeight: 'bold' }}>
+                                🌿 {st}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                       </div>
 
                       <div style={{ position: 'absolute', right: '16px', bottom: '140px', display: 'flex', flexDirection: 'column', gap: '16px', alignItems: 'center', color: '#fff', pointerEvents: 'auto', touchAction: 'manipulation' }} onClick={(e) => e.stopPropagation()}>
@@ -4264,9 +4609,19 @@ export default function WapApp() {
                 </button>
               </div>
 
-              <p style={{ fontSize: '13px', color: '#334155', lineHeight: '1.6', whiteSpace: 'pre-wrap', marginBottom: '16px' }}>
+              <p style={{ fontSize: '13px', color: '#334155', lineHeight: '1.6', whiteSpace: 'pre-wrap', marginBottom: '12px' }}>
                 {translatedDescriptions[selectedSpot.id] || (selectedSpot.mediaList?.[activeMediaIndex]?.description || selectedSpot.description)}
               </p>
+
+              {inferSpotSeasonalTags(selectedSpot).length > 0 && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '14px' }}>
+                  {inferSpotSeasonalTags(selectedSpot).map((st) => (
+                    <span key={st} style={{ fontSize: '11px', background: '#f0f9ff', color: PIN_BLUE_COLOR, border: '1px solid #bae6fd', padding: '4px 10px', borderRadius: '14px', fontWeight: 'bold' }}>
+                      🌿 {st}
+                    </span>
+                  ))}
+                </div>
+              )}
 
               {(selectedSpot.hasParking || selectedSpot.isPetFriendly) && (
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '16px' }}>
@@ -4507,6 +4862,86 @@ export default function WapApp() {
                             </button>
                           );
                         })}
+                      </div>
+
+                      {/* 投稿モーダル：国×季節・自然現象タグ選択欄 */}
+                      <div style={{ background: '#f8fafc', padding: '10px 12px', borderRadius: '12px', border: '1px solid #e2e8f0', marginBottom: '12px', touchAction: 'manipulation' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', marginBottom: '8px', flexWrap: 'wrap' }}>
+                          <span style={{ fontSize: '11px', fontWeight: '900', color: '#0f172a' }}>
+                            🌿 {currentConfig.flag} {getLocalizedLabelText(currentConfig.names, userLangCode)} の季節・自然現象タグ
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setPostShowAllSeasons((prev) => !prev)}
+                            style={{
+                              padding: '4px 8px',
+                              borderRadius: '8px',
+                              border: `1px solid ${postShowAllSeasons ? PIN_BLUE_COLOR : '#cbd5e1'}`,
+                              background: postShowAllSeasons ? '#e0f2fe' : '#ffffff',
+                              color: postShowAllSeasons ? PIN_BLUE_COLOR : '#475569',
+                              fontSize: '10px',
+                              fontWeight: 'bold',
+                              cursor: 'pointer',
+                              touchAction: 'manipulation',
+                            }}
+                          >
+                            {postShowAllSeasons ? '✓ 全季節表示中' : '🔄 他の季節も見る'}
+                          </button>
+                        </div>
+
+                        {!postShowAllSeasons && (
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '4px', marginBottom: '8px' }}>
+                            {ALL_SEASON_KEYS.map((sKey) => {
+                              const active = postSeasonKey === sKey;
+                              return (
+                                <button
+                                  key={sKey}
+                                  type="button"
+                                  onClick={() => setPostSeasonKey(sKey)}
+                                  style={{
+                                    padding: '5px 2px',
+                                    borderRadius: '8px',
+                                    border: `1px solid ${active ? PIN_BLUE_COLOR : '#cbd5e1'}`,
+                                    background: active ? PIN_BLUE_COLOR : '#ffffff',
+                                    color: active ? '#ffffff' : '#0f172a',
+                                    fontSize: '10px',
+                                    fontWeight: 'bold',
+                                    cursor: 'pointer',
+                                    touchAction: 'manipulation',
+                                  }}
+                                >
+                                  {SEASON_META[sKey].emoji} {SEASON_META[sKey].label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                          {availablePostSeasonTags.map((tagItem) => {
+                            const selected = selectedPostSeasonalTags.includes(tagItem.label);
+                            return (
+                              <button
+                                key={`${tagItem.season}-${tagItem.id}`}
+                                type="button"
+                                onClick={() => togglePostSeasonalTag(tagItem.label)}
+                                style={{
+                                  padding: '5px 10px',
+                                  borderRadius: '16px',
+                                  border: `1.5px solid ${selected ? PIN_BLUE_COLOR : '#cbd5e1'}`,
+                                  background: selected ? PIN_BLUE_COLOR : '#ffffff',
+                                  color: selected ? '#ffffff' : '#0f172a',
+                                  fontSize: '11px',
+                                  fontWeight: 'bold',
+                                  cursor: 'pointer',
+                                  touchAction: 'manipulation',
+                                }}
+                              >
+                                {tagItem.emoji} {tagItem.label} {selected ? '✓' : ''}
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
 
                       <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b', display: 'block', marginBottom: '4px' }}>
