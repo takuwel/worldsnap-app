@@ -76,9 +76,9 @@ function normalizeDateKey(raw?: string): string {
   return trimmed;
 }
 
-function extractMonthFromExifDate(exifDateRaw: any): number | null {
-  if (!exifDateRaw) return null;
-  const str = String(exifDateRaw).trim();
+function extractMonthFromDateString(raw: any): number | null {
+  if (!raw) return null;
+  const str = String(raw).trim();
   const exifColonMatch = str.match(/^(\d{4}):(\d{1,2}):(\d{1,2})/);
   if (exifColonMatch) {
     const m = Number(exifColonMatch[2]);
@@ -306,8 +306,8 @@ const SOUTHERN_HEMISPHERE_COUNTRIES = new Set<string>([
   'ID', 'TL',
 ]);
 
-// 国ごとに実際に見られる季節・自然現象の許可リスト（未指定の国は季節ごとの一般タグを表示）
-const COUNTRY_ALLOWED_SEASON_TAGS: Record<string, Record<SeasonKey, string[]>> = {
+// 国ごとに実際に見られる季節・自然現象のタグID定義（日本にはオーロラを含めない）
+const COUNTRY_SEASON_TAG_IDS: Record<string, Record<SeasonKey, string[]>> = {
   JP: {
     spring: ['sakura', 'flower_field', 'fresh_greenery', 'hotaru'],
     summer: ['beach', 'pool', 'diving', 'sunset', 'fireworks', 'starry_sky'],
@@ -374,11 +374,11 @@ const COUNTRY_ALLOWED_SEASON_TAGS: Record<string, Record<SeasonKey, string[]>> =
     autumn: ['koyo', 'sea_of_clouds', 'autumn_stars'],
     winter: ['snowboard_ski', 'drift_ice', 'aurora'],
   },
-  TH: {
-    spring: ['pool', 'diving', 'sunset'],
-    summer: ['beach', 'pool', 'diving', 'sunset', 'starry_sky'],
-    autumn: ['sea_of_clouds', 'autumn_sunset'],
-    winter: ['sunset', 'starry_sky', 'illumination'],
+  KR: {
+    spring: ['sakura', 'flower_field', 'fresh_greenery'],
+    summer: ['beach', 'pool', 'sunset', 'fireworks', 'starry_sky'],
+    autumn: ['koyo', 'sea_of_clouds', 'autumn_sunset'],
+    winter: ['snowboard_ski', 'illumination', 'christmas_market'],
   },
   TW: {
     spring: ['sakura', 'flower_field', 'fresh_greenery'],
@@ -386,11 +386,11 @@ const COUNTRY_ALLOWED_SEASON_TAGS: Record<string, Record<SeasonKey, string[]>> =
     autumn: ['koyo', 'sea_of_clouds', 'autumn_sunset'],
     winter: ['yukimi_onsen', 'illumination', 'christmas_market'],
   },
-  KR: {
-    spring: ['sakura', 'flower_field', 'fresh_greenery'],
-    summer: ['beach', 'pool', 'sunset', 'fireworks', 'starry_sky'],
-    autumn: ['koyo', 'sea_of_clouds', 'autumn_sunset'],
-    winter: ['snowboard_ski', 'illumination', 'christmas_market'],
+  TH: {
+    spring: ['pool', 'diving', 'sunset'],
+    summer: ['beach', 'pool', 'diving', 'sunset', 'starry_sky'],
+    autumn: ['sea_of_clouds', 'autumn_sunset'],
+    winter: ['sunset', 'starry_sky', 'illumination'],
   },
 };
 
@@ -413,11 +413,11 @@ function getSeasonFromMonth(month: number, countryCode: string): SeasonKey {
 }
 
 function getTagsForCountryAndSeason(countryCode: string, season: SeasonKey): SeasonNaturalTag[] {
-  const allowedIds = COUNTRY_ALLOWED_SEASON_TAGS[countryCode]?.[season];
+  const specificIds = COUNTRY_SEASON_TAG_IDS[countryCode]?.[season];
   let sourceList: SeasonNaturalTag[];
 
-  if (allowedIds && allowedIds.length > 0) {
-    sourceList = allowedIds
+  if (specificIds && specificIds.length > 0) {
+    sourceList = specificIds
       .map((id) => SEASONAL_PHENOMENON_MASTER.find((m) => m.id === id))
       .filter((m): m is SeasonNaturalTag => Boolean(m));
   } else {
@@ -450,14 +450,14 @@ function inferSpotSeasonalTags(spot: Spot): string[] {
   return matched;
 }
 
-function doesSpotMatchSeason(spot: Spot, targetSeason: SeasonKey, countryCode: string): boolean {
+function doesSpotMatchBaseSeason(spot: Spot, targetSeason: SeasonKey, countryCode: string): boolean {
   if (spot.season === targetSeason) return true;
   const spotTags = inferSpotSeasonalTags(spot);
   const seasonCandidateLabels = new Set(
     getTagsForCountryAndSeason(countryCode, targetSeason).map((t) => t.label)
   );
   if (spotTags.some((lbl) => seasonCandidateLabels.has(lbl))) return true;
-  const monthNum = extractMonthFromExifDate(spot.createdAt);
+  const monthNum = extractMonthFromDateString(spot.createdAt);
   if (monthNum && getSeasonFromMonth(monthNum, countryCode) === targetSeason) return true;
   return false;
 }
@@ -789,29 +789,109 @@ export const COUNTRIES: Record<string, { names: Record<string, string>; flag: st
   JP: { names: { ja: '日本', en: 'Japan', ko: '일본', zh: '日本' }, flag: '🇯🇵', region: '🌏 アジア', lat: 36.2048, lon: 138.2529, zoom: 5 },
   CN: { names: { ja: '中国', en: 'China', ko: '중국', zh: '中国' }, flag: '🇨🇳', region: '🌏 アジア', lat: 35.8617, lon: 104.1954, zoom: 4 },
   KR: { names: { ja: '韓国', en: 'South Korea', ko: '한국', zh: '한국' }, flag: '🇰🇷', region: '🌏 アジア', lat: 35.9078, lon: 127.7669, zoom: 7 },
+  KP: { names: { ja: '北朝鮮', en: 'North Korea', ko: '북한', zh: '朝鲜' }, flag: '🇰🇵', region: '🌏 アジア', lat: 40.3399, lon: 127.5101, zoom: 6 },
   TW: { names: { ja: '台湾', en: 'Taiwan', ko: '대만', zh: '台湾' }, flag: '🇹🇼', region: '🌏 アジア', lat: 23.6978, lon: 120.9605, zoom: 7 },
+  MN: { names: { ja: 'モンゴル', en: 'Mongolia', ko: '몽골', zh: '蒙古' }, flag: '🇲🇳', region: '🌏 アジア', lat: 46.8625, lon: 103.8467, zoom: 5 },
+  HK: { names: { ja: '香港', en: 'Hong Kong', ko: '홍콩', zh: '香港' }, flag: '🇭🇰', region: '🌏 アジア', lat: 22.3193, lon: 114.1694, zoom: 11 },
+  MO: { names: { ja: 'マカオ', en: 'Macau', ko: '마카오', zh: '澳门' }, flag: '🇲🇴', region: '🌏 アジア', lat: 22.1987, lon: 113.5439, zoom: 12 },
   TH: { names: { ja: 'タイ', en: 'Thailand', ko: '태국', zh: '泰国' }, flag: '🇹🇭', region: '🌴 東南アジア', lat: 15.8700, lon: 100.9925, zoom: 6 },
   VN: { names: { ja: 'ベトナム', en: 'Vietnam', ko: '베트남', zh: '越南' }, flag: '🇻🇳', region: '🌴 東南アジア', lat: 14.0583, lon: 108.2772, zoom: 6 },
   SG: { names: { ja: 'シンガポール', en: 'Singapore', ko: '싱가포르', zh: '新加坡' }, flag: '🇸🇬', region: '🌴 東南アジア', lat: 1.3521, lon: 103.8198, zoom: 11 },
   MY: { names: { ja: 'マレーシア', en: 'Malaysia', ko: '말레이시아', zh: '马来西亚' }, flag: '🇲🇾', region: '🌴 東南アジア', lat: 4.2105, lon: 101.9758, zoom: 6 },
   ID: { names: { ja: 'インドネシア', en: 'Indonesia', ko: '인도네시아', zh: '印度尼西亚' }, flag: '🇮🇩', region: '🌴 東南アジア', lat: -0.7893, lon: 113.9213, zoom: 5 },
   PH: { names: { ja: 'フィリピン', en: 'Philippines', ko: '필리핀', zh: '필리핀' }, flag: '🇵🇭', region: '🌴 東南アジア', lat: 12.8797, lon: 121.7740, zoom: 6 },
+  KH: { names: { ja: 'カンボジア', en: 'Cambodia', ko: '캄보디아', zh: '柬埔寨' }, flag: '🇰🇭', region: '🌴 東南アジア', lat: 12.5657, lon: 104.9910, zoom: 7 },
+  LA: { names: { ja: 'ラオス', en: 'Laos', ko: '라오스', zh: '老挝' }, flag: '🇱🇦', region: '🌴 東南アジア', lat: 19.8563, lon: 102.4955, zoom: 6 },
+  MM: { names: { ja: 'ミャンマー', en: 'Myanmar', ko: '미얀마', zh: '缅甸' }, flag: '🇲🇲', region: '🌴 東南アジア', lat: 21.9162, lon: 95.9560, zoom: 5 },
+  BN: { names: { ja: 'ブルネイ', en: 'Brunei', ko: '브루네이', zh: '文莱' }, flag: '🇧🇳', region: '🌴 東南アジア', lat: 4.5353, lon: 114.7277, zoom: 9 },
+  TL: { names: { ja: '東ティモール', en: 'East Timor', ko: '동티모르', zh: '东帝汶' }, flag: '🇹🇱', region: '🌴 東南アジア', lat: -8.8742, lon: 125.7275, zoom: 9 },
   IN: { names: { ja: 'インド', en: 'India', ko: '인도', zh: '印度' }, flag: '🇮🇳', region: '🍛 南・中央アジア', lat: 20.5937, lon: 78.9629, zoom: 5 },
+  PK: { names: { ja: 'パキスタン', en: 'Pakistan', ko: '파키스탄', zh: '파키스탄' }, flag: '🇵🇰', region: '🍛 南・中央アジア', lat: 30.3753, lon: 69.3451, zoom: 5 },
+  BD: { names: { ja: 'バングラデシュ', en: 'Bangladesh', ko: '방글라데시', zh: '孟加拉国' }, flag: '🇧🇩', region: '🍛 南・中央アジア', lat: 23.6850, lon: 90.3563, zoom: 6 },
+  LK: { names: { ja: 'スリランカ', en: 'Sri Lanka', ko: '스리랑카', zh: '斯里兰卡' }, flag: '🇱🇰', region: '🍛 南・中央アジア', lat: 7.8731, lon: 80.7718, zoom: 7 },
+  NP: { names: { ja: 'ネパール', en: 'Nepal', ko: '네팔', zh: '尼泊尔' }, flag: '🇳🇵', region: '🍛 南・中央アジア', lat: 28.3949, lon: 84.1240, zoom: 6 },
+  BT: { names: { ja: 'ブータン', en: 'Bhutan', ko: '부탄', zh: '不丹' }, flag: '🇧🇹', region: '🍛 南・中央アジア', lat: 27.5142, lon: 90.4336, zoom: 8 },
+  MV: { names: { ja: 'モルディブ', en: 'Maldives', ko: '몰디브', zh: '马尔代夫' }, flag: '🇲🇻', region: '🍛 南・中央アジア', lat: 3.2028, lon: 73.2207, zoom: 7 },
+  AF: { names: { ja: 'アフガニスタン', en: 'Afghanistan', ko: '아프가니스탄', zh: '阿富汗' }, flag: '🇦🇫', region: '🍛 南・中央アジア', lat: 33.9391, lon: 67.7100, zoom: 6 },
+  KZ: { names: { ja: 'カザフスタン', en: 'Kazakhstan', ko: '카자흐스탄', zh: '哈萨克斯坦' }, flag: '🇰🇿', region: '🍛 南・中央アジア', lat: 48.0196, lon: 66.9237, zoom: 4 },
+  UZ: { names: { ja: 'ウズベキスタン', en: 'Uzbekistan', ko: '우즈베키스탄', zh: '乌兹别克斯坦' }, flag: '🇺🇿', region: '🍛 南・中央アジア', lat: 41.3775, lon: 64.5853, zoom: 5 },
+  TM: { names: { ja: 'トルクメニスタン', en: 'Turkmenistan', ko: '투르크메니스탄', zh: '土库曼斯坦' }, flag: '🇹🇲', region: '🍛 南・中央アジア', lat: 38.9697, lon: 59.5563, zoom: 6 },
+  KG: { names: { ja: 'キルギス', en: 'Kyrgyzstan', ko: '키르기스스탄', zh: '吉尔吉斯斯坦' }, flag: '🇰🇬', region: '🍛 南・中央アジア', lat: 41.2044, lon: 74.7661, zoom: 7 },
+  TJ: { names: { ja: 'タジキスタン', en: 'Tajikistan', ko: '타지키스탄', zh: '塔吉克斯坦' }, flag: '🇹🇯', region: '🍛 南・中央アジア', lat: 38.8610, lon: 71.2761, zoom: 7 },
   AE: { names: { ja: 'アラブ首長国連邦', en: 'UAE', ko: '아랍에미리트', zh: '阿联酋' }, flag: '🇦🇪', region: '🕌 中東', lat: 23.4241, lon: 53.8478, zoom: 7 },
+  SA: { names: { ja: 'サウジアラビア', en: 'Saudi Arabia', ko: '사우디아라비아', zh: '沙特阿拉伯' }, flag: '🇸🇦', region: '🕌 中東', lat: 23.8859, lon: 45.0792, zoom: 5 },
+  QA: { names: { ja: 'カタール', en: 'Qatar', ko: '카타르', zh: '卡塔尔' }, flag: '🇶🇦', region: '🕌 中東', lat: 25.3548, lon: 51.1839, zoom: 8 },
+  OM: { names: { ja: 'オマーン', en: 'Oman', ko: '오만', zh: '阿曼' }, flag: '🇴🇲', region: '🕌 中東', lat: 21.4735, lon: 55.9754, zoom: 6 },
+  BH: { names: { ja: 'バーレーン', en: 'Bahrain', ko: '바레인', zh: '巴林' }, flag: '🇧🇭', region: '🕌 中東', lat: 26.0667, lon: 50.5577, zoom: 10 },
+  KW: { names: { ja: 'クウェート', en: 'Kuwait', ko: '쿠웨이트', zh: '科威特' }, flag: '🇰🇼', region: '🕌 中東', lat: 29.3117, lon: 47.4818, zoom: 9 },
+  JO: { names: { ja: 'ヨルダン', en: 'Jordan', ko: '요르단', zh: '约旦' }, flag: '🇯🇴', region: '🕌 中東', lat: 30.5852, lon: 36.2384, zoom: 7 },
+  IL: { names: { ja: 'イスラエル', en: 'Israel', ko: '이스라엘', zh: '이스라엘' }, flag: '🇮🇱', region: '🕌 中東', lat: 31.0461, lon: 34.8516, zoom: 7 },
+  LB: { names: { ja: 'レバノン', en: 'Lebanon', ko: '레바논', zh: '黎巴嫩' }, flag: '🇱🇧', region: '🕌 中東', lat: 33.8547, lon: 35.8623, zoom: 8 },
+  IQ: { names: { ja: 'イラク', en: 'Iraq', ko: '이라크', zh: '伊拉克' }, flag: '🇮🇶', region: '🕌 中東', lat: 33.2232, lon: 43.6793, zoom: 6 },
+  IR: { names: { ja: 'イラン', en: 'Iran', ko: '이란', zh: '伊朗' }, flag: '🇮🇷', region: '🕌 中東', lat: 32.4279, lon: 53.6880, zoom: 5 },
+  SY: { names: { ja: 'シリア', en: 'Syria', ko: '시리아', zh: '叙利亚' }, flag: '🇸🇾', region: '🕌 中東', lat: 34.8021, lon: 38.9968, zoom: 7 },
+  YE: { names: { ja: 'イエメン', en: 'Yemen', ko: '예멘', zh: '也门' }, flag: '🇾🇪', region: '🕌 中東', lat: 15.5527, lon: 48.5164, zoom: 6 },
+  AM: { names: { ja: 'アルメニア', en: 'Armenia', ko: '아르메니아', zh: '亚美尼亚' }, flag: '🇦🇲', region: '🕌 中東', lat: 40.0691, lon: 45.0382, zoom: 8 },
+  AZ: { names: { ja: 'アゼルバイジャン', en: 'Azerbaijan', ko: '아제르바이잔', zh: '阿塞拜疆' }, flag: '🇦🇿', region: '🕌 中東', lat: 40.1431, lon: 47.5769, zoom: 7 },
+  GE: { names: { ja: 'ジョージア', en: 'Georgia', ko: '조지아', zh: '格鲁吉亚' }, flag: '🇬🇪', region: '🕌 中東', lat: 42.3154, lon: 43.3569, zoom: 7 },
   FR: { names: { ja: 'フランス', en: 'France', ko: '프랑스', zh: '法国' }, flag: '🇫🇷', region: '🇪🇺 ヨーロッパ', lat: 46.6034, lon: 1.8883, zoom: 5 },
   ES: { names: { ja: 'スペイン', en: 'Spain', ko: '스페인', zh: '西班牙' }, flag: '🇪🇸', region: '🇪🇺 ヨーロッパ', lat: 40.4637, lon: -3.7492, zoom: 6 },
   IT: { names: { ja: 'イタリア', en: 'Italy', ko: '이탈리아', zh: '意大利' }, flag: '🇮🇹', region: '🇪🇺 ヨーロッパ', lat: 41.8719, lon: 12.5674, zoom: 6 },
   GB: { names: { ja: 'イギリス', en: 'UK', ko: '영국', zh: '영국' }, flag: '🇬🇧', region: '🇪🇺 ヨーロッパ', lat: 55.3781, lon: -3.4360, zoom: 5 },
   DE: { names: { ja: 'ドイツ', en: 'Germany', ko: '독일', zh: '德国' }, flag: '🇩🇪', region: '🇪🇺 ヨーロッパ', lat: 51.1657, lon: 10.4515, zoom: 5 },
+  TR: { names: { ja: 'トルコ', en: 'Turkey', ko: '터키', zh: '土耳其' }, flag: '🇹🇷', region: '🇪🇺 ヨーロッパ', lat: 38.9637, lon: 35.2433, zoom: 6 },
+  GR: { names: { ja: 'ギリシャ', en: 'Greece', ko: '그리스', zh: '希腊' }, flag: '🇬🇷', region: '🇪🇺 ヨーロッパ', lat: 39.0742, lon: 21.8243, zoom: 7 },
+  AT: { names: { ja: 'オーストリア', en: 'Austria', ko: '오스트리아', zh: '奥地利' }, flag: '🇦🇹', region: '🇪🇺 ヨーロッパ', lat: 47.5162, lon: 14.5501, zoom: 7 },
+  PT: { names: { ja: 'ポルトガル', en: 'Portugal', ko: '포르투갈', zh: '葡萄牙' }, flag: '🇵🇹', region: '🇪🇺 ヨーロッパ', lat: 39.3999, lon: -8.2245, zoom: 7 },
+  NL: { names: { ja: 'オランダ', en: 'Netherlands', ko: '네덜란드', zh: '荷兰' }, flag: '🇳🇱', region: '🇪🇺 ヨーロッパ', lat: 52.1326, lon: 5.2913, zoom: 8 },
+  CH: { names: { ja: 'スイス', en: 'Switzerland', ko: '스위스', zh: '瑞士' }, flag: '🇨🇭', region: '🇪🇺 ヨーロッパ', lat: 46.8182, lon: 8.2275, zoom: 8 },
+  PL: { names: { ja: 'ポーランド', en: 'Poland', ko: '폴란드', zh: '波兰' }, flag: '🇵🇱', region: '🇪🇺 ヨーロッパ', lat: 51.9194, lon: 19.1451, zoom: 6 },
+  CZ: { names: { ja: 'チェコ', en: 'Czech Republic', ko: '체코', zh: '捷克' }, flag: '🇨🇿', region: '🇪🇺 ヨーロッパ', lat: 49.8175, lon: 15.4730, zoom: 7 },
+  HU: { names: { ja: 'ハンガリー', en: 'Hungary', ko: '헝가리', zh: '匈牙利' }, flag: '🇭🇺', region: '🇪🇺 ヨーロッパ', lat: 47.1625, lon: 19.5033, zoom: 7 },
+  IE: { names: { ja: 'アイルランド', en: 'Ireland', ko: '아이슬란드', zh: '爱尔兰' }, flag: '🇮🇪', region: '🇪🇺 ヨーロッパ', lat: 53.1424, lon: -7.6921, zoom: 7 },
+  BE: { names: { ja: 'ベルギー', en: 'Belgium', ko: '벨기에', zh: '比利时' }, flag: '🇧🇪', region: '🇪🇺 ヨーロッパ', lat: 50.5039, lon: 4.4699, zoom: 8 },
+  HR: { names: { ja: 'クロアチア', en: 'Croatia', ko: '크로아티아', zh: '克罗地亚' }, flag: '🇭🇷', region: '🇪🇺 ヨーロッパ', lat: 45.1000, lon: 15.2000, zoom: 7 },
+  RO: { names: { ja: 'ルーマニア', en: 'Romania', ko: '루마니아', zh: '罗马尼亚' }, flag: '🇷🇴', region: '🇪🇺 ヨーロッパ', lat: 45.9432, lon: 24.9668, zoom: 6 },
+  UA: { names: { ja: 'ウクライナ', en: 'Ukraine', ko: '우크라이나', zh: '乌克兰' }, flag: '🇺🇦', region: '🇪🇺 ヨーロッパ', lat: 48.3794, lon: 31.1656, zoom: 6 },
+  BG: { names: { ja: 'ブルガリア', en: 'Bulgaria', ko: '불가리아', zh: '保加利亚' }, flag: '🇧🇬', region: '🇪🇺 ヨーロッパ', lat: 42.7339, lon: 25.4858, zoom: 7 },
+  RS: { names: { ja: 'セルビア', en: 'Serbia', ko: '세르비아', zh: '塞尔维亚' }, flag: '🇷🇸', region: '🇪🇺 ヨーロッパ', lat: 44.0165, lon: 21.0059, zoom: 7 },
+  SK: { names: { ja: 'スロバキア', en: 'Slovakia', ko: '슬로바키아', zh: '斯洛伐克' }, flag: '🇸🇰', region: '🇪🇺 ヨーロッパ', lat: 48.6690, lon: 19.6990, zoom: 7 },
+  SI: { names: { ja: 'スロベニア', en: 'Slovenia', ko: '슬로베니아', zh: '斯洛文尼亚' }, flag: '🇸🇮', region: '🇪🇺 ヨーロッパ', lat: 46.1512, lon: 14.9955, zoom: 8 },
+  EE: { names: { ja: 'エストニア', en: 'Estonia', ko: '에스토니아', zh: '爱沙尼亚' }, flag: '🇪🇪', region: '🇪🇺 ヨーロッパ', lat: 58.5953, lon: 25.0136, zoom: 7 },
+  LV: { names: { ja: 'ラトビア', en: 'Latvia', ko: '라트비아', zh: '拉脱维亚' }, flag: '🇱🇻', region: '🇪🇺 ヨーロッパ', lat: 56.8796, lon: 24.6032, zoom: 7 },
+  LT: { names: { ja: 'リトアニア', en: 'Lithuania', ko: '리투아니아', zh: '立陶宛' }, flag: '🇱🇹', region: '🇪🇺 ヨーロッパ', lat: 55.1694, lon: 23.8813, zoom: 7 },
+  LU: { names: { ja: 'ルクセンブルク', en: 'Luxembourg', ko: '룩셈부르크', zh: '卢森堡' }, flag: '🇱🇺', region: '🇪🇺 ヨーロッパ', lat: 49.8153, lon: 6.1296, zoom: 10 },
+  MC: { names: { ja: 'モナコ', en: 'Monaco', ko: '모나코', zh: '摩纳哥' }, flag: '🇲🇨', region: '🇪🇺 ヨーロッパ', lat: 43.7384, lon: 7.4246, zoom: 14 },
+  VA: { names: { ja: 'バチカン市国', en: 'Vatican City', ko: '바티칸', zh: '梵蒂冈' }, flag: '🇻🇦', region: '🇪🇺 ヨーロッパ', lat: 41.9029, lon: 12.4534, zoom: 15 },
+  SM: { names: { ja: 'サンマリノ', en: 'San Marino', ko: '산마리노', zh: '圣马力诺' }, flag: '🇸🇲', region: '🇪🇺 ヨーロッパ', lat: 43.9424, lon: 12.4578, zoom: 12 },
+  AD: { names: { ja: 'アンドラ', en: 'Andorra', ko: '안도라', zh: '安道尔' }, flag: '🇦🇩', region: '🇪🇺 ヨーロッパ', lat: 42.5063, lon: 1.5218, zoom: 10 },
+  LI: { names: { ja: 'リヒテンシュタイン', en: 'Liechtenstein', ko: '리히텐슈타인', zh: '列支敦士登' }, flag: '🇱🇮', region: '🇪🇺 ヨーロッパ', lat: 47.1660, lon: 9.5550, zoom: 11 },
+  CY: { names: { ja: 'キプロス', en: 'Cyprus', ko: '키프로스', zh: '塞浦路斯' }, flag: '🇨🇾', region: '🇪🇺 ヨーロッパ', lat: 35.1264, lon: 33.4299, zoom: 8 },
+  MT: { names: { ja: 'マルタ', en: 'Malta', ko: '몰타', zh: '马耳他' }, flag: '🇲🇹', region: '🇪🇺 ヨーロッパ', lat: 35.9375, lon: 14.3754, zoom: 11 },
+  AL: { names: { ja: 'アルバニア', en: 'Albania', ko: '알바니아', zh: '阿尔巴尼亚' }, flag: '🇦🇱', region: '🇪🇺 ヨーロッパ', lat: 41.1533, lon: 20.1683, zoom: 7 },
+  BA: { names: { ja: 'ボスニア・ヘルツェゴビナ', en: 'Bosnia and Herzegovina', ko: '보스니아 헤르체고비나', zh: '波黑' }, flag: '🇧🇦', region: '🇪🇺 ヨーロッパ', lat: 43.9159, lon: 17.6791, zoom: 7 },
+  ME: { names: { ja: 'モンテネグロ', en: 'Montenegro', ko: '몬테네그로', zh: '黑山' }, flag: '🇲🇪', region: '🇪🇺 ヨーロッパ', lat: 42.7087, lon: 19.3744, zoom: 8 },
+  MK: { names: { ja: '北マケドニア', en: 'North Macedonia', ko: '북마케도니아', zh: '北马其顿' }, flag: '🇲🇰', region: '🇪🇺 ヨーロッパ', lat: 41.6086, lon: 21.7453, zoom: 8 },
+  MD: { names: { ja: 'モルドバ', en: 'Moldova', ko: '몰도바', zh: '摩尔多瓦' }, flag: '🇲🇩', region: '🇪🇺 ヨーロッパ', lat: 47.4116, lon: 28.3699, zoom: 7 },
+  BY: { names: { ja: 'ベラルーシ', en: 'Belarus', ko: '벨라루스', zh: '白俄罗斯' }, flag: '🇧🇾', region: '🇪🇺 ヨーロッパ', lat: 53.7098, lon: 27.9534, zoom: 6 },
+  RU: { names: { ja: 'ロシア', en: 'Russia', ko: '러시아', zh: '俄罗斯' }, flag: '🇷🇺', region: '🇪🇺 ヨーロッパ', lat: 61.5240, lon: 105.3188, zoom: 3 },
   SE: { names: { ja: 'スウェーデン', en: 'Sweden', ko: '스베덴', zh: '瑞典' }, flag: '🇸🇪', region: '🇪🇺 北欧', lat: 60.1282, lon: 18.6435, zoom: 5 },
   NO: { names: { ja: 'ノルウェー', en: 'Norway', ko: '노르웨이', zh: '挪威' }, flag: '🇳🇴', region: '🇪🇺 北欧', lat: 60.4720, lon: 8.4689, zoom: 5 },
+  DK: { names: { ja: 'デンマーク', en: 'Denmark', ko: '덴마크', zh: '丹麦' }, flag: '🇩🇰', region: '🇪🇺 北欧', lat: 56.2639, lon: 9.5018, zoom: 7 },
   FI: { names: { ja: 'フィンランド', en: 'Finland', ko: '핀란드', zh: '芬兰' }, flag: '🇫🇮', region: '🇪🇺 北欧', lat: 61.9241, lon: 25.7482, zoom: 5 },
   IS: { names: { ja: 'アイスランド', en: 'Iceland', ko: '아이슬란드', zh: '冰岛' }, flag: '🇮🇸', region: '🇪🇺 北欧', lat: 64.9631, lon: -19.0208, zoom: 6 },
   US: { names: { ja: 'アメリカ', en: 'USA', ko: '미국', zh: '美国' }, flag: '🇺🇸', region: '🗽 北米', lat: 37.0902, lon: -95.7129, zoom: 4 },
   CA: { names: { ja: 'カナダ', en: 'Canada', ko: '캐나다', zh: '加拿大' }, flag: '🇨🇦', region: '🗽 北米', lat: 56.1304, lon: -106.3468, zoom: 3 },
+  MX: { names: { ja: 'メキシコ', en: 'Mexico', ko: '멕시코', zh: '墨西哥' }, flag: '🇲🇽', region: '🗽 北米', lat: 23.6345, lon: 102.5528, zoom: 5 },
   BR: { names: { ja: 'ブラジル', en: 'Brazil', ko: '브라질', zh: '巴西' }, flag: '🇧🇷', region: '🗽 中南米', lat: -14.2350, lon: -51.9253, zoom: 4 },
+  AR: { names: { ja: 'アルゼンチン', en: 'Argentina', ko: '아르헨티나', zh: '阿根廷' }, flag: '🇦🇷', region: '🗽 中南米', lat: -38.4161, lon: -63.6167, zoom: 4 },
+  CL: { names: { ja: 'チリ', en: 'Chile', ko: '칠레', zh: '智利' }, flag: '🇨🇱', region: '🗽 中南米', lat: -35.6751, lon: -71.5430, zoom: 4 },
+  PE: { names: { ja: 'ペルー', en: 'Peru', ko: '페루', zh: '秘鲁' }, flag: '🇵🇪', region: '🗽 中南米', lat: -9.1900, lon: -75.0152, zoom: 5 },
+  CO: { names: { ja: 'コロンビア', en: 'Colombia', ko: '콜롬비아', zh: '哥伦比亚' }, flag: '🇨🇴', region: '🗽 中南米', lat: 4.5709, lon: -74.2973, zoom: 5 },
   AU: { names: { ja: 'オーストラリア', en: 'Australia', ko: '호주', zh: '澳大利亚' }, flag: '🇦🇺', region: '🦘 オセアニア', lat: -25.2744, lon: 133.7751, zoom: 4 },
   NZ: { names: { ja: 'ニュージーランド', en: 'New Zealand', ko: '뉴질랜드', zh: '新西兰' }, flag: '🇳🇿', region: '🦘 オセアニア', lat: -40.9006, lon: 174.8860, zoom: 5 },
+  ZA: { names: { ja: '南アフリカ', en: 'South Africa', ko: '남아프리카', zh: '南非' }, flag: '🇿🇦', region: '🦁 アフリカ', lat: -30.5595, lon: 22.9375, zoom: 5 },
+  EG: { names: { ja: 'エジプト', en: 'Egypt', ko: '이집트', zh: '埃及' }, flag: '🇪🇬', region: '🦁 アフリカ', lat: 26.8206, lon: 30.8025, zoom: 6 },
 };
 
 const INITIAL_SPOTS: Spot[] = [
@@ -1464,6 +1544,7 @@ export default function WapApp() {
   const [selectedCategories, setSelectedCategories] = useState<ViewCategory[]>(['view', 'gourmet', 'rain', 'cafe', 'onsen', 'shopping']);
   const [filterPetOk, setFilterPetOk] = useState<boolean>(false);
   const [filterParkingOk, setFilterParkingOk] = useState<boolean>(false);
+  const [matchBaseMapSeason, setMatchBaseMapSeason] = useState<boolean>(false);
   const [isModeSelectScreenOpen, setIsModeSelectScreenOpen] = useState<boolean>(false);
   const [mapTheme, setMapTheme] = useState<MapThemeType>('light');
   const [displayScope, setDisplayScope] = useState<DisplayScope>('world');
@@ -1481,10 +1562,6 @@ export default function WapApp() {
     () => getSeasonFromMonth(currentActualMonth, userCountry),
     [currentActualMonth, userCountry]
   );
-
-  // マップモード絞り込み時に「ベースマップの今の季節」に合わせた投稿を優先/絞り込みするフラグ
-  const [matchBaseMapCurrentSeason, setMatchBaseMapCurrentSeason] = useState<boolean>(false);
-
   const [showOtherSeasons, setShowOtherSeasons] = useState<boolean>(false);
   const [activeFilterSeason, setActiveFilterSeason] = useState<SeasonKey>(currentCountrySeason);
   const [selectedSeasonalTagLabels, setSelectedSeasonalTagLabels] = useState<string[]>([]);
@@ -1498,7 +1575,6 @@ export default function WapApp() {
     return getTagsForCountryAndSeason(userCountry, targetSeason);
   }, [userCountry, showOtherSeasons, activeFilterSeason, currentCountrySeason]);
 
-  // 投稿時の季節・自然現象タグ（撮影日の月＋国に合わせた候補）
   const [postSeasonKey, setPostSeasonKey] = useState<SeasonKey>(currentCountrySeason);
   const [postShowAllSeasons, setPostShowAllSeasons] = useState<boolean>(false);
   const [selectedPostSeasonalTags, setSelectedPostSeasonalTags] = useState<string[]>([]);
@@ -1524,7 +1600,7 @@ export default function WapApp() {
     return getTagsForCountryAndSeason(userCountry, postSeasonKey);
   }, [userCountry, postSeasonKey, postShowAllSeasons]);
 
-  // データ引き継ぎ（バックアップ書き出し・復元）モーダル用ステート
+  // 機種変更・削除時のデータ引き継ぎモーダル
   const [isTransferModalOpen, setIsTransferModalOpen] = useState<boolean>(false);
   const [backupCodeText, setBackupCodeText] = useState<string>('');
   const [restoreCodeInput, setRestoreCodeInput] = useState<string>('');
@@ -1635,36 +1711,39 @@ export default function WapApp() {
     return myOwnerIds.has(s.userId);
   };
 
-  const buildBackupCodePayload = (): string => {
-    const payload = {
-      app: 'wap',
-      version: 1,
-      exportedAt: new Date().toISOString(),
-      profile: {
-        userId: currentUserId,
-        userName,
-        userBio,
-        userAvatar,
-        userLangCode,
-        userCountry,
-        mapTheme,
+  const buildBackupPayloadString = (): string => {
+    return JSON.stringify(
+      {
+        app: 'wap',
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        profile: {
+          userId: currentUserId,
+          userName,
+          userBio,
+          userAvatar,
+          userLangCode,
+          userCountry,
+          mapTheme,
+        },
+        spots,
+        friendsList,
+        likedSpotIds,
+        blockedUsers,
       },
-      spots,
-      friendsList,
-      likedSpotIds,
-      blockedUsers,
-    };
-    return JSON.stringify(payload, null, 2);
+      null,
+      2
+    );
   };
 
-  const handleOpenTransferModal = () => {
-    setBackupCodeText(buildBackupCodePayload());
+  const handleOpenDataTransferModal = () => {
+    setBackupCodeText(buildBackupPayloadString());
     setIsTransferModalOpen(true);
   };
 
-  const handleDownloadBackupFile = () => {
+  const handleDownloadBackupJson = () => {
     try {
-      const code = buildBackupCodePayload();
+      const code = buildBackupPayloadString();
       setBackupCodeText(code);
       const blob = new Blob([code], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
@@ -1675,16 +1754,16 @@ export default function WapApp() {
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
-      showToast('💾 バックアップファイルを保存しました！');
+      showToast('💾 バックアップJSONファイルを保存しました！');
     } catch {
       showWarning('⚠️ ファイル保存に失敗しました。コードをコピーして保存してください。');
     }
   };
 
-  const handleRestoreFromCode = async (rawCode: string) => {
+  const handleRestoreFromBackupCode = async (rawCode: string) => {
     const trimmed = rawCode.trim();
     if (!trimmed) {
-      showWarning('⚠️ 引き継ぎコード（JSON）を貼り付けるか、ファイルを選択してください。');
+      showWarning('⚠️ 引き継ぎコードを貼り付けるか、ファイルを選択してください。');
       return;
     }
     try {
@@ -1736,9 +1815,9 @@ export default function WapApp() {
       setIsOnboarding(false);
       setIsTransferModalOpen(false);
       setRestoreCodeInput('');
-      showToast('✅ データを復元しました！機種変更・再インストール後も引き継がれています。');
+      showToast('✅ データを復元しました！機種変更・再インストール後も引き継がれます。');
     } catch {
-      showWarning('⚠️ コードを読み込めませんでした。コピーしたJSON全体が欠けていないか確認してください。');
+      showWarning('⚠️ 引き継ぎコードを読み込めませんでした。コピーしたJSON全体を確認してください。');
     }
   };
 
@@ -2299,7 +2378,7 @@ export default function WapApp() {
     setSelectedCategories(ALL_MODES.map((m) => m.cat));
     setFilterPetOk(false);
     setFilterParkingOk(false);
-    setMatchBaseMapCurrentSeason(false);
+    setMatchBaseMapSeason(false);
     setSelectedSeasonalTagLabels([]);
     setShowOtherSeasons(false);
     setActiveFilterSeason(currentCountrySeason);
@@ -2436,8 +2515,8 @@ export default function WapApp() {
       if (!isSpotVisibleForUser(s)) return false;
       if (!selectedCategories.includes(s.category)) return false;
 
-      if (matchBaseMapCurrentSeason) {
-        if (!doesSpotMatchSeason(s, currentCountrySeason, userCountry)) return false;
+      if (matchBaseMapSeason) {
+        if (!doesSpotMatchBaseSeason(s, currentCountrySeason, userCountry)) return false;
       }
 
       if (filterPetOk) {
@@ -2477,7 +2556,7 @@ export default function WapApp() {
       }
       return true;
     });
-  }, [spots, blockedUsers, reportedSpotIds, selectedCategories, matchBaseMapCurrentSeason, currentCountrySeason, userCountry, filterPetOk, filterParkingOk, selectedSeasonalTagLabels, displayScope, friendsList, mapSearchKeyword, myOwnerIds]);
+  }, [spots, blockedUsers, reportedSpotIds, selectedCategories, matchBaseMapSeason, currentCountrySeason, userCountry, filterPetOk, filterParkingOk, selectedSeasonalTagLabels, displayScope, friendsList, mapSearchKeyword, myOwnerIds]);
 
   const timelineSpots = useMemo(() => {
     const validSpots = spots.filter((s) => isSpotVisibleForUser(s));
@@ -2904,11 +2983,9 @@ export default function WapApp() {
           const lon = EXIF.getTag(this, 'GPSLongitude');
           const latRef = EXIF.getTag(this, 'GPSLatitudeRef');
           const lonRef = EXIF.getTag(this, 'GPSLongitudeRef');
-          const exifDate = EXIF.getTag(this, 'DateTimeOriginal') || EXIF.getTag(this, 'CreateDate') || EXIF.getTag(this, 'DateTime');
-          const parsedMonth = extractMonthFromExifDate(exifDate);
-          const displayDate = parsedMonth
-            ? normalizeDateKey(String(exifDate)) || todayFormatted
-            : todayFormatted;
+          const exifDateRaw = EXIF.getTag(this, 'DateTimeOriginal') || EXIF.getTag(this, 'CreateDate') || EXIF.getTag(this, 'DateTime');
+          const parsedMonth = extractMonthFromDateString(exifDateRaw);
+          const formattedExifDate = parsedMonth ? (normalizeDateKey(String(exifDateRaw)) || todayFormatted) : todayFormatted;
 
           if (lat && lon) {
             const latDecimal = convertDMSToDD(lat, latRef);
@@ -2922,7 +2999,7 @@ export default function WapApp() {
               lat: latDecimal,
               lon: lonDecimal,
               hasGps: true,
-              dateTime: displayDate,
+              dateTime: formattedExifDate,
               photoMonth: parsedMonth || currentActualMonth,
               title: '',
               description: '',
@@ -2938,7 +3015,7 @@ export default function WapApp() {
               thumbUrl: usableUrl,
               fileType: 'image',
               hasGps: false,
-              dateTime: displayDate,
+              dateTime: formattedExifDate,
               photoMonth: parsedMonth || currentActualMonth,
               title: '',
               description: '',
@@ -2967,8 +3044,8 @@ export default function WapApp() {
       setCurrentUploadIndex(0);
       setSeparateCaptionsMode(false);
       const first = pendingList[0];
-      const photoSeason = getSeasonFromMonth(first.photoMonth || currentActualMonth, userCountry);
-      setPostSeasonKey(photoSeason);
+      const detectedSeason = getSeasonFromMonth(first.photoMonth || currentActualMonth, userCountry);
+      setPostSeasonKey(detectedSeason);
       setPostShowAllSeasons(false);
       setSelectedPostSeasonalTags([]);
       resetPreviewToSafeCenter();
@@ -3085,6 +3162,7 @@ export default function WapApp() {
 
     const postDateObj = new Date();
     const todayStr = formatZeroPaddedDate(postDateObj);
+    const recordDateStr = current.dateTime || todayStr;
     const newMediaItem: MediaItem = {
       fileUrl: uploadedUrl,
       thumbUrl: finalThumbUrl,
@@ -3092,7 +3170,7 @@ export default function WapApp() {
       fileName: current.file.name,
       title: effectiveTitle,
       description: effectiveDescription,
-      createdAt: current.dateTime || todayStr,
+      createdAt: recordDateStr,
     };
 
     const isNearbyExists = spots.some((s) => Math.abs(s.lat - finalLat) < 0.05 && Math.abs(s.lon - finalLon) < 0.05);
@@ -3132,7 +3210,7 @@ export default function WapApp() {
         season: postSeasonKey,
         comments: [],
         reportCount: 0,
-        createdAt: current.dateTime || todayStr,
+        createdAt: recordDateStr,
       };
       updatedSpotsList = [newSpot, ...updatedSpotsList];
       spotToSync = newSpot;
@@ -3250,11 +3328,11 @@ export default function WapApp() {
     ALL_MODES.every((m) => selectedCategories.includes(m.cat)) &&
     !filterPetOk &&
     !filterParkingOk &&
-    !matchBaseMapCurrentSeason &&
+    !matchBaseMapSeason &&
     selectedSeasonalTagLabels.length === 0;
   const selectedModeLabels = [
     ...ALL_MODES.filter((m) => selectedCategories.includes(m.cat)).map((m) => `${m.emoji}${t(m.labelKey)}`),
-    ...(matchBaseMapCurrentSeason ? [`${SEASON_META[currentCountrySeason].emoji}今の季節(${SEASON_META[currentCountrySeason].label})`] : []),
+    ...(matchBaseMapSeason ? [`${SEASON_META[currentCountrySeason].emoji}今の季節(${SEASON_META[currentCountrySeason].label})`] : []),
     ...(filterPetOk ? [`🐕${t('petOk')}`] : []),
     ...(filterParkingOk ? [`🅿️${t('parkingOk')}`] : []),
     ...selectedSeasonalTagLabels.map((st) => `🌿${st}`),
@@ -3322,7 +3400,7 @@ export default function WapApp() {
         <input type="file" ref={onboardingAvatarInputRef} accept="image/*" onChange={handleAvatarFileSelect} style={{ display: 'none' }} />
         <input type="file" ref={appendMoreMediaInputRef} accept="image/*,video/*" multiple onChange={handleAppendMoreMedia} style={{ display: 'none' }} />
 
-        {/* 機種変更・アプリ削除時のデータ引き継ぎ（バックアップ・復元）モーダル */}
+        {/* データ引き継ぎ（機種変更・削除時のバックアップ＆復元）モーダル */}
         {isTransferModalOpen && (
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.72)', zIndex: 100007, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', touchAction: 'pan-y' }}>
             <div className="scrollable-content" style={{ background: '#ffffff', color: '#0f172a', borderRadius: '22px', maxWidth: '420px', width: '100%', maxHeight: '86vh', overflowY: 'auto', padding: '20px', boxSizing: 'border-box' }}>
@@ -3331,7 +3409,7 @@ export default function WapApp() {
                 <button type="button" onClick={() => setIsTransferModalOpen(false)} style={{ background: 'transparent', border: 'none', fontSize: '16px', cursor: 'pointer', color: '#64748b' }}>✕</button>
               </div>
               <p style={{ margin: '0 0 12px 0', fontSize: '11px', color: '#475569', lineHeight: '1.5' }}>
-                携帯を買い替えるときや、アプリを削除する前にバックアップコードを保存しておくと、新しい端末や再インストール後にデータを復元できます。
+                携帯を買い替えるときや、アプリを削除する前にバックアップを保存すると、新しい端末や再インストール後にデータを復元できます。
               </p>
 
               <div style={{ background: '#f8fafc', padding: '12px', borderRadius: '12px', border: '1px solid #e2e8f0', marginBottom: '14px' }}>
@@ -3340,7 +3418,7 @@ export default function WapApp() {
                   <button
                     type="button"
                     onClick={() => {
-                      const code = buildBackupCodePayload();
+                      const code = buildBackupPayloadString();
                       setBackupCodeText(code);
                       navigator.clipboard?.writeText(code);
                       showToast('📋 引き継ぎコードをコピーしました！メモ等に保存してください。');
@@ -3351,7 +3429,7 @@ export default function WapApp() {
                   </button>
                   <button
                     type="button"
-                    onClick={handleDownloadBackupFile}
+                    onClick={handleDownloadBackupJson}
                     style={{ flex: 1, padding: '8px', background: '#10b981', color: '#fff', border: 'none', borderRadius: '8px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}
                   >
                     ファイル保存 (.json)
@@ -3377,7 +3455,7 @@ export default function WapApp() {
                       if (e.target.files && e.target.files[0]) {
                         const text = await e.target.files[0].text();
                         setRestoreCodeInput(text);
-                        await handleRestoreFromCode(text);
+                        await handleRestoreFromBackupCode(text);
                         e.target.value = '';
                       }
                     }}
@@ -3392,7 +3470,7 @@ export default function WapApp() {
                 />
                 <button
                   type="button"
-                  onClick={() => handleRestoreFromCode(restoreCodeInput)}
+                  onClick={() => handleRestoreFromBackupCode(restoreCodeInput)}
                   style={{ width: '100%', padding: '10px', background: PIN_BLUE_COLOR, color: '#fff', border: 'none', borderRadius: '10px', fontSize: '12px', fontWeight: 'bold', cursor: 'pointer' }}
                 >
                   このコードでデータを復元する ✓
@@ -3512,16 +3590,16 @@ export default function WapApp() {
               <button type="button" onClick={handleClearCategoryFilter} style={{ background: '#fef2f2', color: '#ef4444', border: '1px solid #fecaca', borderRadius: '10px', padding: '6px 12px', fontSize: '12px', fontWeight: 'bold', cursor: 'pointer' }}>{t('clearModesBtn')}</button>
             </div>
             <div className="scrollable-content" style={{ flex: 1, overflowY: 'auto', padding: '16px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              {/* ベースマップの今の季節に合わせた投稿表示切替 */}
+              {/* ベースマップの今の季節に合わせた投稿絞り込み切替 */}
               <button
                 type="button"
-                onClick={() => setMatchBaseMapCurrentSeason((prev) => !prev)}
+                onClick={() => setMatchBaseMapSeason((prev) => !prev)}
                 style={{
                   padding: '12px 14px',
                   borderRadius: '14px',
-                  border: `2px solid ${matchBaseMapCurrentSeason ? PIN_BLUE_COLOR : '#cbd5e1'}`,
-                  background: matchBaseMapCurrentSeason ? '#f0f9ff' : '#f8fafc',
-                  color: matchBaseMapCurrentSeason ? PIN_BLUE_COLOR : '#0f172a',
+                  border: `2px solid ${matchBaseMapSeason ? PIN_BLUE_COLOR : '#cbd5e1'}`,
+                  background: matchBaseMapSeason ? '#f0f9ff' : '#f8fafc',
+                  color: matchBaseMapSeason ? PIN_BLUE_COLOR : '#0f172a',
                   fontWeight: '900',
                   fontSize: '12px',
                   cursor: 'pointer',
@@ -3533,7 +3611,7 @@ export default function WapApp() {
                 <span>
                   {SEASON_META[currentCountrySeason].emoji} {currentConfig.flag} {getLocalizedLabelText(currentConfig.names, userLangCode)} の「今の季節（{SEASON_META[currentCountrySeason].label}）」の投稿に合わせる
                 </span>
-                <span>{matchBaseMapCurrentSeason ? '✓ ON' : 'OFF'}</span>
+                <span>{matchBaseMapSeason ? '✓ ON' : 'OFF'}</span>
               </button>
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '10px' }}>
@@ -3822,7 +3900,7 @@ export default function WapApp() {
                   <button onClick={() => setIsMyQrOpen(true)} style={{ flex: 1, padding: '10px', background: PIN_BLUE_COLOR, color: '#fff', border: 'none', borderRadius: '10px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer' }}>{t('myQrCode')}</button>
                   <button onClick={() => setIsScanQrOpen(true)} style={{ flex: 1, padding: '10px', background: '#10b981', color: '#fff', border: 'none', borderRadius: '10px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer' }}>{t('scanQrCode')}</button>
                 </div>
-                <button type="button" onClick={handleOpenTransferModal} style={{ width: '100%', padding: '9px', background: '#ffffff', color: PIN_BLUE_COLOR, border: `1px solid ${PIN_BLUE_COLOR}`, borderRadius: '10px', fontWeight: 'bold', fontSize: '11px', cursor: 'pointer' }}>
+                <button type="button" onClick={handleOpenDataTransferModal} style={{ width: '100%', padding: '9px', background: '#ffffff', color: PIN_BLUE_COLOR, border: `1px solid ${PIN_BLUE_COLOR}`, borderRadius: '10px', fontWeight: 'bold', fontSize: '11px', cursor: 'pointer' }}>
                   🔄 機種変更・削除時のデータ引き継ぎ（バックアップ・復元）
                 </button>
               </div>
@@ -3884,7 +3962,7 @@ export default function WapApp() {
                 type="button"
                 onClick={() => {
                   setIsSettingsOpen(false);
-                  handleOpenTransferModal();
+                  handleOpenDataTransferModal();
                 }}
                 style={{ width: '100%', padding: '10px', background: '#f0f9ff', color: PIN_BLUE_COLOR, border: '1px solid #bae6fd', borderRadius: '10px', fontSize: '12px', fontWeight: 'bold', cursor: 'pointer', marginBottom: '12px', textAlign: 'left' }}
               >
@@ -3920,7 +3998,7 @@ export default function WapApp() {
           </div>
         )}
 
-        {/* 投稿作成モーダル（撮影日×国別の季節・自然現象タグ選択付き） */}
+        {/* 投稿作成モーダル（撮影日×国別の季節・自然現象絞り込み選択付き） */}
         {pendingUploads.length > 0 && (
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.75)', zIndex: 4000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px' }}>
             <div className="scrollable-content" style={{ background: '#ffffff', color: '#0f172a', padding: '20px', borderRadius: '20px', maxWidth: '420px', width: '100%', maxHeight: '82vh', overflowY: 'auto' }}>
