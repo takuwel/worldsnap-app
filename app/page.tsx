@@ -22,6 +22,17 @@ export const IOS_INFO_PLIST_DESCRIPTIONS = {
     '旅のスポット投稿やプロフィール設定、QRコード画像読み取りのために写真・動画ライブラリを利用します',
 } as const;
 
+export const REPORT_REASONS = [
+  { id: 'spam_scam', label: 'スパム・詐欺・外部誘導' },
+  { id: 'harassment', label: '暴言・誹謗中傷・嫌がらせ' },
+  { id: 'sexual_inappropriate', label: '性的・露骨・不適切な表現' },
+  { id: 'illegal_danger', label: '違法行為・危険・自傷・暴力' },
+  { id: 'privacy_copyright', label: '個人情報・著作権・権利侵害' },
+  { id: 'other', label: 'その他の規約違反' },
+] as const;
+
+export type ReportReasonId = (typeof REPORT_REASONS)[number]['id'];
+
 function formatZeroPaddedDate(date: Date): string {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, '0');
@@ -63,6 +74,29 @@ function normalizeDateKey(raw?: string): string {
   }
 
   return trimmed;
+}
+
+function calculateDistanceKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return R * c;
+}
+
+function formatDistanceLabel(km: number): string {
+  if (!isFinite(km) || km < 0) return '';
+  if (km < 1) {
+    return `${Math.max(10, Math.round(km * 1000))}m`;
+  }
+  if (km < 10) {
+    return `${km.toFixed(1)}km`;
+  }
+  return `${Math.round(km).toLocaleString()}km`;
 }
 
 function readFileAsPersistentDataUrl(file: File): Promise<string> {
@@ -124,6 +158,7 @@ export interface SeasonNaturalTag {
 
 export interface CommentItem {
   id: string;
+  userId?: string;
   userName: string;
   userAvatar?: string;
   text: string;
@@ -463,36 +498,51 @@ const LOCALIZED_PLACE_LABELS: LocalizedPlaceLabel[] = [
 ];
 
 const NG_PATTERNS = [
-  '死ね', 'しね', '殺す', 'ころす', '殺してやる', '消えろ', 'きえろ', '消え失せろ',
-  'バカ', 'ばか', 'アホ', 'あほ', 'クズ', 'くず', 'カス', 'かす', 'ゴミ', 'ごみ', 'クソ', 'くそ',
-  'ブス', 'ぶす', 'デブ', 'でぶ', 'キモい', 'きもい', 'きもちわるい', 'ブサイク', 'うざい',
-  'レイプ', 'れいぷ', '強姦', '売春', 'ばいしゅん', '買春', '援交', 'パパ活', '児童ポルノ',
-  'ドラッグ', 'どらっぐ', '覚醒剤', '大麻', 'たいま', 'コカイン', 'ヘロイン', '違法薬物',
-  '暴力', '暴行', '殴る', '蹴る', 'いじめ', 'いじめる', '自殺', 'じさつ', '死にたい',
-  'ホモ', 'ほも', 'オカマ', 'おかま', '差別', 'さべつ', '中国人差別', '韓国人差別', '外国人差別',
-  'セックス', 'せっくす', 'エロ', 'えろ', 'ちんこ', 'まんこ', 'おっぱい', 'オナニー', 'おなにー',
-  'fuck', 'shit', 'bitch', 'asshole', 'idiot', 'stupid', 'cunt', 'dick', 'pussy', 'whore', 'slut',
-  'nigger', 'faggot', 'retard', 'suicide', 'kill', 'rape', 'cocaine', 'heroin', 'nazi', 'hitler', 'bastard', 'suck',
-  '시발', '새끼', '개새끼', '병신', '지랄', '미친', '죽여', '꺼져', '창녀', '호구', '쓰레기',
-  '操', '傻逼', '去死', '混蛋', '废物', '滚', '贱人', '妓女', '白痴', '死', '毒品',
-  'puta', 'mierda', 'cabrón', 'estúpido', 'idiota', 'pendejo', 'imbécil', 'maricón',
-  'merde', 'connard', 'salope', 'putain', 'enculé', 'fdp', 'imbécile',
-  'scheisse', 'arschloch', 'hurensohn', 'verdammt', 'schlampe', 'idiot',
-  'caralho', 'filho da puta', 'merda', 'porra', 'puta', 'idiota',
-  'stronzo', 'merda', 'vaffanculo', 'cazzo', 'cretino', 'puttana',
-  'сука', 'блять', 'ебать', 'хуй', 'пизда', 'мудак',
-  'كلب', 'حمار', 'متناك', 'منيوك', 'قحبة',
+  '死ね', 'しね', '死んで', 'しんで', '殺す', 'ころす', '殺してやる', 'ぶっ殺す', '消えろ', 'きえろ', '消え失せろ', 'くたばれ',
+  'バカ', 'ばか', 'アホ', 'あほ', 'クズ', 'くず', 'カス', 'かす', 'ゴミ', 'ごみ', 'クソ', 'くそ', 'うざい', 'きもい', 'きもちわるい',
+  'ブス', 'ぶす', 'デブ', 'でぶ', 'ブサイク', 'チビ', 'ハゲ', '池沼', '知的障害', 'ガイジ', 'きちがい',
+  'レイプ', 'れいぷ', '強姦', '痴漢', '盗撮', '売春', 'ばいしゅん', '買春', '援交', 'パパ活', 'ママ活', '児童ポルノ', 'ロリコン',
+  'ドラッグ', 'どらっぐ', '覚醒剤', '覚せい剤', '大麻', 'たいま', 'コカイン', 'ヘロイン', 'MDMA', '違法薬物', 'オーバードーズ', 'OD',
+  '暴力', '暴行', '殴る', '蹴る', '刺す', '放火', '爆破', 'テロ', '脅迫', 'ゆすり', 'たかり', 'いじめ', 'いじめる',
+  '自殺', 'じさつ', '死にたい', '消えたい', '飛び降り', 'リストカット', 'リスカ',
+  'ホモ', 'ほも', 'オカマ', 'おかま', 'レズ', '差別', 'さべつ', 'ヘイト', '中国人差別', '韓国人差別', '外国人差別', '黒人差別',
+  'セックス', 'せっくす', 'エロ', 'えろ', 'ちんこ', 'まんこ', 'おっぱい', 'オナニー', 'おなにー', 'フェラ', '中出し', '無修正',
+  '詐欺', 'さぎ', 'マルチ', 'ねずみ講', '情報商材', '副業紹介', '稼げる', '月収100万', '現金配布', '裏垢', 'DMください', 'LINE追加', 'ライン追加', 'カカオ', 'telegram', 'テレグラム',
+  'fuck', 'shit', 'bitch', 'asshole', 'idiot', 'stupid', 'moron', 'cunt', 'dick', 'pussy', 'whore', 'slut', 'cock', 'porn', 'xxx',
+  'nigger', 'nigga', 'faggot', 'retard', 'suicide', 'selfharm', 'kill yourself', 'kys', 'rape', 'cocaine', 'heroin', 'meth', 'nazi', 'hitler', 'bastard', 'suck', 'scam', 'dm me',
+  '시발', '씨발', '새끼', '개새끼', '병신', '지랄', '미친', '죽여', '죽어', '꺼져', '창녀', '호구', '쓰레기', '자살', '마약', '성매매',
+  '操', '傻逼', '去死', '混蛋', '废物', '滚', '贱人', '妓女', '白痴', '毒品', '自杀', '约炮', '色情', '赌博', '诈骗',
+  'puta', 'mierda', 'cabrón', 'estúpido', 'idiota', 'pendejo', 'imbécil', 'maricón', 'suicidio',
+  'merde', 'connard', 'salope', 'putain', 'enculé', 'fdp', 'imbécile', 'suicide',
+  'scheisse', 'arschloch', 'hurensohn', 'verdammt', 'schlampe', 'idiot', 'selbstmord',
+  'caralho', 'filho da puta', 'merda', 'porra', 'puta', 'idiota', 'suicídio',
+  'stronzo', 'merda', 'vaffanculo', 'cazzo', 'cretino', 'puttana', 'suicidio',
+  'сука', 'блять', 'ебать', 'хуй', 'пизда', 'мудак', 'самоубийство',
+  'كلب', 'حمار', 'متناك', 'منيوك', 'قحبة', 'انتحار',
   'Hia', 'E-dok', 'Kwai', 'Sat',
-  'địt', 'đụ', 'mẹ mày', 'chó', 'khốn nạn',
-  'anjing', 'babi', 'kampret', 'bangsat', 'kontol', 'memek'
+  'địt', 'đụ', 'mẹ mày', 'chó', 'khốn nạn', 'tự tử',
+  'anjing', 'babi', 'kampret', 'bangsat', 'kontol', 'memek', 'bunuh diri'
 ];
 
-const URL_SPAM_REGEX = /(https?:\/\/|www\.|[a-z0-9-]+\.(com|net|org|jp|co|xyz|top|info|biz|ru|cn|tk|link|click)\b)/i;
-const REPEATED_CHAR_SPAM_REGEX = /(.)\1{7,}/;
+const RESERVED_USERNAMES = [
+  'admin', 'administrator', 'support', 'moderator', 'mod', 'official', 'wap', 'wap公式', '運営', '公式', 'system', 'root', 'null', 'undefined'
+];
+
+const URL_SPAM_REGEX = /(https?:\/\/|www\.|t\.me\/|bit\.ly\/|tinyurl\.com\/|line\.me\/|instagram\.com\/|x\.com\/|twitter\.com\/|tiktok\.com\/@|\b\d{1,3}(?:\.\d{1,3}){3}\b|[a-z0-9-]+\.(com|net|org|jp|co|xyz|top|info|biz|ru|cn|tk|link|click|gg|io|me|tv|app|ly)\b)/i;
+const PHONE_OR_EMAIL_REGEX = /(\b0\d{1,3}[-ー\s]?\d{2,4}[-ー\s]?\d{3,4}\b|\b\+\d{1,3}[-ー\s]?\d{2,4}[-ー\s]?\d{3,4}\b|[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,})/i;
+const REPEATED_CHAR_SPAM_REGEX = /(.)\1{6,}/;
 
 const POST_COOLDOWN_MS = 15000;
 const COMMENT_COOLDOWN_MS = 5000;
 const AUTO_HIDE_REPORT_THRESHOLD = 3;
+
+function normalizeForStrictFilter(text: string): string {
+  return text
+    .toLowerCase()
+    .normalize('NFKC')
+    .replace(/[\s\u3000\-_・.。、,!！?？/\\|+*~^"'`@#$%^&()[\]{}<>:;＝｜／＼＊・。、]/g, '')
+    .replace(/(.)\1{2,}/g, '$1$1');
+}
 
 function checkSpamAndInappropriateContent(text: string): { isViolating: boolean; reason: string } {
   if (!text) return { isViolating: false, reason: '' };
@@ -501,7 +551,14 @@ function checkSpamAndInappropriateContent(text: string): { isViolating: boolean;
   if (URL_SPAM_REGEX.test(trimmed)) {
     return {
       isViolating: true,
-      reason: '⚠️ スパム防止のため、外部URLやリンクの書き込みは禁止されています。',
+      reason: '⚠️ 審査・スパム対策のため、URL・外部リンク・SNS誘導の投稿は禁止されています。',
+    };
+  }
+
+  if (PHONE_OR_EMAIL_REGEX.test(trimmed)) {
+    return {
+      isViolating: true,
+      reason: '⚠️ 個人情報保護のため、電話番号やメールアドレスの記載は禁止されています。',
     };
   }
 
@@ -512,17 +569,82 @@ function checkSpamAndInappropriateContent(text: string): { isViolating: boolean;
     };
   }
 
-  const normalized = trimmed.toLowerCase().replace(/[\s\-_・.。、,!！?？]/g, '');
+  const rawLower = trimmed.toLowerCase().normalize('NFKC');
+  const normalized = normalizeForStrictFilter(trimmed);
+
   for (const word of NG_PATTERNS) {
-    if (normalized.includes(word.toLowerCase())) {
+    const target = word.toLowerCase().normalize('NFKC');
+    if (rawLower.includes(target) || normalized.includes(target)) {
       return {
         isViolating: true,
-        reason: '⚠️ 暴言・差別発言・不適切な表現が含まれているため送信できません。',
+        reason: '⚠️ 安全基準（Apple審査ガイドライン）に反する不適切な表現が含まれているため送信できません。',
       };
     }
   }
 
   return { isViolating: false, reason: '' };
+}
+
+function validateUniqueUserName(
+  candidateName: string,
+  existingSpots: Spot[],
+  existingFriends: FriendUser[]
+): { ok: boolean; reason: string; normalizedName: string } {
+  const trimmed = candidateName.trim().normalize('NFKC');
+  if (!trimmed || trimmed.length < 2) {
+    return {
+      ok: false,
+      reason: '⚠️ ユーザー名は2文字以上で入力してください。',
+      normalizedName: trimmed,
+    };
+  }
+  if (trimmed.length > 20) {
+    return {
+      ok: false,
+      reason: '⚠️ ユーザー名は20文字以内で入力してください。',
+      normalizedName: trimmed,
+    };
+  }
+
+  const contentCheck = checkSpamAndInappropriateContent(trimmed);
+  if (contentCheck.isViolating) {
+    return {
+      ok: false,
+      reason: contentCheck.reason,
+      normalizedName: trimmed,
+    };
+  }
+
+  const lowerTrimmed = trimmed.toLowerCase();
+  if (RESERVED_USERNAMES.some((res) => lowerTrimmed === res || lowerTrimmed === `${res}公式`)) {
+    return {
+      ok: false,
+      reason: '⚠️ このユーザー名は予約語のため使用できません。別の名前を入力してください。',
+      normalizedName: trimmed,
+    };
+  }
+
+  const takenNames = new Set<string>();
+  existingSpots.forEach((s) => {
+    if (s.userId !== 'me' && s.userName) {
+      takenNames.add(s.userName.trim().normalize('NFKC').toLowerCase());
+    }
+  });
+  existingFriends.forEach((f) => {
+    if (f.name) {
+      takenNames.add(f.name.trim().normalize('NFKC').toLowerCase());
+    }
+  });
+
+  if (takenNames.has(lowerTrimmed)) {
+    return {
+      ok: false,
+      reason: `⚠️ 「${trimmed}」は既に他のユーザーが使用しています。被らない別のユーザー名を入力してください。`,
+      normalizedName: trimmed,
+    };
+  }
+
+  return { ok: true, reason: '', normalizedName: trimmed };
 }
 
 function getUserTitle(count: number, lang: string) {
@@ -652,43 +774,44 @@ export const DICTIONARIES: Record<string, Record<string, string>> = {
     myQrCode: '📱 自分のQRコード',
     scanQrCode: '📷 QRコードをスキャン',
     retryBtn: '🔄 再試行する',
-    eulaFullText: `【wap 利用規約および位置情報ポリシー（Apple審査対応版）】
+    eulaFullText: `【wap 利用規約および位置情報ポリシー（Apple審査対応・ゼロトレランス版）】
 
-第1条（目的および同意）
-本規約は、マップ共有アプリ「wap」の利用条件を定めるものです。すべてのユーザーは、本規約および位置情報の取得・利用に同意した上で本サービスを利用するものとします。
+第1条（目的および同意・ゼロトレランス方針）
+本規約は、マップ共有アプリ「wap」の利用条件を定めるものです。当サービスは暴言、ハラスメント、差別、性的・露骨な表現、自傷・暴力、違法薬物、詐欺、外部URL/SNS誘導スパム、個人情報晒しなどの不適切コンテンツに対してゼロトレランス（一切容認しない）方針を採用しています。違反が確認された場合、事前の通知なく投稿削除、機能制限、またはアカウント停止措置を行います。
 
 第2条（位置情報の取得・利用について・パーミッション目的）
-1. 当サービスは、ユーザーがマップ画面の「現在地ボタン（🎯）」をタップした際に、デバイスのGPS等の位置情報を一時的に取得します。
+1. 当サービスは、ユーザーがマップ画面の「現在地ボタン（🎯）」をタップした際、または写真EXIF/地名検索・距離表示を利用する際に、位置情報を一時的に取得します。
 2. 取得した位置情報（iOS: NSLocationWhenInUseUsageDescription）は、「${IOS_INFO_PLIST_DESCRIPTIONS.NSLocationWhenInUseUsageDescription}」にのみ使用されます。
 3. カメラ・写真ライブラリ（iOS: NSCameraUsageDescription / NSPhotoLibraryUsageDescription）は、写真・動画の撮影や選択、QRコード読み取り・フレンド追加のために利用され、ユーザーの明示的な許可なしにバックグラウンドでの位置情報追跡や第三者への販売・提供を行うことはありません。
 
-第3条（コンテンツの安全性と免責事項・情報の正確性について）
-1. 本アプリでは、ユーザー生成コンテンツ（UGC）の安全性を保つため、暴言、ヘイトスピーチ、差別的表現、外部URLスパム、連投行為などの不適切な投稿を厳禁としています。
-2. 掲載されているスポットの写真や店舗情報は投稿時点のものであり、現在地において建物がなくなっている、閉店している、またはリニューアルされている場合があります。当サービスは掲載情報の正確性や現状への適合性を保証するものではなく、現地に赴く際はユーザーご自身の責任で最新情報をご確認ください。
-3. 各投稿やコメントには通報機能および悪質ユーザーの「ブロック（🚫）」機能、ならびにお問い合わせ窓口（wap.support.official@gmail.com）を完備しています。`,
+第3条（コンテンツの安全性・通報・ブロック・アカウント削除）
+1. ユーザー名の一意性および23言語NGワード・URL/連絡先・連続投稿制限により安全なコミュニティを維持します。
+2. 各投稿や個別コメント、タイムライン・詳細画面には理由選択式の「通報」機能および悪質ユーザーの「ブロック（🚫）」機能、設定画面からの「アカウント削除（退会）」機能、ならびにお問い合わせ窓口（wap.support.official@gmail.com）を完備しています。
+3. 掲載されているスポットの写真や店舗情報は投稿時点のものであり、現地に赴く際はユーザーご自身の責任で最新情報をご確認ください。`,
     guideFullText: `📖【wap（ワップ）アップグレード操作ガイド】
 
-1️⃣ **マップの探索・ピン絞り込み・国×季節フィルター**
+1️⃣ **マップの探索・ピン絞り込み・国×季節フィルター・距離表示**
 - 表示言語に合わせて国・都道府県・主要都市のラベルが切り替わり、広く引いたときは面積が大きい国ほど大きく太字で表示されます。
 - 上部の🔍検索バーで都市名や「#タグ」を検索でき、ピンをダブルタップでズームイン、右下の「🪟」ボタンで段階的にズームアウト、「🎯」で現在地へ移動、「💾」でマップ画像を保存できます。
-- 「ピンを絞り込む」から全6モード（景色・グルメ・雨の日・カフェ・温泉・ショッピング）や「🐕 ペットOK」「🅿️ 駐車場あり」に加え、**選択中の国×現在の季節に応じた自然現象タグ**（桜・お花見、花畑・ひまわり畑、新緑、蛍、海水浴場・ビーチ、プール、ダイビング、サンセット、花火・夏祭り、紅葉、雲海・朝霧、星空、流氷・氷河、スノボー・スキー、イルミネーション、クリスマスマーケット、オーロラ、雪見温泉など）で絞り込めます。「🔄 他の季節も見る」を押すと春夏秋冬を切り替えて探せます。
+- 「ピンを絞り込む」から全6モード（景色・グルメ・雨の日・カフェ・温泉・ショッピング）や「🐕 ペットOK」「🅿️ 駐車場あり」に加え、**選択中の国×現在の季節に応じた自然現象タグ**で絞り込めます。「🔄 他の季節も見る」を押すと春夏秋冬を切り替えて探せます。
+- 各スポットの詳細画面・タイムライン・ランキングでは、現在地（またはマップ中心）からの直線距離が表示され、「🧭 Googleマップで経路案内」でそのままナビを開けます。
 
-2️⃣ **写真・動画の投稿と季節・自然現象タグ選択**
-- 「📷＋ 写真/動画を追加」から写真・動画を選ぶと、EXIF位置情報がある場合は自動で位置がセットされます（※「地名・住所検索」でも場所を指定できます）。
-- 投稿モーダルの「季節・自然現象タグ」欄から、そのスポットに合う自然現象・季節テーマを選ぶと、投稿に紐づいてマップの季節絞り込みと連動します（「🔄 他の季節も見る」で他季節も選択可能）。
-- 複数枚・複数本を選んだ場合は1つの投稿にまとめられ、「＋ 写真・動画を追加する」で後から追加したり、「✏️ キャプションを分けて入力する」で1枚ずつタイトル・メモを変えることもできます。
-- プレビューでは**2本指のピンチイン・アウトとドラッグ**で拡大・位置調整ができ、枠外にズレても自動で安全な枠内に戻ります。
+2️⃣ **写真・動画の投稿・編集・削除と季節タグ選択**
+- 「📷＋ 写真/動画を追加」から写真や動画を選ぶと、EXIF位置情報がある場合は自動で位置がセットされます（※「地名・住所検索」でも場所を指定できます）。
+- 投稿モーダルの「季節・自然現象タグ」欄から、そのスポットに合う自然現象・季節テーマを選ぶと、投稿に紐づいてマップの季節絞り込みと連動します。
+- 自分の投稿は詳細画面の「✏️ 編集」「🗑️ 削除」からいつでもタイトル・メモ・カテゴリ・季節タグ・🅿️/🐕フラグの修正や削除ができます。
 
-3️⃣ **マイページ・旅のログ カレンダー・フレンドQR**
-- 「👤 マイページ」では投稿一覧、年月切替付きの**旅のログ カレンダー**（投稿した日の日付枠にサムネイルが表示され、タップするとその日のスポット一覧を確認可能）、保存、バッジ、フレンド一覧を確認できます。
-- 「📱 自分のQRコード」「📷 QRコードをスキャン」からカメラまたはQR画像ファイルでフレンドを追加できます。
+3️⃣ **タイムライン動画再生・マイページ・旅のログ・フレンド追加**
+- タイムラインの動画は画面内に表示中のものだけが自動再生され、右側の🔊/🔇ボタンでいつでも音声を切り替えられます。
+- 「👤 マイページ」では投稿一覧、月間投稿数・記録国サマリー付きの**旅のログ カレンダー**、保存、バッジ、フレンド一覧を確認できます。
+- フレンドはQRコードのスキャン・画像読み取りのほか、**フレンドコード（ID）の手入力**でも追加できます。
 
-4️⃣ **安心・安全なコミュニティ設計**
-- 投稿は15秒間隔・コメントは5秒間隔のクールダウンを設け、外部URLスパムや23言語NGワードは自動ブロックされます。
-- 不適切な投稿は「🚨 この投稿を通報する」「🚫 このユーザーをブロックする」で即座に非表示・記録できます（サポート窓口: wap.support.official@gmail.com）。`
+4️⃣ **安心・安全なコミュニティ＆コンプライアンス設計**
+- ユーザー名は他ユーザーや予約語と被らない一意な名前に制限され、名前・自己紹介・タイトル・キャプション・コメントすべてに厳格なワード・URL/SNS誘導・個人情報・伏字・スパム制限を適用しています。
+- 投稿だけでなく**個別のコメント単体**からも「🚨 通報」「🚫 ブロック」が可能です（サポート窓口: wap.support.official@gmail.com）。`
   },
   en: {
-    step1Title: 'Step 1: Select Language', step1Desc: 'Choose your preferred language.', step2Title: 'Step 2: Select Base Country', step2Desc: 'Choose your main country for the initial map.', step3Title: 'Step 3: Create Profile', step3TitleEula: 'Step 4: Terms & Location Policy', next: 'Next', back: 'Back', startApp: '🚀 Start wap', eulaAgree: 'I agree to the Terms & Location Policy (Required)', map: 'Map', feed: 'Timeline', ranking: 'Ranking', profile: 'Profile', addPhoto: 'Add Photo / Video', exportMap: 'Save Map', filterBtn: 'Filter Pins', selectedModesLabel: 'Selected Modes', clearModesBtn: 'Clear', view: 'View', gourmet: 'Gourmet', rain: 'Rainy', cafe: 'Cafe', onsen: 'Onsen', shopping: 'Shopping', petOk: 'Pets OK', parkingOk: 'Parking', myMap: 'My Map', friends: 'Friends', world: 'World', openGoogleMaps: '🧭 Navigate with Google Maps', likeSpot: '❤️ Like', likedSpot: '❤️ Liked', report: '⚠️ Report', block: '🚫 Block', delete: '🗑️ Delete', edit: '✏️ Edit', visited: 'Countries', posts: 'Posts', friendCode: 'Friend Code', searchPlaceholder: '🔍 Search city, place, #tag', countrySearchPlaceholder: '🔍 Search country name', settings: '⚙️ Settings', langSetting: '🌐 Display Language', mapColorSetting: '🎨 Map Color', mapColorWhite: '⬜ White', mapColorDark: '⬛ Dark', mapColorBase: '🌿 Natural', baseCountrySetting: '📍 Base Country', blockListTitle: '🚫 Blocked Users', eulaTitle: '📜 Terms & Policy (EULA)', guideTitle: '📖 How to Use', translate: '🌐 Translate', close: 'Close', tabPosts: '📸 Posts', tabTimeline: '📅 Log', tabSaved: '❤️ Saved', tabBadges: '🏅 Badges', tabFriends: '👥 Friends', reportSpot: '🚨 Report post', blockUser: '🚫 Block user', supportContactBtn: '✉️ Contact Support (wap.support.official@gmail.com)', scopeWorld: '🌎 World', scopeFriends: '👥 Friends', scopeMy: '📍 My Map', deleteAccountBtn: '⚠️ Delete Account', commentPlaceholder: '💬 Write a comment...', commentSend: 'Send', myQrCode: '📱 My QR Code', scanQrCode: '📷 Scan QR Code', retryBtn: '🔄 Retry', eulaFullText: `[wap Terms of Service & Location Policy]\nContact: wap.support.official@gmail.com`, guideFullText: `[wap User Guide - Explore maps, filter pins by country/season & natural phenomena, post photos/videos with tags, track your travel log calendar, and add friends via QR]`
+    step1Title: 'Step 1: Select Language', step1Desc: 'Choose your preferred language.', step2Title: 'Step 2: Select Base Country', step2Desc: 'Choose your main country for the initial map.', step3Title: 'Step 3: Create Profile', step3TitleEula: 'Step 4: Terms & Location Policy', next: 'Next', back: 'Back', startApp: '🚀 Start wap', eulaAgree: 'I agree to the Terms & Location Policy (Required)', map: 'Map', feed: 'Timeline', ranking: 'Ranking', profile: 'Profile', addPhoto: 'Add Photo / Video', exportMap: 'Save Map', filterBtn: 'Filter Pins', selectedModesLabel: 'Selected Modes', clearModesBtn: 'Clear', view: 'View', gourmet: 'Gourmet', rain: 'Rainy', cafe: 'Cafe', onsen: 'Onsen', shopping: 'Shopping', petOk: 'Pets OK', parkingOk: 'Parking', myMap: 'My Map', friends: 'Friends', world: 'World', openGoogleMaps: '🧭 Navigate with Google Maps', likeSpot: '❤️ Like', likedSpot: '❤️ Liked', report: '⚠️ Report', block: '🚫 Block', delete: '🗑️ Delete', edit: '✏️ Edit', visited: 'Countries', posts: 'Posts', friendCode: 'Friend Code', searchPlaceholder: '🔍 Search city, place, #tag', countrySearchPlaceholder: '🔍 Search country name', settings: '⚙️ Settings', langSetting: '🌐 Display Language', mapColorSetting: '🎨 Map Color', mapColorWhite: '⬜ White', mapColorDark: '⬛ Dark', mapColorBase: '🌿 Natural', baseCountrySetting: '📍 Base Country', blockListTitle: '🚫 Blocked Users', eulaTitle: '📜 Terms & Policy (EULA)', guideTitle: '📖 How to Use', translate: '🌐 Translate', close: 'Close', tabPosts: '📸 Posts', tabTimeline: '📅 Log', tabSaved: '❤️ Saved', tabBadges: '🏅 Badges', tabFriends: '👥 Friends', reportSpot: '🚨 Report post', blockUser: '🚫 Block user', supportContactBtn: '✉️ Contact Support (wap.support.official@gmail.com)', scopeWorld: '🌎 World', scopeFriends: '👥 Friends', scopeMy: '📍 My Map', deleteAccountBtn: '⚠️ Delete Account', commentPlaceholder: '💬 Write a comment...', commentSend: 'Send', myQrCode: '📱 My QR Code', scanQrCode: '📷 Scan QR Code', retryBtn: '🔄 Retry', eulaFullText: `[wap Terms of Service & Location Policy]\nZero tolerance for objectionable UGC. Contact: wap.support.official@gmail.com`, guideFullText: `[wap User Guide]`
   },
   ko: {
     step1Title: 'Step 1: 표시 언어 선택', step1Desc: '원하는 언어를 선택하세요.', step2Title: 'Step 2: 기본 국가 선택', step2Desc: '초기 지도에 표시할 기본 국가를 선택하세요.', step3Title: 'Step 3: 프로필 만들기', step3TitleEula: 'Step 4: 이용약관 및 위치정보 정책', next: '다음', back: '뒤로', startApp: '🚀 wap 시작하기', eulaAgree: '이용약관 및 위치정보 정책에 동의합니다 (필수)', map: '지도', feed: '타임라인', ranking: '랭킹', profile: '마이페이지', addPhoto: '사진 / 영상 추가', exportMap: '지도 저장', filterBtn: '핀 필터링', selectedModesLabel: '선택된 모드', clearModesBtn: '초기화', view: '풍경', gourmet: '맛집', rain: '비 오는 날', cafe: '카페', onsen: '온천', shopping: '쇼핑', petOk: '반려동물 OK', parkingOk: '주차장 있음', myMap: '내 지도', friends: '친구', world: '전체', openGoogleMaps: '🧭 Google 지도로 길찾기', likeSpot: '❤️ 좋아요', likedSpot: '❤️ 좋아요 완료', report: '⚠️ 신고', block: '🚫 차단', delete: '🗑️ 삭제', edit: '✏️ 수정', visited: '방문국', posts: '게시물', friendCode: '친구 코드', searchPlaceholder: '🔍 도시, 장소, #태그 검색', countrySearchPlaceholder: '🔍 국가명 검색', settings: '⚙️ 설정 메뉴', langSetting: '🌐 표시 언어', mapColorSetting: '🎨 지도 색상', mapColorWhite: '⬜ 화이트', mapColorDark: '⬛ 다크', mapColorBase: '🌿 내추럴', baseCountrySetting: '📍 기본 국가', blockListTitle: '🚫 차단된 사용자', eulaTitle: '📜 이용약관', guideTitle: '📖 앱 사용 안내', translate: '🌐 번역하기', close: '닫기', tabPosts: '📸 게시물', tabTimeline: '📅 로그', tabSaved: '❤️ 저장', tabBadges: '🏅 배지', tabFriends: '👥 친구', reportSpot: '🚨 게시물 신고', blockUser: '🚫 사용자 차단', supportContactBtn: '✉️ 고객지원 문의 (wap.support.official@gmail.com)', scopeWorld: '🌎 전체', scopeFriends: '👥 친구', scopeMy: '📍 내 지도', deleteAccountBtn: '⚠️ 계정 삭제', commentPlaceholder: '💬 댓글 입력...', commentSend: '전송', myQrCode: '📱 내 QR코드', scanQrCode: '📷 QR코드 스캔', retryBtn: '🔄 다시 시도', eulaFullText: `[wap 이용약관 및 위치정보 정책]\n문의: wap.support.official@gmail.com`, guideFullText: `[wap 사용 가이드]`
@@ -799,7 +922,7 @@ export const COUNTRIES: Record<string, { names: Record<string, string>; flag: st
   VA: { names: { ja: 'バチカン市国', en: 'Vatican City', ko: '바티칸', zh: '梵蒂冈' }, flag: '🇻🇦', region: '🇪🇺 ヨーロッパ', lat: 41.9029, lon: 12.4534, zoom: 15 },
   SM: { names: { ja: 'サンマリノ', en: 'San Marino', ko: '산마리노', zh: '圣马力诺' }, flag: '🇸🇲', region: '🇪🇺 ヨーロッパ', lat: 43.9424, lon: 12.4578, zoom: 12 },
   AD: { names: { ja: 'アンドラ', en: 'Andorra', ko: '안도라', zh: '安道尔' }, flag: '🇦🇩', region: '🇪🇺 ヨーロッパ', lat: 42.5063, lon: 1.5218, zoom: 10 },
-  LI: { names: { ja: 'リヒテンシュタイン', en: 'Liechtenstein', ko: '리히텐슈타인', zh: '列支敦士登' }, flag: '🇱🇮', region: '🇪🇺 ヨーロッパ', lat: 47.1660, lon: 9.5550, zoom: 11 },
+  LI: { names: { ja: 'リヒテンシュタイン', en: 'Liechtenstein', ko: '리히텐슈タ인', zh: '列支敦士登' }, flag: '🇱🇮', region: '🇪🇺 ヨーロッパ', lat: 47.1660, lon: 9.5550, zoom: 11 },
   CY: { names: { ja: 'キプロス', en: 'Cyprus', ko: '키프로스', zh: '塞浦路斯' }, flag: '🇨🇾', region: '🇪🇺 ヨーロッパ', lat: 35.1264, lon: 33.4299, zoom: 8 },
   MT: { names: { ja: 'マルタ', en: 'Malta', ko: '몰타', zh: '马耳他' }, flag: '🇲🇹', region: '🇪🇺 ヨーロッパ', lat: 35.9375, lon: 14.3754, zoom: 11 },
   AL: { names: { ja: 'アルバニア', en: 'Albania', ko: '알바니아', zh: '阿尔巴尼亚' }, flag: '🇦🇱', region: '🇪🇺 ヨーロッパ', lat: 41.1533, lon: 20.1683, zoom: 7 },
@@ -1054,7 +1177,91 @@ function escapeHtmlAttr(str: string): string {
 }
 
 // ==========================================
-// 2. Leaflet コンポーネント
+// 2. タイムライン動画専用プレイヤー（画面内のみ再生＆ミュート切替対応）
+// ==========================================
+const TimelineAutoVideo = ({
+  src,
+  isMuted,
+  onToggleMute,
+}: {
+  src: string;
+  isMuted: boolean;
+  onToggleMute: () => void;
+}) => {
+  const videoRef = useRef<HTMLVideoElement>(null);
+
+  useEffect(() => {
+    const vid = videoRef.current;
+    if (!vid) return;
+    vid.muted = isMuted;
+  }, [isMuted]);
+
+  useEffect(() => {
+    const vid = videoRef.current;
+    if (!vid) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting && entry.intersectionRatio >= 0.6) {
+            vid.play().catch(() => {});
+          } else {
+            vid.pause();
+          }
+        });
+      },
+      { threshold: [0.25, 0.6, 0.9] }
+    );
+
+    observer.observe(vid);
+    return () => {
+      observer.disconnect();
+      vid.pause();
+    };
+  }, [src]);
+
+  return (
+    <div style={{ width: '100%', height: '100%', position: 'relative' }}>
+      <video
+        ref={videoRef}
+        src={src}
+        loop
+        muted={isMuted}
+        playsInline
+        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+      />
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          onToggleMute();
+        }}
+        title={isMuted ? '音声をオンにする' : 'ミュートにする'}
+        style={{
+          position: 'absolute',
+          top: '60px',
+          right: '16px',
+          zIndex: 20,
+          background: 'rgba(15,23,42,0.72)',
+          color: '#ffffff',
+          border: '1px solid rgba(255,255,255,0.3)',
+          borderRadius: '20px',
+          padding: '6px 12px',
+          fontSize: '12px',
+          fontWeight: 'bold',
+          cursor: 'pointer',
+          backdropFilter: 'blur(6px)',
+          touchAction: 'manipulation',
+        }}
+      >
+        {isMuted ? '🔇 消音中' : '🔊 音声ON'}
+      </button>
+    </div>
+  );
+};
+
+// ==========================================
+// 3. Leaflet コンポーネント
 // ==========================================
 const LeafletMapComponent = ({
   spots,
@@ -1430,7 +1637,7 @@ const LeafletMapComponent = ({
 };
 
 // ==========================================
-// 3. メインコンポーネント
+// 4. メインコンポーネント
 // ==========================================
 export default function WapApp() {
   const [isClient, setIsClient] = useState<boolean>(false);
@@ -1441,7 +1648,7 @@ export default function WapApp() {
   const [userCountry, setUserCountry] = useState<string>('JP');
   const [countrySearchQuery, setCountrySearchQuery] = useState<string>('');
 
-  const [userName, setUserName] = useState<string>('namesnap');
+  const [userName, setUserName] = useState<string>(() => `traveler_${Math.floor(1000 + Math.random() * 9000)}`);
   const [userBio, setUserBio] = useState<string>('世界中を旅して記録中 🌏✈️');
   const [userAvatar, setUserAvatar] = useState<string>('');
 
@@ -1459,6 +1666,9 @@ export default function WapApp() {
   const [timelineSearchKeyword, setTimelineSearchKeyword] = useState<string>('');
   const [isSearchingLocation, setIsSearchingLocation] = useState<boolean>(false);
   const [mapSearchSuggestions, setMapSearchSuggestions] = useState<PlaceSuggestion[]>([]);
+
+  // タイムライン動画ミュート切替ステート
+  const [isTimelineMuted, setIsTimelineMuted] = useState<boolean>(true);
 
   const nowDateObj = useMemo(() => new Date(), []);
   const currentActualYear = nowDateObj.getFullYear();
@@ -1514,6 +1724,7 @@ export default function WapApp() {
   const [isMyQrOpen, setIsMyQrOpen] = useState<boolean>(false);
   const [isScanQrOpen, setIsScanQrOpen] = useState<boolean>(false);
   const [scannerError, setScannerError] = useState<string>('');
+  const [manualFriendIdInput, setManualFriendIdInput] = useState<string>('');
 
   const [selectedFriend, setSelectedFriend] = useState<FriendUser | null>(null);
   const [selectedCalendarDate, setSelectedCalendarDate] = useState<string | null>(null);
@@ -1534,6 +1745,28 @@ export default function WapApp() {
 
   const [replyTargetUser, setReplyTargetUser] = useState<string | null>(null);
   const [openCommentsForSpot, setOpenCommentsForSpot] = useState<Record<string, boolean>>({});
+
+  // 通報モーダル（投稿 & 個別コメント共用）
+  const [reportTargetInfo, setReportTargetInfo] = useState<{
+    spotId: string;
+    commentId?: string;
+    targetTitle: string;
+    targetUserName: string;
+  } | null>(null);
+  const [selectedReportReason, setSelectedReportReason] = useState<ReportReasonId>('spam_scam');
+  const [reportDetailNote, setReportDetailNote] = useState<string>('');
+
+  // 自分の投稿編集モーダル用ステート
+  const [editingSpot, setEditingSpot] = useState<Spot | null>(null);
+  const [editTitle, setEditTitle] = useState<string>('');
+  const [editDescription, setEditDescription] = useState<string>('');
+  const [editCategory, setEditCategory] = useState<ViewCategory>('view');
+  const [editHasParking, setEditHasParking] = useState<boolean>(false);
+  const [editIsPetFriendly, setEditIsPetFriendly] = useState<boolean>(false);
+  const [editSeasonalTags, setEditSeasonalTags] = useState<string[]>([]);
+
+  // ユーザーの現在地GPS座標（未取得時はマップ中心を基準に距離算出）
+  const [userGpsCoords, setUserGpsCoords] = useState<[number, number] | null>(null);
 
   const lastPostTimestampRef = useRef<number>(0);
   const lastCommentTimestampRef = useRef<number>(0);
@@ -1558,6 +1791,30 @@ export default function WapApp() {
   const [likedSpotIds, setLikedSpotIds] = useState<string[]>([]);
   const [blockedUsers, setBlockedUsers] = useState<string[]>([]);
   const [reportedSpotIds, setReportedSpotIds] = useState<string[]>([]);
+  const [reportedCommentIds, setReportedCommentIds] = useState<string[]>([]);
+
+  const [spots, setSpots] = useState<Spot[]>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const saved = localStorage.getItem('wap_local_spots_v13');
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        }
+      } catch {}
+    }
+    return INITIAL_SPOTS;
+  });
+
+  const [friendsList, setFriendsList] = useState<FriendUser[]>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const saved = localStorage.getItem('wap_friends_v13');
+        if (saved) return JSON.parse(saved);
+      } catch {}
+    }
+    return [];
+  });
 
   useEffect(() => {
     setIsClient(true);
@@ -1576,6 +1833,11 @@ export default function WapApp() {
       if (savedReported) {
         const parsed = JSON.parse(savedReported);
         if (Array.isArray(parsed)) setReportedSpotIds(parsed);
+      }
+      const savedReportedComments = localStorage.getItem('wap_reported_comments_v1');
+      if (savedReportedComments) {
+        const parsed = JSON.parse(savedReportedComments);
+        if (Array.isArray(parsed)) setReportedCommentIds(parsed);
       }
     } catch {}
 
@@ -1617,6 +1879,13 @@ export default function WapApp() {
   }, [reportedSpotIds, isClient]);
 
   useEffect(() => {
+    if (!isClient) return;
+    try {
+      localStorage.setItem('wap_reported_comments_v1', JSON.stringify(reportedCommentIds));
+    } catch {}
+  }, [reportedCommentIds, isClient]);
+
+  useEffect(() => {
     const conf = COUNTRIES[userCountry];
     if (conf) {
       setCurrentMapCenter([conf.lat, conf.lon]);
@@ -1625,19 +1894,6 @@ export default function WapApp() {
       setTargetZoom(conf.zoom);
     }
   }, [userCountry]);
-
-  const [spots, setSpots] = useState<Spot[]>(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        const saved = localStorage.getItem('wap_local_spots_v13');
-        if (saved) {
-          const parsed = JSON.parse(saved);
-          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-        }
-      } catch {}
-    }
-    return INITIAL_SPOTS;
-  });
 
   const [selectedSpot, setSelectedSpot] = useState<Spot | null>(null);
   const [activeMediaIndex, setActiveMediaIndex] = useState<number>(0);
@@ -1674,16 +1930,6 @@ export default function WapApp() {
   const [isGuideModalOpen, setIsGuideModalOpen] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  const [friendsList, setFriendsList] = useState<FriendUser[]>(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        const saved = localStorage.getItem('wap_friends_v13');
-        if (saved) return JSON.parse(saved);
-      } catch {}
-    }
-    return [];
-  });
-
   const [translatedDescriptions, setTranslatedDescriptions] = useState<Record<string, string>>({});
 
   const exportRef = useRef<HTMLDivElement>(null);
@@ -1701,10 +1947,81 @@ export default function WapApp() {
     setTimeout(() => setWarningMessage(null), 5000);
   };
 
+  const getSpotDistanceBadgeText = (spot: Spot): string => {
+    const [refLat, refLon] = userGpsCoords || currentMapCenter;
+    const km = calculateDistanceKm(refLat, refLon, spot.lat, spot.lon);
+    const distStr = formatDistanceLabel(km);
+    if (!distStr) return '';
+    return userGpsCoords ? `現在地から約${distStr}` : `マップ中心から約${distStr}`;
+  };
+
+  const handleAddFriendById = (rawId: string) => {
+    const trimmed = rawId.trim().normalize('NFKC');
+    if (!trimmed) {
+      showWarning('⚠️ フレンドID（ユーザー名）を入力してください。');
+      return;
+    }
+    const spamCheck = checkSpamAndInappropriateContent(trimmed);
+    if (spamCheck.isViolating) {
+      showWarning(spamCheck.reason);
+      return;
+    }
+    if (trimmed.toLowerCase() === userName.trim().normalize('NFKC').toLowerCase()) {
+      showWarning('⚠️ 自分自身のIDは追加できません。');
+      return;
+    }
+    if (friendsList.some((f) => f.name.trim().normalize('NFKC').toLowerCase() === trimmed.toLowerCase())) {
+      showToast(`ℹ️ ${trimmed}さんは既にフレンドです`);
+      setManualFriendIdInput('');
+      return;
+    }
+    setFriendsList((prev) => [
+      ...prev,
+      {
+        id: 'f-' + Date.now(),
+        name: trimmed,
+        avatar: '',
+        bio: 'ID検索で追加したフレンド',
+        postsCount: 1,
+      },
+    ]);
+    setManualFriendIdInput('');
+    setIsScanQrOpen(false);
+    showToast(`🎉 ${trimmed}さんとフレンドになりました！🤝`);
+  };
+
+  const handleSaveProfileWithValidation = (closeModalOnSuccess: boolean): boolean => {
+    const checkBio = checkSpamAndInappropriateContent(userBio);
+    if (checkBio.isViolating) {
+      showWarning(checkBio.reason);
+      return false;
+    }
+
+    const nameValidation = validateUniqueUserName(userName, spots, friendsList);
+    if (!nameValidation.ok) {
+      showWarning(nameValidation.reason);
+      return false;
+    }
+
+    setUserName(nameValidation.normalizedName);
+    if (closeModalOnSuccess) {
+      setIsEditProfileOpen(false);
+      showToast('✨ プロフィールを更新しました！');
+    }
+    return true;
+  };
+
   const isSpotVisibleForUser = (s: Spot) => {
-    if (blockedUsers.includes(s.userId)) return false;
+    if (blockedUsers.includes(s.userId) || blockedUsers.includes(s.userName)) return false;
     if (reportedSpotIds.includes(s.id)) return false;
     if ((s.reportCount || 0) >= AUTO_HIDE_REPORT_THRESHOLD) return false;
+    return true;
+  };
+
+  const isCommentVisibleForUser = (c: CommentItem) => {
+    if (reportedCommentIds.includes(c.id)) return false;
+    if (c.userId && blockedUsers.includes(c.userId)) return false;
+    if (c.userName && blockedUsers.includes(c.userName)) return false;
     return true;
   };
 
@@ -1764,8 +2081,12 @@ export default function WapApp() {
       try {
         localStorage.setItem('wap_local_spots_v13', JSON.stringify(spots));
       } catch {}
+    } else if (isClient) {
+      try {
+        localStorage.removeItem('wap_local_spots_v13');
+      } catch {}
     }
-  }, [spots]);
+  }, [spots, isClient]);
 
   useEffect(() => {
     try {
@@ -1805,6 +2126,21 @@ export default function WapApp() {
     };
   }, [currentTab]);
 
+  const flushPendingReportsQueue = async () => {
+    if (!supabase || typeof window === 'undefined') return;
+    try {
+      const rawQueue = localStorage.getItem('wap_pending_reports_queue_v1');
+      if (!rawQueue) return;
+      const queue = JSON.parse(rawQueue);
+      if (!Array.isArray(queue) || queue.length === 0) return;
+
+      const { error } = await supabase.from('reports').insert(queue);
+      if (!error) {
+        localStorage.removeItem('wap_pending_reports_queue_v1');
+      }
+    } catch {}
+  };
+
   const fetchSpots = async () => {
     if (!supabase) return;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
@@ -1813,6 +2149,7 @@ export default function WapApp() {
       return;
     }
     try {
+      await flushPendingReportsQueue();
       const fetchPromise = supabase.from('spots').select('*').order('created_at', { ascending: false });
       const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 4000));
       const res: any = await Promise.race([fetchPromise, timeoutPromise]);
@@ -1942,7 +2279,7 @@ export default function WapApp() {
         );
       } catch (err) {
         console.error('Camera scan init error:', err);
-        setScannerError('⚠️ カメラのアクセス権が拒否されているか、ブラウザがサポートしていません。下のファイル読み込みボタンをご利用ください。');
+        setScannerError('⚠️ カメラのアクセス権が拒否されているか、ブラウザがサポートしていません。下のファイル読み込み・ID手入力をご利用ください。');
       }
     };
 
@@ -2198,6 +2535,21 @@ export default function WapApp() {
   const totalMyViewsCount = useMemo(() => mySpots.reduce((acc, cur) => acc + (cur.viewsCount || 0), 0), [mySpots]);
   const userRank = useMemo(() => getUserTitle(mySpots.length, userLangCode), [mySpots.length, userLangCode]);
 
+  // 旅のログ カレンダー月間サマリー
+  const monthlyLogSummary = useMemo(() => {
+    const prefix = `${calendarYear}/${String(calendarMonth).padStart(2, '0')}/`;
+    const matched = mySpots.filter((s) => {
+      if (normalizeDateKey(s.createdAt).startsWith(prefix)) return true;
+      if (s.mediaList?.some((m) => normalizeDateKey(m.createdAt).startsWith(prefix))) return true;
+      return false;
+    });
+    const countries = new Set(matched.map((s) => s.countryCode));
+    return {
+      postCount: matched.length,
+      countryCount: countries.size,
+    };
+  }, [mySpots, calendarYear, calendarMonth]);
+
   const handleMapDoubleTap = (lat: number, lon: number) => {
     setTargetCenter([lat, lon]);
     setTargetZoom(Math.min(currentMapZoom + 2.5, 17));
@@ -2225,6 +2577,9 @@ export default function WapApp() {
   };
 
   const handleCompleteOnboarding = () => {
+    const validProfile = handleSaveProfileWithValidation(false);
+    if (!validProfile) return;
+
     localStorage.setItem('wap_onboarded_v1', 'true');
     setIsOnboarding(false);
     const target = COUNTRIES[userCountry] || COUNTRIES.JP;
@@ -2249,6 +2604,63 @@ export default function WapApp() {
     setActiveMediaIndex(0);
   };
 
+  const handleStartEditMySpot = (spot: Spot) => {
+    setEditingSpot(spot);
+    setEditTitle(spot.title || '');
+    setEditDescription(spot.description || '');
+    setEditCategory(spot.category);
+    setEditHasParking(Boolean(spot.hasParking));
+    setEditIsPetFriendly(Boolean(spot.isPetFriendly));
+    setEditSeasonalTags(inferSpotSeasonalTags(spot));
+  };
+
+  const handleSaveEditedSpot = () => {
+    if (!editingSpot) return;
+    const trimmedTitle = editTitle.trim() || '無題のスポット';
+    const trimmedDesc = editDescription.trim() || '旅の思い出';
+
+    const titleCheck = checkSpamAndInappropriateContent(trimmedTitle);
+    const descCheck = checkSpamAndInappropriateContent(trimmedDesc);
+    if (titleCheck.isViolating || descCheck.isViolating) {
+      showWarning(titleCheck.reason || descCheck.reason);
+      return;
+    }
+
+    const extractedTags = extractHashtags(trimmedDesc);
+    const mergedTags = Array.from(new Set([...extractedTags, ...editSeasonalTags]));
+
+    const updatedSpot: Spot = {
+      ...editingSpot,
+      title: trimmedTitle,
+      description: trimmedDesc,
+      category: editCategory,
+      hasParking: editHasParking,
+      isPetFriendly: editIsPetFriendly,
+      seasonalTags: editSeasonalTags,
+      tags: mergedTags,
+      mediaList: editingSpot.mediaList?.map((m, idx) =>
+        idx === 0 ? { ...m, title: trimmedTitle, description: trimmedDesc } : m
+      ),
+    };
+
+    setSpots((prev) => prev.map((s) => (s.id === updatedSpot.id ? updatedSpot : s)));
+    if (selectedSpot?.id === updatedSpot.id) {
+      setSelectedSpot(updatedSpot);
+    }
+    setEditingSpot(null);
+    showToast('✏️ 投稿内容を更新しました！');
+  };
+
+  const handleDeleteMySpot = (spotId: string) => {
+    if (!window.confirm('🗑️ この投稿を削除しますか？（マップと旅のログからも削除されます）')) return;
+    setSpots((prev) => prev.filter((s) => s.id !== spotId));
+    setLikedSpotIds((prev) => prev.filter((id) => id !== spotId));
+    if (selectedSpot?.id === spotId) {
+      setSelectedSpot(null);
+    }
+    showToast('🗑️ 投稿を削除しました');
+  };
+
   const handleToggleLike = (spotId: string) => {
     const isLiked = likedSpotIds.includes(spotId);
     if (isLiked) {
@@ -2262,19 +2674,82 @@ export default function WapApp() {
     }
   };
 
-  const handleReportSpot = async (spotId: string) => {
-    setReportedSpotIds((prev) => (prev.includes(spotId) ? prev : [...prev, spotId]));
-    setSpots(prev => prev.map(s => s.id === spotId ? { ...s, reportCount: (s.reportCount || 0) + 1 } : s));
-    setSelectedSpot(null);
+  const openReportModalForSpot = (spot: Spot) => {
+    setReportTargetInfo({
+      spotId: spot.id,
+      targetTitle: spot.title,
+      targetUserName: spot.userName,
+    });
+    setSelectedReportReason('spam_scam');
+    setReportDetailNote('');
+  };
 
+  const openReportModalForComment = (spotId: string, comment: CommentItem) => {
+    setReportTargetInfo({
+      spotId,
+      commentId: comment.id,
+      targetTitle: `コメント: ${comment.text.slice(0, 24)}`,
+      targetUserName: comment.userName,
+    });
+    setSelectedReportReason('harassment');
+    setReportDetailNote('');
+  };
+
+  const handleSubmitReportWithReason = async () => {
+    if (!reportTargetInfo) return;
+    const { spotId, commentId } = reportTargetInfo;
+    const reasonLabel = REPORT_REASONS.find((r) => r.id === selectedReportReason)?.label || selectedReportReason;
+
+    if (reportDetailNote.trim()) {
+      const noteCheck = checkSpamAndInappropriateContent(reportDetailNote);
+      if (noteCheck.isViolating) {
+        showWarning(noteCheck.reason);
+        return;
+      }
+    }
+
+    if (commentId) {
+      setReportedCommentIds((prev) => (prev.includes(commentId) ? prev : [...prev, commentId]));
+      if (selectedSpot?.id === spotId) {
+        setSelectedSpot((prev) =>
+          prev
+            ? {
+                ...prev,
+                comments: prev.comments?.filter((c) => c.id !== commentId),
+              }
+            : null
+        );
+      }
+    } else {
+      setReportedSpotIds((prev) => (prev.includes(spotId) ? prev : [...prev, spotId]));
+      setSpots((prev) =>
+        prev.map((s) => (s.id === spotId ? { ...s, reportCount: (s.reportCount || 0) + 1 } : s))
+      );
+      if (selectedSpot?.id === spotId) {
+        setSelectedSpot(null);
+      }
+    }
+
+    const payload = {
+      reporter_id: userName || 'anonymous',
+      spot_id: spotId,
+      comment_id: commentId || null,
+      reason: selectedReportReason,
+      reason_label: reasonLabel,
+      detail_note: reportDetailNote.trim(),
+      created_at: new Date().toISOString(),
+    };
+
+    setReportTargetInfo(null);
+    setReportDetailNote('');
+
+    let synced = false;
     if (supabase) {
       try {
-        const { error } = await supabase.from('reports').insert({
-          reporter_id: userName || 'anonymous',
-          spot_id: spotId,
-          reason: 'user_reported',
-        });
-        if (error) {
+        const { error } = await supabase.from('reports').insert(payload);
+        if (!error) {
+          synced = true;
+        } else {
           console.log('Reports insert fallback:', error.message);
         }
       } catch (err) {
@@ -2282,17 +2757,31 @@ export default function WapApp() {
       }
     }
 
-    showToast('🚨 通報を受け付け、該当投稿を非表示にしました。ご協力ありがとうございます。');
+    if (!synced && typeof window !== 'undefined') {
+      try {
+        const existing = JSON.parse(localStorage.getItem('wap_pending_reports_queue_v1') || '[]');
+        const nextQueue = Array.isArray(existing) ? [...existing, payload] : [payload];
+        localStorage.setItem('wap_pending_reports_queue_v1', JSON.stringify(nextQueue));
+      } catch {}
+    }
+
+    showToast(
+      commentId
+        ? `🚨 「${reasonLabel}」でコメントを通報し、即座に非表示にしました。`
+        : `🚨 「${reasonLabel}」で通報し、該当投稿を非表示にしました。`
+    );
   };
 
-  const handleBlockUser = (userId: string) => {
-    if (userId === 'user-official') {
-      showWarning('⚠️ 公式アカウントはブロックできません。');
+  const handleBlockUser = (targetIdentifier: string) => {
+    if (!targetIdentifier || targetIdentifier === 'user-official' || targetIdentifier === 'wap 公式' || targetIdentifier === 'me' || targetIdentifier === userName) {
+      showWarning('⚠️ このアカウントはブロックできません。');
       return;
     }
-    setBlockedUsers((prev) => (prev.includes(userId) ? prev : [...prev, userId]));
-    setSelectedSpot(null);
-    showToast('🚫 ユーザーをブロックしました（再読み込み後も非表示が維持されます）。');
+    setBlockedUsers((prev) => (prev.includes(targetIdentifier) ? prev : [...prev, targetIdentifier]));
+    if (selectedSpot && (selectedSpot.userId === targetIdentifier || selectedSpot.userName === targetIdentifier)) {
+      setSelectedSpot(null);
+    }
+    showToast(`🚫 ${targetIdentifier} をブロックしました（投稿・コメントともに即時非表示になります）。`);
   };
 
   const handleTranslateDescription = (spotId: string, originalText: string) => {
@@ -2351,6 +2840,7 @@ export default function WapApp() {
 
     const newComment: CommentItem = {
       id: 'com-' + nowMs,
+      userId: 'me',
       userName: userName,
       userAvatar: userAvatar || '',
       text: commentTextFinal,
@@ -2777,6 +3267,18 @@ export default function WapApp() {
     ? `🎛️ ${t('filterBtn')}`
     : `${t('selectedModesLabel')}: ${selectedModeLabels.join(', ')}`;
 
+  const allUniqueSeasonalTagsForEdit = useMemo(() => {
+    const seen = new Set<string>();
+    const list: SeasonNaturalTag[] = [];
+    SEASONAL_PHENOMENON_MASTER.forEach((tItem) => {
+      if (!seen.has(tItem.label)) {
+        seen.add(tItem.label);
+        list.push(tItem);
+      }
+    });
+    return list;
+  }, []);
+
   if (!isClient) {
     return <div style={{ background: '#ffffff', width: '100vw', height: '100dvh' }}></div>;
   }
@@ -2827,6 +3329,200 @@ export default function WapApp() {
         <input type="file" ref={profileAvatarInputRef} accept="image/*" onChange={handleAvatarFileSelect} style={{ display: 'none' }} />
         <input type="file" ref={onboardingAvatarInputRef} accept="image/*" onChange={handleAvatarFileSelect} style={{ display: 'none' }} />
         <input type="file" ref={appendMoreMediaInputRef} accept="image/*,video/*" multiple onChange={handleAppendMoreMedia} style={{ display: 'none' }} />
+
+        {/* 自分の投稿編集モーダル */}
+        {editingSpot && (
+          <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.72)', zIndex: 100006, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', touchAction: 'pan-y' }}>
+            <div className="scrollable-content" style={{ background: '#ffffff', color: '#0f172a', borderRadius: '22px', maxWidth: '410px', width: '100%', maxHeight: '85vh', overflowY: 'auto', padding: '20px', boxShadow: '0 24px 60px rgba(0,0,0,0.35)', boxSizing: 'border-box' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '900', color: PIN_BLUE_COLOR }}>✏️ 投稿内容を編集する</h3>
+                <button type="button" onClick={() => setEditingSpot(null)} style={{ background: 'transparent', border: 'none', fontSize: '16px', cursor: 'pointer', color: '#64748b' }}>✕</button>
+              </div>
+
+              <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b', display: 'block', marginBottom: '4px' }}>スポット名（タイトル）</label>
+              <input
+                type="text"
+                value={editTitle}
+                onChange={(e) => setEditTitle(e.target.value)}
+                style={{ width: '100%', padding: '9px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '15px', marginBottom: '10px', boxSizing: 'border-box' }}
+              />
+
+              <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b', display: 'block', marginBottom: '4px' }}>思い出・メモ (#タグ)</label>
+              <textarea
+                rows={3}
+                value={editDescription}
+                onChange={(e) => setEditDescription(e.target.value)}
+                style={{ width: '100%', padding: '9px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '15px', marginBottom: '12px', boxSizing: 'border-box' }}
+              />
+
+              <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b', display: 'block', marginBottom: '4px' }}>🏷️ カテゴリ</label>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px', marginBottom: '12px' }}>
+                {ALL_MODES.map(({ cat, emoji, labelKey }) => {
+                  const active = editCategory === cat;
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setEditCategory(cat)}
+                      style={{
+                        padding: '8px 4px',
+                        borderRadius: '10px',
+                        border: `2px solid ${active ? PIN_BLUE_COLOR : '#e2e8f0'}`,
+                        background: active ? '#f0f9ff' : '#ffffff',
+                        color: active ? PIN_BLUE_COLOR : '#64748b',
+                        fontWeight: 'bold',
+                        fontSize: '11px',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {emoji} {t(labelKey)}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div style={{ background: '#f8fafc', padding: '10px', borderRadius: '10px', border: '1px solid #e2e8f0', marginBottom: '12px', display: 'flex', gap: '16px' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 'bold', cursor: 'pointer' }}>
+                  <input type="checkbox" checked={editHasParking} onChange={(e) => setEditHasParking(e.target.checked)} />
+                  <span>🅿️ 駐車場あり</span>
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 'bold', cursor: 'pointer' }}>
+                  <input type="checkbox" checked={editIsPetFriendly} onChange={(e) => setEditIsPetFriendly(e.target.checked)} />
+                  <span>🐕 ペットOK</span>
+                </label>
+              </div>
+
+              <div style={{ background: '#f8fafc', padding: '10px', borderRadius: '10px', border: '1px solid #e2e8f0', marginBottom: '16px' }}>
+                <div style={{ fontSize: '11px', fontWeight: 'bold', color: '#0f172a', marginBottom: '6px' }}>🌿 季節・自然現象タグ</div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px', maxHeight: '120px', overflowY: 'auto' }}>
+                  {allUniqueSeasonalTagsForEdit.map((tagItem) => {
+                    const selected = editSeasonalTags.includes(tagItem.label);
+                    return (
+                      <button
+                        key={tagItem.id}
+                        type="button"
+                        onClick={() =>
+                          setEditSeasonalTags((prev) =>
+                            prev.includes(tagItem.label) ? prev.filter((item) => item !== tagItem.label) : [...prev, tagItem.label]
+                          )
+                        }
+                        style={{
+                          padding: '4px 9px',
+                          borderRadius: '14px',
+                          border: `1.5px solid ${selected ? PIN_BLUE_COLOR : '#cbd5e1'}`,
+                          background: selected ? PIN_BLUE_COLOR : '#ffffff',
+                          color: selected ? '#ffffff' : '#0f172a',
+                          fontSize: '11px',
+                          fontWeight: 'bold',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {tagItem.emoji} {tagItem.label} {selected ? '✓' : ''}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <button
+                  type="button"
+                  onClick={() => setEditingSpot(null)}
+                  style={{ flex: 1, padding: '10px', background: '#f1f5f9', color: '#0f172a', border: 'none', borderRadius: '10px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer' }}
+                >
+                  キャンセル
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveEditedSpot}
+                  style={{ flex: 2, padding: '10px', background: PIN_BLUE_COLOR, color: '#fff', border: 'none', borderRadius: '10px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer' }}
+                >
+                  変更を保存する ✓
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* 理由選択式 通報モーダル（投稿・個別コメント共用） */}
+        {reportTargetInfo && (
+          <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.68)', zIndex: 100005, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '18px', touchAction: 'manipulation' }}>
+            <div style={{ background: '#ffffff', color: '#0f172a', borderRadius: '22px', maxWidth: '390px', width: '100%', padding: '22px', boxShadow: '0 24px 60px rgba(0,0,0,0.35)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '900', color: '#dc2626' }}>
+                  {reportTargetInfo.commentId ? '🚨 コメントの通報' : '🚨 投稿・コンテンツの通報'}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setReportTargetInfo(null)}
+                  style={{ background: 'transparent', border: 'none', fontSize: '16px', cursor: 'pointer', color: '#64748b' }}
+                >
+                  ✕
+                </button>
+              </div>
+              <p style={{ margin: '0 0 12px 0', fontSize: '12px', color: '#475569', lineHeight: '1.5' }}>
+                対象: <b>{reportTargetInfo.targetTitle}</b>（{reportTargetInfo.targetUserName}）<br />
+                通報すると該当コンテンツはすぐに非表示になり、安全審査チームへ記録されます。
+              </p>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '12px' }}>
+                {REPORT_REASONS.map((r) => {
+                  const active = selectedReportReason === r.id;
+                  return (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => setSelectedReportReason(r.id)}
+                      style={{
+                        padding: '9px 12px',
+                        borderRadius: '10px',
+                        border: `1.5px solid ${active ? '#dc2626' : '#e2e8f0'}`,
+                        background: active ? '#fef2f2' : '#ffffff',
+                        color: active ? '#b91c1c' : '#0f172a',
+                        fontSize: '12px',
+                        fontWeight: 'bold',
+                        textAlign: 'left',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                      }}
+                    >
+                      <span>{r.label}</span>
+                      <span>{active ? '✓' : ''}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <input
+                type="text"
+                maxLength={120}
+                placeholder="補足メモ（任意・URLや連絡先は入力しないでください）"
+                value={reportDetailNote}
+                onChange={(e) => setReportDetailNote(e.target.value)}
+                style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px', marginBottom: '14px', boxSizing: 'border-box' }}
+              />
+
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <button
+                  type="button"
+                  onClick={() => setReportTargetInfo(null)}
+                  style={{ flex: 1, padding: '10px', background: '#f1f5f9', color: '#0f172a', border: 'none', borderRadius: '10px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer' }}
+                >
+                  キャンセル
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSubmitReportWithReason}
+                  style={{ flex: 2, padding: '10px', background: '#dc2626', color: '#fff', border: 'none', borderRadius: '10px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer' }}
+                >
+                  通報して非表示にする
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* ピン絞り込み画面（モード＋🅿️/🐕＋国×季節・自然現象＆「他の季節も見る」切替） */}
         {isModeSelectScreenOpen && (
@@ -3173,26 +3869,42 @@ export default function WapApp() {
                     </div>
                   </div>
 
-                  <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b' }}>ユーザー名</label>
+                  <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b' }}>ユーザー名（他ユーザーと被らない一意の名前・2〜20文字）</label>
                   <input
                     type="text"
                     maxLength={20}
                     value={userName}
                     onChange={(e) => setUserName(e.target.value)}
-                    style={{ width: '100%', padding: '10px 12px', marginTop: '4px', marginBottom: '14px', borderRadius: '10px', border: '1px solid #cbd5e1', fontSize: '16px', fontWeight: 'bold', touchAction: 'manipulation' }}
+                    style={{ width: '100%', padding: '10px 12px', marginTop: '4px', marginBottom: '14px', borderRadius: '10px', border: '1px solid #cbd5e1', fontSize: '16px', fontWeight: 'bold', touchAction: 'manipulation', boxSizing: 'border-box' }}
                   />
                   <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b' }}>自己紹介</label>
                   <input
                     type="text"
                     value={userBio}
                     onChange={(e) => setUserBio(e.target.value)}
-                    style={{ width: '100%', padding: '10px 12px', marginTop: '4px', marginBottom: '20px', borderRadius: '10px', border: '1px solid #cbd5e1', fontSize: '16px', touchAction: 'manipulation' }}
+                    style={{ width: '100%', padding: '10px 12px', marginTop: '4px', marginBottom: '20px', borderRadius: '10px', border: '1px solid #cbd5e1', fontSize: '16px', touchAction: 'manipulation', boxSizing: 'border-box' }}
                   />
                   <div style={{ display: 'flex', gap: '8px' }}>
                     <button onClick={() => setOnboardingStep(2)} style={{ flex: 1, padding: '12px', background: '#f1f5f9', color: '#0f172a', fontWeight: 'bold', border: 'none', borderRadius: '12px', cursor: 'pointer' }}>
                       {t('back')}
                     </button>
-                    <button onClick={() => setOnboardingStep(4)} style={{ flex: 2, padding: '12px', background: PIN_BLUE_COLOR, color: '#fff', fontWeight: 'bold', border: 'none', borderRadius: '12px', cursor: 'pointer' }}>
+                    <button
+                      onClick={() => {
+                        const nameValidation = validateUniqueUserName(userName, spots, friendsList);
+                        if (!nameValidation.ok) {
+                          showWarning(nameValidation.reason);
+                          return;
+                        }
+                        const bioCheck = checkSpamAndInappropriateContent(userBio);
+                        if (bioCheck.isViolating) {
+                          showWarning(bioCheck.reason);
+                          return;
+                        }
+                        setUserName(nameValidation.normalizedName);
+                        setOnboardingStep(4);
+                      }}
+                      style={{ flex: 2, padding: '12px', background: PIN_BLUE_COLOR, color: '#fff', fontWeight: 'bold', border: 'none', borderRadius: '12px', cursor: 'pointer' }}
+                    >
                       {t('next')}
                     </button>
                   </div>
@@ -3259,7 +3971,8 @@ export default function WapApp() {
               <h3 style={{ margin: '0 0 8px 0', fontSize: '16px', fontWeight: '900', color: PIN_BLUE_COLOR }}>位置情報のアクセスがオフです</h3>
               <p style={{ fontSize: '12px', color: '#475569', lineHeight: '1.6', margin: '0 0 16px 0', textAlign: 'left' }}>
                 現在地ボタンを使用するには、お使いのスマホまたはブラウザの設定から位置情報のアクセスを許可してください。<br/><br/>
-                利用目的: {IOS_INFO_PLIST_DESCRIPTIONS.NSLocationWhenInUseUsageDescription}<br/><br/>
+                利用目的: {IOS_INFO_PLIST_DESCRIPTIONS.NSLocationWhenInUseUsageDescription}<br/>
+                ※バックグラウンドでの継続的な位置情報追跡や第三者への販売・提供は一切行いません。<br/><br/>
                 ・<b>iPhone (Safari):</b> アドレスバー左側の「aA」または「🔒」アイコン ＞「Webサイトの設定」＞「位置情報」を「許可」に変更<br/>
                 ・<b>Android (Chrome):</b> アドレスバーの鍵マーク ＞「権限」＞「位置情報」を許可
               </p>
@@ -3298,13 +4011,13 @@ export default function WapApp() {
                 </div>
               </div>
 
-              <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b' }}>ユーザー名</label>
+              <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b' }}>ユーザー名（重複不可・2〜20文字）</label>
               <input
                 type="text"
                 maxLength={20}
                 value={userName}
                 onChange={(e) => setUserName(e.target.value)}
-                style={{ width: '100%', padding: '10px', marginTop: '4px', marginBottom: '12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '16px', fontWeight: 'bold', touchAction: 'manipulation' }}
+                style={{ width: '100%', padding: '10px', marginTop: '4px', marginBottom: '12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '16px', fontWeight: 'bold', touchAction: 'manipulation', boxSizing: 'border-box' }}
               />
 
               <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b' }}>自己紹介</label>
@@ -3312,19 +4025,12 @@ export default function WapApp() {
                 type="text"
                 value={userBio}
                 onChange={(e) => setUserBio(e.target.value)}
-                style={{ width: '100%', padding: '10px', marginTop: '4px', marginBottom: '20px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '16px', touchAction: 'manipulation' }}
+                style={{ width: '100%', padding: '10px', marginTop: '4px', marginBottom: '20px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '16px', touchAction: 'manipulation', boxSizing: 'border-box' }}
               />
 
               <button
                 onClick={() => {
-                  const checkName = checkSpamAndInappropriateContent(userName);
-                  const checkBio = checkSpamAndInappropriateContent(userBio);
-                  if (checkName.isViolating || checkBio.isViolating) {
-                    showWarning(checkName.reason || checkBio.reason);
-                    return;
-                  }
-                  setIsEditProfileOpen(false);
-                  showToast('✨ プロフィールを更新しました！');
+                  handleSaveProfileWithValidation(true);
                 }}
                 style={{ width: '100%', padding: '12px', background: themeAccent, color: '#fff', border: 'none', borderRadius: '12px', fontWeight: 'bold', fontSize: '13px', cursor: 'pointer' }}
               >
@@ -3338,7 +4044,7 @@ export default function WapApp() {
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 9000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px' }}>
             <div style={{ background: '#ffffff', color: '#0f172a', borderRadius: '24px', maxWidth: '340px', width: '100%', padding: '28px 20px', textAlign: 'center', boxShadow: '0 20px 50px rgba(0,0,0,0.3)' }}>
               <h3 style={{ margin: '0 0 6px 0', fontSize: '18px', fontWeight: '900', color: PIN_BLUE_COLOR }}>{t('myQrCode')}</h3>
-              <p style={{ margin: '0 0 20px 0', fontSize: '12px', color: '#64748b' }}>このQRコードを読み取ってもらうと、かんたんにフレンドになれます！</p>
+              <p style={{ margin: '0 0 20px 0', fontSize: '12px', color: '#64748b' }}>このQRコードを読み取ってもらうか、フレンドIDを伝えてつながろう！</p>
               <div style={{ width: '200px', height: '200px', margin: '0 auto 16px auto', background: '#ffffff', borderRadius: '16px', border: '2px solid #e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '10px', boxSizing: 'border-box', position: 'relative' }}>
                 <div
                   ref={(node) => {
@@ -3364,18 +4070,18 @@ export default function WapApp() {
               </div>
 
               <div style={{ fontSize: '12px', fontWeight: 'bold', color: '#0f172a', marginBottom: '16px' }}>
-                ID: {userName}
+                フレンドID: {userName}
               </div>
 
               <div style={{ display: 'flex', gap: '8px' }}>
                 <button
                   onClick={() => {
-                    navigator.clipboard?.writeText(`wap-friend://${userName}`);
-                    showToast('📋 フレンドリンクをコピーしました！');
+                    navigator.clipboard?.writeText(userName);
+                    showToast('📋 フレンドIDをコピーしました！');
                   }}
                   style={{ flex: 1, padding: '10px', background: '#f1f5f9', color: '#0f172a', border: 'none', borderRadius: '10px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer' }}
                 >
-                  リンクコピー
+                  IDをコピー
                 </button>
                 <button
                   onClick={() => setIsMyQrOpen(false)}
@@ -3392,20 +4098,20 @@ export default function WapApp() {
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.85)', zIndex: 9000, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '20px', color: '#fff' }}>
             <div style={{ width: '100%', maxWidth: '340px', background: '#0f172a', borderRadius: '24px', padding: '24px', textAlign: 'center', boxShadow: '0 25px 60px rgba(0,0,0,0.6)', border: '1px solid rgba(255,255,255,0.1)' }}>
               <h3 style={{ margin: '0 0 6px 0', fontSize: '18px', fontWeight: '900', color: '#38bdf8' }}>{t('scanQrCode')}</h3>
-              <p style={{ margin: '0 0 16px 0', fontSize: '12px', color: '#94a3b8' }}>相手の画面のQRコードをカメラに向けてください</p>
+              <p style={{ margin: '0 0 12px 0', fontSize: '12px', color: '#94a3b8' }}>QRコードを読み取るか、下のID手入力で追加できます</p>
 
               {scannerError && (
-                <div style={{ fontSize: '11px', color: '#f43f5e', background: 'rgba(244,63,94,0.15)', padding: '8px', borderRadius: '8px', marginBottom: '12px', lineHeight: '1.4' }}>
+                <div style={{ fontSize: '11px', color: '#f43f5e', background: 'rgba(244,63,94,0.15)', padding: '8px', borderRadius: '8px', marginBottom: '10px', lineHeight: '1.4' }}>
                   {scannerError}
                 </div>
               )}
 
-              <div style={{ width: '240px', height: '240px', margin: '0 auto 16px auto', border: '2px solid #38bdf8', borderRadius: '20px', overflow: 'hidden', background: '#000', position: 'relative' }}>
+              <div style={{ width: '210px', height: '210px', margin: '0 auto 12px auto', border: '2px solid #38bdf8', borderRadius: '20px', overflow: 'hidden', background: '#000', position: 'relative' }}>
                 <div ref={scannerRef} style={{ width: '100%', height: '100%' }}></div>
               </div>
 
-              <div style={{ marginBottom: '16px' }}>
-                <label style={{ display: 'inline-block', padding: '8px 16px', background: PIN_BLUE_COLOR, color: '#fff', borderRadius: '20px', fontSize: '12px', fontWeight: 'bold', cursor: 'pointer' }}>
+              <div style={{ marginBottom: '12px' }}>
+                <label style={{ display: 'inline-block', padding: '7px 14px', background: PIN_BLUE_COLOR, color: '#fff', borderRadius: '20px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}>
                   📁 保存したQR画像ファイルから読み取る
                   <input
                     type="file"
@@ -3443,9 +4149,30 @@ export default function WapApp() {
                 </label>
               </div>
 
+              {/* フレンドコード（ID）手入力追加 */}
+              <div style={{ background: 'rgba(255,255,255,0.08)', padding: '10px', borderRadius: '12px', marginBottom: '12px', textAlign: 'left' }}>
+                <div style={{ fontSize: '11px', fontWeight: 'bold', color: '#cbd5e1', marginBottom: '6px' }}>⌨️ フレンドID（ユーザー名）を手入力で追加</div>
+                <div style={{ display: 'flex', gap: '6px' }}>
+                  <input
+                    type="text"
+                    placeholder="相手のユーザー名を入力"
+                    value={manualFriendIdInput}
+                    onChange={(e) => setManualFriendIdInput(e.target.value)}
+                    style={{ flex: 1, padding: '8px 10px', borderRadius: '8px', border: '1px solid #475569', background: '#1e293b', color: '#fff', fontSize: '13px', outline: 'none' }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleAddFriendById(manualFriendIdInput)}
+                    style={{ padding: '8px 12px', background: '#10b981', color: '#fff', border: 'none', borderRadius: '8px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer', flexShrink: 0 }}
+                  >
+                    追加
+                  </button>
+                </div>
+              </div>
+
               <button
                 onClick={() => setIsScanQrOpen(false)}
-                style={{ width: '100%', padding: '12px', background: '#334155', color: '#fff', border: 'none', borderRadius: '12px', fontWeight: 'bold', fontSize: '13px', cursor: 'pointer' }}
+                style={{ width: '100%', padding: '11px', background: '#334155', color: '#fff', border: 'none', borderRadius: '12px', fontWeight: 'bold', fontSize: '13px', cursor: 'pointer' }}
               >
                 キャンセル
               </button>
@@ -3749,6 +4476,7 @@ export default function WapApp() {
                         (pos) => {
                           const lat = pos.coords.latitude;
                           const lon = pos.coords.longitude;
+                          setUserGpsCoords([lat, lon]);
                           setTargetCenter([lat, lon]);
                           setTargetZoom(15);
                           if (pendingUploads.length > 0) {
@@ -3831,6 +4559,9 @@ export default function WapApp() {
               <div style={{ display: 'flex', flexDirection: 'column', width: '100%' }}>
                 {timelineSpots.map((spot) => {
                   const isCommentsOpen = openCommentsForSpot[spot.id] || false;
+                  const visibleComments = (spot.comments || []).filter((c) => isCommentVisibleForUser(c));
+                  const distBadge = getSpotDistanceBadgeText(spot);
+
                   return (
                     <div
                       key={spot.id}
@@ -3841,9 +4572,11 @@ export default function WapApp() {
                     >
                       <div style={{ flex: 1, width: '100%', height: '100%', position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                         {spot.fileType === 'video' ? (
-                          <div style={{ width: '100%', height: '100%', position: 'relative' }}>
-                            <video src={spot.fileUrl} autoPlay loop muted={false} playsInline style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                          </div>
+                          <TimelineAutoVideo
+                            src={spot.fileUrl}
+                            isMuted={isTimelineMuted}
+                            onToggleMute={() => setIsTimelineMuted((prev) => !prev)}
+                          />
                         ) : (
                           <img
                             src={resolveMediaSrc(spot.fileUrl, spot.thumbUrl)}
@@ -3856,7 +4589,7 @@ export default function WapApp() {
                       </div>
 
                       <div style={{ position: 'absolute', bottom: '110px', left: '16px', right: '85px', color: '#fff', pointerEvents: 'auto', touchAction: 'manipulation' }} onClick={(e) => e.stopPropagation()}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px', flexWrap: 'wrap' }}>
                           <div style={{ width: '36px', height: '36px', borderRadius: '50%', background: PIN_BLUE_COLOR, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'bold' }}>
                             {spot.userName.charAt(0)}
                           </div>
@@ -3864,10 +4597,31 @@ export default function WapApp() {
                             <div style={{ fontSize: '14px', fontWeight: 'bold' }}>{spot.userName}</div>
                             <div style={{ fontSize: '11px', color: '#94a3b8' }}>
                               📍 {spot.cityName}
+                              {distBadge ? ` (${distBadge})` : ''}
                               {spot.hasParking ? ' | 🅿️ 駐車場あり' : ''}
                               {spot.isPetFriendly ? ' | 🐕 ペットOK' : ''}
                             </div>
                           </div>
+                          {spot.userId !== 'me' && (
+                            <div style={{ display: 'flex', gap: '6px', marginLeft: 'auto' }}>
+                              <button
+                                type="button"
+                                onClick={() => openReportModalForSpot(spot)}
+                                style={{ background: 'rgba(239,68,68,0.22)', color: '#fecaca', border: '1px solid rgba(248,113,113,0.45)', borderRadius: '8px', padding: '3px 8px', fontSize: '10px', fontWeight: 'bold', cursor: 'pointer' }}
+                              >
+                                🚨 通報
+                              </button>
+                              {spot.userId !== 'user-official' && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleBlockUser(spot.userId)}
+                                  style={{ background: 'rgba(15,23,42,0.75)', color: '#e2e8f0', border: '1px solid rgba(148,163,184,0.45)', borderRadius: '8px', padding: '3px 8px', fontSize: '10px', fontWeight: 'bold', cursor: 'pointer' }}
+                                >
+                                  🚫 ブロック
+                                </button>
+                              )}
+                            </div>
+                          )}
                         </div>
                         <h3 style={{ margin: '0 0 4px 0', fontSize: '16px', fontWeight: 'bold' }}>{spot.title}</h3>
                         <p style={{ margin: '0 0 6px 0', fontSize: '12px', color: '#cbd5e1', lineHeight: '1.4' }}>{spot.description}</p>
@@ -3896,7 +4650,7 @@ export default function WapApp() {
                           style={{ background: 'transparent', border: 'none', color: '#fff', fontSize: '24px', cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px', touchAction: 'manipulation' }}
                         >
                           <span>💬</span>
-                          <span style={{ fontSize: '11px', fontWeight: 'bold' }}>{spot.comments?.length || 0}</span>
+                          <span style={{ fontSize: '11px', fontWeight: 'bold' }}>{visibleComments.length}</span>
                         </button>
                       </div>
 
@@ -3905,24 +4659,47 @@ export default function WapApp() {
                           <div style={{ background: '#ffffff', color: '#0f172a', width: '100%', maxHeight: '65vh', borderTopLeftRadius: '24px', borderTopRightRadius: '24px', display: 'flex', flexDirection: 'column', boxShadow: '0 -10px 40px rgba(0,0,0,0.3)', padding: '16px', boxSizing: 'border-box', touchAction: 'pan-y' }} onClick={(e) => e.stopPropagation()}>
                             <div style={{ width: '40px', height: '4px', background: '#cbd5e1', borderRadius: '2px', alignSelf: 'center', marginBottom: '12px' }}></div>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-                              <h3 style={{ margin: 0, fontSize: '15px', fontWeight: '900', color: '#0f172a' }}>{spot.comments?.length || 0}件のコメント</h3>
+                              <h3 style={{ margin: 0, fontSize: '15px', fontWeight: '900', color: '#0f172a' }}>{visibleComments.length}件のコメント</h3>
                               <button onClick={() => setOpenCommentsForSpot(prev => ({ ...prev, [spot.id]: false }))} style={{ background: 'transparent', border: 'none', fontSize: '18px', cursor: 'pointer', color: '#64748b', touchAction: 'manipulation' }}>✕</button>
                             </div>
 
                             <div className="scrollable-content" style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '14px', paddingBottom: '12px', touchAction: 'pan-y', WebkitOverflowScrolling: 'touch' }}>
-                              {spot.comments && spot.comments.length > 0 ? (
-                                spot.comments.map(c => (
-                                  <div key={c.id} style={{ display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
-                                    <div style={{ width: '32px', height: '32px', borderRadius: '50%', background: PIN_BLUE_COLOR, color: '#fff', fontSize: '13px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'bold', flexShrink: 0 }}>
-                                      {c.userName.charAt(0)}
+                              {visibleComments.length > 0 ? (
+                                visibleComments.map(c => {
+                                  const isMyComment = c.userId === 'me' || c.userName === userName;
+                                  return (
+                                    <div key={c.id} style={{ display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
+                                      <div style={{ width: '32px', height: '32px', borderRadius: '50%', background: PIN_BLUE_COLOR, color: '#fff', fontSize: '13px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'bold', flexShrink: 0 }}>
+                                        {c.userName.charAt(0)}
+                                      </div>
+                                      <div style={{ flex: 1, minWidth: 0 }}>
+                                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', marginBottom: '2px' }}>
+                                          <span style={{ fontSize: '12px', fontWeight: 'bold', color: '#64748b' }}>{c.userName}</span>
+                                          {!isMyComment && (
+                                            <div style={{ display: 'flex', gap: '4px', flexShrink: 0 }}>
+                                              <button
+                                                type="button"
+                                                onClick={() => openReportModalForComment(spot.id, c)}
+                                                style={{ background: '#fef2f2', color: '#ef4444', border: '1px solid #fecaca', borderRadius: '6px', padding: '2px 6px', fontSize: '10px', fontWeight: 'bold', cursor: 'pointer' }}
+                                              >
+                                                🚨 通報
+                                              </button>
+                                              <button
+                                                type="button"
+                                                onClick={() => handleBlockUser(c.userId || c.userName)}
+                                                style={{ background: '#f1f5f9', color: '#475569', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '2px 6px', fontSize: '10px', fontWeight: 'bold', cursor: 'pointer' }}
+                                              >
+                                                🚫 ブロック
+                                              </button>
+                                            </div>
+                                          )}
+                                        </div>
+                                        <div style={{ fontSize: '13px', color: '#0f172a', lineHeight: '1.4', wordBreak: 'break-word' }}>{c.text}</div>
+                                        <div style={{ fontSize: '10px', color: '#94a3b8', marginTop: '2px' }}>{c.createdAt}</div>
+                                      </div>
                                     </div>
-                                    <div style={{ flex: 1 }}>
-                                      <div style={{ fontSize: '12px', fontWeight: 'bold', color: '#64748b', marginBottom: '2px' }}>{c.userName}</div>
-                                      <div style={{ fontSize: '13px', color: '#0f172a', lineHeight: '1.4' }}>{c.text}</div>
-                                      <div style={{ fontSize: '10px', color: '#94a3b8', marginTop: '2px' }}>{c.createdAt}</div>
-                                    </div>
-                                  </div>
-                                ))
+                                  );
+                                })
                               ) : (
                                 <div style={{ textAlign: 'center', padding: '40px', color: '#94a3b8', fontSize: '12px' }}>コメントはまだありません。最初のコメントを投稿しよう！</div>
                               )}
@@ -3964,31 +4741,35 @@ export default function WapApp() {
           {currentTab === 'ranking' && (
             <div className="scrollable-content" style={{ flex: 1, overflowY: 'auto', padding: '16px', paddingBottom: '90px', background: '#ffffff', touchAction: 'pan-y', boxSizing: 'border-box' }}>
               <h2 style={{ fontSize: '16px', fontWeight: 'bold', marginBottom: '12px' }}>🏆 {t('ranking')}</h2>
-              {rankingSpots.map((s, i) => (
-                <div key={s.id} onClick={() => handleOpenSpot(s)} style={{ padding: '12px', borderBottom: '1px solid #e2e8f0', display: 'flex', gap: '12px', alignItems: 'center', cursor: 'pointer' }}>
-                  <span style={{ fontSize: '16px', fontWeight: 'bold', width: '24px' }}>#{i + 1}</span>
-                  <div style={{ width: '50px', height: '50px', borderRadius: '8px', overflow: 'hidden', background: '#000', flexShrink: 0 }}>
-                    {s.fileType === 'video' ? (
-                      <video src={s.fileUrl} autoPlay loop muted playsInline style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                    ) : (
-                      <img
-                        src={resolveMediaSrc(s.thumbUrl, s.fileUrl)}
-                        alt={s.title}
-                        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                      />
-                    )}
-                  </div>
-                  <div style={{ flex: 1 }}>
-                    <div style={{ fontSize: '14px', fontWeight: 'bold' }}>{s.title}</div>
-                    <div style={{ fontSize: '11px', color: '#64748b' }}>
-                      📍 {s.cityName}
-                      {s.hasParking ? ' | 🅿️ 駐車場あり' : ''}
-                      {s.isPetFriendly ? ' | 🐕 ペットOK' : ''}
-                      {' | 👀 '}{s.viewsCount}{' | ❤️ '}{s.savedCount}
+              {rankingSpots.map((s, i) => {
+                const distBadge = getSpotDistanceBadgeText(s);
+                return (
+                  <div key={s.id} onClick={() => handleOpenSpot(s)} style={{ padding: '12px', borderBottom: '1px solid #e2e8f0', display: 'flex', gap: '12px', alignItems: 'center', cursor: 'pointer' }}>
+                    <span style={{ fontSize: '16px', fontWeight: 'bold', width: '24px' }}>#{i + 1}</span>
+                    <div style={{ width: '50px', height: '50px', borderRadius: '8px', overflow: 'hidden', background: '#000', flexShrink: 0 }}>
+                      {s.fileType === 'video' ? (
+                        <video src={s.fileUrl} autoPlay loop muted playsInline style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                      ) : (
+                        <img
+                          src={resolveMediaSrc(s.thumbUrl, s.fileUrl)}
+                          alt={s.title}
+                          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                        />
+                      )}
+                    </div>
+                    <div style={{ flex: 1 }}>
+                      <div style={{ fontSize: '14px', fontWeight: 'bold' }}>{s.title}</div>
+                      <div style={{ fontSize: '11px', color: '#64748b' }}>
+                        📍 {s.cityName}
+                        {distBadge ? ` (${distBadge})` : ''}
+                        {s.hasParking ? ' | 🅿️ 駐車場あり' : ''}
+                        {s.isPetFriendly ? ' | 🐕 ペットOK' : ''}
+                        {' | 👀 '}{s.viewsCount}{' | ❤️ '}{s.savedCount}
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
 
@@ -4101,6 +4882,18 @@ export default function WapApp() {
 
               {profileSubTab === 'timeline' && (
                 <div style={{ background: '#f8fafc', borderRadius: '16px', padding: '16px', border: '1px solid #e2e8f0', position: 'relative' }}>
+                  {/* 旅のログ カレンダー月間サマリー */}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '8px', marginBottom: '12px' }}>
+                    <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '8px 10px', textAlign: 'center' }}>
+                      <div style={{ fontSize: '10px', color: '#64748b', fontWeight: 'bold' }}>📸 {calendarYear}年{calendarMonth}月の投稿数</div>
+                      <div style={{ fontSize: '16px', fontWeight: '900', color: PIN_BLUE_COLOR }}>{monthlyLogSummary.postCount}件</div>
+                    </div>
+                    <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '8px 10px', textAlign: 'center' }}>
+                      <div style={{ fontSize: '10px', color: '#64748b', fontWeight: 'bold' }}>🌍 記録した国・エリア数</div>
+                      <div style={{ fontSize: '16px', fontWeight: '900', color: '#10b981' }}>{monthlyLogSummary.countryCount}カ国</div>
+                    </div>
+                  </div>
+
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', gap: '6px' }}>
                     <button
                       type="button"
@@ -4277,13 +5070,32 @@ export default function WapApp() {
               )}
 
               {profileSubTab === 'friends' && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <span style={{ fontSize: '13px', fontWeight: 'bold' }}>👥 フレンド ({friendsList.length})</span>
                     <button onClick={() => setIsScanQrOpen(true)} style={{ background: PIN_BLUE_COLOR, color: '#fff', border: 'none', borderRadius: '8px', padding: '4px 10px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}>
-                      + 追加する
+                      📷 QR / ID追加
                     </button>
                   </div>
+
+                  {/* フレンドコード（ID）手入力フォーム */}
+                  <div style={{ display: 'flex', gap: '6px', background: '#f8fafc', padding: '8px', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
+                    <input
+                      type="text"
+                      placeholder="⌨️ フレンドID（ユーザー名）を入力して追加"
+                      value={manualFriendIdInput}
+                      onChange={(e) => setManualFriendIdInput(e.target.value)}
+                      style={{ flex: 1, padding: '7px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#ffffff', color: '#0f172a', fontSize: '13px', outline: 'none' }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleAddFriendById(manualFriendIdInput)}
+                      style={{ padding: '7px 12px', background: '#10b981', color: '#fff', border: 'none', borderRadius: '8px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer', flexShrink: 0 }}
+                    >
+                      追加
+                    </button>
+                  </div>
+
                   {friendsList.map((f) => (
                     <div
                       key={f.id}
@@ -4301,8 +5113,8 @@ export default function WapApp() {
                     </div>
                   ))}
                   {friendsList.length === 0 && (
-                    <div style={{ textAlign: 'center', padding: '30px', color: '#64748b', fontSize: '12px' }}>
-                      まだフレンドがいません。QRコードから追加しよう！ 📱
+                    <div style={{ textAlign: 'center', padding: '24px', color: '#64748b', fontSize: '12px' }}>
+                      まだフレンドがいません。QRコードまたはID手入力で追加しよう！ 📱
                     </div>
                   )}
                 </div>
@@ -4491,6 +5303,7 @@ export default function WapApp() {
                       setSpots([]);
                       setBlockedUsers([]);
                       setReportedSpotIds([]);
+                      setReportedCommentIds([]);
                       setIsOnboarding(true);
                       setIsSettingsOpen(false);
                       showToast('🗑️ アカウントを削除しました');
@@ -4543,24 +5356,45 @@ export default function WapApp() {
         {/* 詳細モーダル */}
         {selectedSpot && (
           <div className="scrollable-content" style={{ position: 'fixed', inset: 0, background: '#ffffff', color: '#0f172a', zIndex: 2000, display: 'flex', flexDirection: 'column', overflowY: 'auto', boxSizing: 'border-box', touchAction: 'pan-y', paddingBottom: '90px' }}>
-            <div style={{ height: '48px', padding: '0 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #e2e8f0', position: 'sticky', top: 0, background: '#ffffff', zIndex: 10, boxSizing: 'border-box' }}>
-              <button onClick={() => setSelectedSpot(null)} style={{ background: 'transparent', border: 'none', fontSize: '16px', fontWeight: 'bold', cursor: 'pointer' }}>
+            <div style={{ height: '48px', padding: '0 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #e2e8f0', position: 'sticky', top: 0, background: '#ffffff', zIndex: 10, boxSizing: 'border-box', gap: '6px' }}>
+              <button onClick={() => setSelectedSpot(null)} style={{ background: 'transparent', border: 'none', fontSize: '15px', fontWeight: 'bold', cursor: 'pointer', flexShrink: 0 }}>
                 ← 戻る
               </button>
-              <div style={{ display: 'flex', gap: '8px' }}>
-                <button
-                  onClick={() => handleReportSpot(selectedSpot.id)}
-                  style={{ background: '#fef2f2', color: '#ef4444', border: '1px solid #fee2e2', borderRadius: '8px', padding: '4px 8px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}
-                >
-                  {t('reportSpot')}
-                </button>
-                {selectedSpot.userId !== 'me' && selectedSpot.userId !== 'user-official' && (
-                  <button
-                    onClick={() => handleBlockUser(selectedSpot.userId)}
-                    style={{ background: '#f1f5f9', color: '#64748b', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '4px 8px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}
-                  >
-                    {t('blockUser')}
-                  </button>
+              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                {selectedSpot.userId === 'me' ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => handleStartEditMySpot(selectedSpot)}
+                      style={{ background: '#e0f2fe', color: PIN_BLUE_COLOR, border: '1px solid #bae6fd', borderRadius: '8px', padding: '4px 10px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}
+                    >
+                      ✏️ 編集
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteMySpot(selectedSpot.id)}
+                      style={{ background: '#fef2f2', color: '#ef4444', border: '1px solid #fecaca', borderRadius: '8px', padding: '4px 10px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}
+                    >
+                      🗑️ 削除
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      onClick={() => openReportModalForSpot(selectedSpot)}
+                      style={{ background: '#fef2f2', color: '#ef4444', border: '1px solid #fee2e2', borderRadius: '8px', padding: '4px 8px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}
+                    >
+                      {t('reportSpot')}
+                    </button>
+                    {selectedSpot.userId !== 'user-official' && (
+                      <button
+                        onClick={() => handleBlockUser(selectedSpot.userId)}
+                        style={{ background: '#f1f5f9', color: '#64748b', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '4px 8px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}
+                      >
+                        {t('blockUser')}
+                      </button>
+                    )}
+                  </>
                 )}
               </div>
             </div>
@@ -4593,6 +5427,18 @@ export default function WapApp() {
                   <div style={{ position: 'absolute', bottom: '10px', background: 'rgba(0,0,0,0.6)', color: '#fff', padding: '4px 10px', borderRadius: '12px', fontSize: '11px', fontWeight: 'bold' }}>
                     📷 {activeMediaIndex + 1} / {selectedSpot.mediaList.length} (タップして次の写真へ)
                   </div>
+                )}
+              </div>
+
+              {/* 現在地・マップ中心からの距離＆場所バッジ */}
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px', background: '#f8fafc', padding: '8px 12px', borderRadius: '12px', border: '1px solid #e2e8f0', marginBottom: '10px', fontSize: '12px' }}>
+                <span style={{ fontWeight: 'bold', color: '#0f172a' }}>
+                  📍 {selectedSpot.cityName} ・ 投稿者: {selectedSpot.userName}
+                </span>
+                {getSpotDistanceBadgeText(selectedSpot) && (
+                  <span style={{ background: '#e0f2fe', color: PIN_BLUE_COLOR, padding: '3px 9px', borderRadius: '10px', fontWeight: '900', fontSize: '11px' }}>
+                    📏 {getSpotDistanceBadgeText(selectedSpot)}
+                  </span>
                 )}
               </div>
 
@@ -4687,30 +5533,69 @@ export default function WapApp() {
               )}
 
               <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: '16px', marginBottom: '20px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-                  <h3 style={{ fontSize: '14px', fontWeight: 'bold', margin: 0 }}>
-                    💬 コメント ({selectedSpot.comments?.length || 0})
-                  </h3>
-                  {replyTargetUser && (
-                    <span onClick={() => setReplyTargetUser(null)} style={{ color: '#ef4444', fontSize: '11px', cursor: 'pointer' }}>返信先: @{replyTargetUser} (解除 ✕)</span>
-                  )}
-                </div>
+                {(() => {
+                  const visibleDetailComments = (selectedSpot.comments || []).filter((c) => isCommentVisibleForUser(c));
+                  return (
+                    <>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+                        <h3 style={{ fontSize: '14px', fontWeight: 'bold', margin: 0 }}>
+                          💬 コメント ({visibleDetailComments.length})
+                        </h3>
+                        {replyTargetUser && (
+                          <span onClick={() => setReplyTargetUser(null)} style={{ color: '#ef4444', fontSize: '11px', cursor: 'pointer' }}>返信先: @{replyTargetUser} (解除 ✕)</span>
+                        )}
+                      </div>
 
-                <div className="scrollable-content" style={{ maxHeight: '140px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '12px', touchAction: 'pan-y' }}>
-                  {selectedSpot.comments?.map((c) => (
-                    <div
-                      key={c.id}
-                      onClick={() => setReplyTargetUser(c.userName)}
-                      style={{ background: replyTargetUser === c.userName ? '#e0f2fe' : '#f8fafc', padding: '8px 12px', borderRadius: '8px', border: '1px solid #e2e8f0', cursor: 'pointer' }}
-                    >
-                      <div style={{ fontSize: '11px', fontWeight: 'bold', color: PIN_BLUE_COLOR, marginBottom: '2px' }}>{c.userName} (タップして返信)</div>
-                      <div style={{ fontSize: '12px', color: '#334155' }}>{c.text}</div>
-                    </div>
-                  ))}
-                  {(!selectedSpot.comments || selectedSpot.comments.length === 0) && (
-                    <div style={{ fontSize: '11px', color: '#64748b' }}>コメントはまだありません</div>
-                  )}
-                </div>
+                      <div className="scrollable-content" style={{ maxHeight: '180px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '12px', touchAction: 'pan-y' }}>
+                        {visibleDetailComments.map((c) => {
+                          const isMyComment = c.userId === 'me' || c.userName === userName;
+                          return (
+                            <div
+                              key={c.id}
+                              style={{ background: replyTargetUser === c.userName ? '#e0f2fe' : '#f8fafc', padding: '8px 12px', borderRadius: '8px', border: '1px solid #e2e8f0' }}
+                            >
+                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', marginBottom: '2px' }}>
+                                <span
+                                  onClick={() => setReplyTargetUser(c.userName)}
+                                  style={{ fontSize: '11px', fontWeight: 'bold', color: PIN_BLUE_COLOR, cursor: 'pointer' }}
+                                >
+                                  {c.userName} (タップして返信)
+                                </span>
+                                {!isMyComment && (
+                                  <div style={{ display: 'flex', gap: '4px' }}>
+                                    <button
+                                      type="button"
+                                      onClick={() => openReportModalForComment(selectedSpot.id, c)}
+                                      style={{ background: '#fef2f2', color: '#ef4444', border: '1px solid #fecaca', borderRadius: '6px', padding: '2px 6px', fontSize: '10px', fontWeight: 'bold', cursor: 'pointer' }}
+                                    >
+                                      🚨 通報
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleBlockUser(c.userId || c.userName)}
+                                      style={{ background: '#f1f5f9', color: '#475569', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '2px 6px', fontSize: '10px', fontWeight: 'bold', cursor: 'pointer' }}
+                                    >
+                                      🚫 ブロック
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                              <div
+                                onClick={() => setReplyTargetUser(c.userName)}
+                                style={{ fontSize: '12px', color: '#334155', cursor: 'pointer' }}
+                              >
+                                {c.text}
+                              </div>
+                            </div>
+                          );
+                        })}
+                        {visibleDetailComments.length === 0 && (
+                          <div style={{ fontSize: '11px', color: '#64748b' }}>コメントはまだありません</div>
+                        )}
+                      </div>
+                    </>
+                  );
+                })()}
                 <div style={{ display: 'flex', gap: '8px' }}>
                   <input
                     type="text"
