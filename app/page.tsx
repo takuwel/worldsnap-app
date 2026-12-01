@@ -93,6 +93,35 @@ function extractMonthFromDateString(raw: any): number | null {
   return null;
 }
 
+function encodeCompactTransferCode(obj: unknown): string {
+  const jsonStr = JSON.stringify(obj);
+  const utf8Bytes = new TextEncoder().encode(jsonStr);
+  let binary = '';
+  for (let i = 0; i < utf8Bytes.length; i++) {
+    binary += String.fromCharCode(utf8Bytes[i]);
+  }
+  const base64 = btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return `WAP1-${base64}`;
+}
+
+function decodeCompactTransferCode(input: string): any {
+  const cleaned = input.trim();
+  if (cleaned.startsWith('WAP1-')) {
+    let b64 = cleaned.slice(5).replace(/-/g, '+').replace(/_/g, '/');
+    while (b64.length % 4 !== 0) {
+      b64 += '=';
+    }
+    const binary = atob(b64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    const jsonStr = new TextDecoder().decode(bytes);
+    return JSON.parse(jsonStr);
+  }
+  return JSON.parse(cleaned);
+}
+
 function calculateDistanceKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const toRad = (deg: number) => (deg * Math.PI) / 180;
   const R = 6371;
@@ -450,18 +479,6 @@ function inferSpotSeasonalTags(spot: Spot): string[] {
   return matched;
 }
 
-function doesSpotMatchBaseMapSeason(spot: Spot, targetSeason: SeasonKey, countryCode: string): boolean {
-  if (spot.season === targetSeason) return true;
-  const spotTags = inferSpotSeasonalTags(spot);
-  const seasonCandidateLabels = new Set(
-    getTagsForCountryAndSeason(countryCode, targetSeason).map((t) => t.label)
-  );
-  if (spotTags.some((lbl) => seasonCandidateLabels.has(lbl))) return true;
-  const monthNum = extractMonthFromDateString(spot.createdAt);
-  if (monthNum && getSeasonFromMonth(monthNum, countryCode) === targetSeason) return true;
-  return false;
-}
-
 const MAJOR_COUNTRY_LABEL_CODES = [
   'RU', 'CA', 'US', 'CN', 'BR', 'AU', 'IN', 'AR', 'KZ', 'DZ',
   'MX', 'ID', 'LY', 'IR', 'MN', 'PE', 'SA', 'SD', 'CD', 'ZA',
@@ -492,72 +509,18 @@ function getCountryFontSizePx(countryCode: string): number {
 const LOCALIZED_PLACE_LABELS: LocalizedPlaceLabel[] = [
   { id: 'hokkaido', lat: 43.4, lon: 142.4, minZoom: 6, names: { ja: '北海道', en: 'Hokkaido', ko: '홋카이도', zh: '北海道', zh_tw: '北海道' } },
   { id: 'sapporo', lat: 43.0618, lon: 141.3545, minZoom: 8, names: { ja: '札幌', en: 'Sapporo', ko: '삿포로', zh: '札幌', zh_tw: '札幌' } },
-  { id: 'aomori', lat: 40.82, lon: 140.74, minZoom: 7, names: { ja: '青森県', en: 'Aomori', ko: '아오모리', zh: '青森', zh_tw: '青森' } },
-  { id: 'miyagi', lat: 38.27, lon: 140.87, minZoom: 7, names: { ja: '宮城県・仙台', en: 'Miyagi / Sendai', ko: '미야기・센다이', zh: '宫城・仙台', zh_tw: '宮城・仙台' } },
-  { id: 'niigata', lat: 37.90, lon: 139.02, minZoom: 7, names: { ja: '新潟県', en: 'Niigata', ko: '니가타', zh: '新泻', zh_tw: '新潟' } },
-  { id: 'nagano', lat: 36.15, lon: 137.97, minZoom: 7, names: { ja: '長野県', en: 'Nagano', ko: '나가노', zh: '长野', zh_tw: '長野' } },
-  { id: 'ishikawa', lat: 36.59, lon: 136.63, minZoom: 7, names: { ja: '石川県・金沢', en: 'Ishikawa / Kanazawa', ko: '이시카와・가나자와', zh: '石川・金泽', zh_tw: '石川・金澤' } },
-  { id: 'tokyo', lat: 35.68, lon: 139.76, minZoom: 6, names: { ja: '東京都', en: 'Tokyo', ko: '도쿄', zh: '东京', zh_tw: '東京', fr: 'Tokyo', de: 'Tokio', es: 'Tokio', it: 'Tokyo', pt: 'Tóquio', ru: 'Токио', ar: 'طوكيو', hi: 'टोक्यो', th: 'โตเกียว', vi: 'Tokyo', id: 'Tokyo', ms: 'Tokyo', tl: 'Tokyo', tr: 'Tokyo', nl: 'Tokio', pl: 'Tokio', sv: 'Tokyo', uk: 'Токіо' } },
-  { id: 'kanagawa', lat: 35.44, lon: 139.35, minZoom: 8, names: { ja: '神奈川県・横浜', en: 'Kanagawa / Yokohama', ko: '가나가와・요코하마', zh: '神奈川・横滨', zh_tw: '神奈川・橫濱' } },
-  { id: 'chiba', lat: 35.55, lon: 140.25, minZoom: 8, names: { ja: '千葉県', en: 'Chiba', ko: '지바', zh: '千叶', zh_tw: '千葉' } },
-  { id: 'saitama', lat: 35.95, lon: 139.38, minZoom: 8, names: { ja: '埼玉県', en: 'Saitama', ko: '사이타마', zh: '埼玉', zh_tw: '埼玉' } },
-  { id: 'shizuoka', lat: 34.98, lon: 138.38, minZoom: 7, names: { ja: '静岡県', en: 'Shizuoka', ko: '시즈오카', zh: '静冈', zh_tw: '靜岡' } },
-  { id: 'aichi', lat: 35.18, lon: 136.91, minZoom: 7, names: { ja: '愛知県・名古屋', en: 'Aichi / Nagoya', ko: '아이치・나고야', zh: '爱知・名古屋', zh_tw: '愛知・名古屋' } },
-  { id: 'mie', lat: 34.55, lon: 136.50, minZoom: 8, names: { ja: '三重県・伊勢', en: 'Mie / Ise', ko: '미에・이세', zh: '三重・伊势', zh_tw: '三重・伊勢' } },
-  { id: 'shiga', lat: 35.25, lon: 136.12, minZoom: 8, names: { ja: '滋賀県・琵琶湖', en: 'Shiga / Lake Biwa', ko: '시가・비와호', zh: '滋贺・琵琶湖', zh_tw: '滋賀・琵琶湖' } },
+  { id: 'tokyo', lat: 35.68, lon: 139.76, minZoom: 6, names: { ja: '東京都', en: 'Tokyo', ko: '도쿄', zh: '东京', zh_tw: '東京' } },
   { id: 'kyoto', lat: 35.02, lon: 135.75, minZoom: 7, names: { ja: '京都府', en: 'Kyoto', ko: '교토', zh: '京都', zh_tw: '京都' } },
   { id: 'osaka', lat: 34.68, lon: 135.50, minZoom: 7, names: { ja: '大阪府', en: 'Osaka', ko: '오사카', zh: '大阪', zh_tw: '大阪' } },
-  { id: 'hyogo', lat: 34.85, lon: 134.85, minZoom: 8, names: { ja: '兵庫県・神戸', en: 'Hyogo / Kobe', ko: '효고・고베', zh: '兵库・神户', zh_tw: '兵庫・神戶' } },
-  { id: 'nara', lat: 34.45, lon: 135.85, minZoom: 8, names: { ja: '奈良県', en: 'Nara', ko: '나라', zh: '奈良', zh_tw: '奈良' } },
-  { id: 'wakayama', lat: 33.90, lon: 135.40, minZoom: 8, names: { ja: '和歌山県', en: 'Wakayama', ko: '와카야마', zh: '和歌山', zh_tw: '和歌山' } },
-  { id: 'hiroshima', lat: 34.40, lon: 132.46, minZoom: 7, names: { ja: '広島県', en: 'Hiroshima', ko: '히로시마', zh: '广岛', zh_tw: '廣島' } },
-  { id: 'kagawa', lat: 34.25, lon: 133.95, minZoom: 8, names: { ja: '香川県', en: 'Kagawa', ko: '가가와', zh: '香川', zh_tw: '香川' } },
-  { id: 'ehime', lat: 33.75, lon: 132.78, minZoom: 8, names: { ja: '愛媛県', en: 'Ehime', ko: '에히메', zh: '爱媛', zh_tw: '愛媛' } },
   { id: 'fukuoka', lat: 33.59, lon: 130.40, minZoom: 7, names: { ja: '福岡県', en: 'Fukuoka', ko: '후쿠오카', zh: '福冈', zh_tw: '福岡' } },
-  { id: 'kumamoto', lat: 32.79, lon: 130.74, minZoom: 8, names: { ja: '熊本県', en: 'Kumamoto', ko: '구마모토', zh: '熊本', zh_tw: '熊本' } },
-  { id: 'kagoshima', lat: 31.56, lon: 130.55, minZoom: 7, names: { ja: '鹿児島県', en: 'Kagoshima', ko: '가고시마', zh: '鹿儿岛', zh_tw: '鹿兒島' } },
   { id: 'okinawa', lat: 26.33, lon: 127.80, minZoom: 7, names: { ja: '沖縄県・那覇', en: 'Okinawa / Naha', ko: '오키나와・나하', zh: '冲绳・那霸', zh_tw: '沖繩・那霸' } },
-
   { id: 'seoul', lat: 37.5665, lon: 126.9780, minZoom: 6, names: { ja: 'ソウル', en: 'Seoul', ko: '서울', zh: '首尔', zh_tw: '首爾' } },
-  { id: 'busan', lat: 35.1796, lon: 129.0756, minZoom: 7, names: { ja: '釜山', en: 'Busan', ko: '부산', zh: '釜山', zh_tw: '釜山' } },
-  { id: 'jeju', lat: 33.4996, lon: 126.5312, minZoom: 7, names: { ja: '済州', en: 'Jeju', ko: '제주', zh: '济州', zh_tw: '濟州' } },
-  { id: 'beijing', lat: 39.9042, lon: 116.4074, minZoom: 6, names: { ja: '北京', en: 'Beijing', ko: '베이징', zh: '北京', zh_tw: '北京' } },
-  { id: 'shanghai', lat: 31.2304, lon: 121.4737, minZoom: 6, names: { ja: '上海', en: 'Shanghai', ko: '상하이', zh: '上海', zh_tw: '上海' } },
-  { id: 'hongkong', lat: 22.3193, lon: 114.1694, minZoom: 7, names: { ja: '香港', en: 'Hong Kong', ko: '홍콩', zh: '香港', zh_tw: '香港' } },
   { id: 'taipei', lat: 25.0330, lon: 121.5654, minZoom: 7, names: { ja: '台北', en: 'Taipei', ko: '타이베이', zh: '台北', zh_tw: '臺北' } },
-  { id: 'bangkok', lat: 13.7563, lon: 100.5018, minZoom: 6, names: { ja: 'バンコク', en: 'Bangkok', ko: '방콕', zh: '曼谷', zh_tw: '曼谷', th: 'กรุงเทพมหานคร' } },
-  { id: 'singapore', lat: 1.3521, lon: 103.8198, minZoom: 7, names: { ja: 'シンガポール', en: 'Singapore', ko: '싱가포르', zh: '新加坡', zh_tw: '新加坡' } },
-  { id: 'kualalumpur', lat: 3.1390, lon: 101.6869, minZoom: 7, names: { ja: 'クアラルンプール', en: 'Kuala Lumpur', ko: '쿠알라룸푸르', zh: '吉隆坡', zh_tw: '吉隆坡', ms: 'Kuala Lumpur' } },
-  { id: 'jakarta', lat: -6.2088, lon: 106.8456, minZoom: 6, names: { ja: 'ジャカルタ', en: 'Jakarta', ko: '자카르타', zh: '雅加达', zh_tw: '雅加達', id: 'Jakarta' } },
-  { id: 'bali', lat: -8.3405, lon: 115.0920, minZoom: 7, names: { ja: 'バリ島', en: 'Bali', ko: '발리', zh: '巴厘岛', zh_tw: '峇里島', id: 'Bali' } },
-  { id: 'manila', lat: 14.5995, lon: 120.9842, minZoom: 7, names: { ja: 'マニラ', en: 'Manila', ko: '마닐라', zh: '马尼拉', zh_tw: '馬尼拉', tl: 'Maynila' } },
-  { id: 'hanoi', lat: 21.0285, lon: 105.8542, minZoom: 7, names: { ja: 'ハノイ', en: 'Hanoi', ko: '하노이', zh: '河内', zh_tw: '河內', vi: 'Hà Nội' } },
-  { id: 'hochiminh', lat: 10.8231, lon: 106.6297, minZoom: 7, names: { ja: 'ホーチミン', en: 'Ho Chi Minh City', ko: '호치민', zh: '胡志明市', zh_tw: '胡志明市', vi: 'TP. Hồ Chí Minh' } },
-  { id: 'delhi', lat: 28.6139, lon: 77.2090, minZoom: 6, names: { ja: 'デリー', en: 'New Delhi', ko: '델리', zh: '德里', zh_tw: '德里', hi: 'नई दिल्ली' } },
-  { id: 'dubai', lat: 25.2048, lon: 55.2708, minZoom: 6, names: { ja: 'ドバイ', en: 'Dubai', ko: '두바이', zh: '迪拜', zh_tw: '杜拜', ar: 'دبي' } },
-
-  { id: 'london', lat: 51.5072, lon: -0.1276, minZoom: 6, names: { ja: 'ロンドン', en: 'London', ko: '런던', zh: '伦敦', zh_tw: '倫敦', fr: 'Londres', de: 'London', es: 'Londres', it: 'Londra', pt: 'Londres', ru: 'Лондон' } },
-  { id: 'paris', lat: 48.8566, lon: 2.3522, minZoom: 6, names: { ja: 'パリ', en: 'Paris', ko: '파리', zh: '巴黎', zh_tw: '巴黎', fr: 'Paris', de: 'Paris', es: 'París', it: 'Parigi', pt: 'Paris', ru: 'Париж' } },
-  { id: 'rome', lat: 41.9028, lon: 12.4964, minZoom: 6, names: { ja: 'ローマ', en: 'Rome', ko: '로마', zh: '罗马', zh_tw: '羅馬', it: 'Roma', fr: 'Rome', es: 'Roma' } },
-  { id: 'milan', lat: 45.4642, lon: 9.1900, minZoom: 7, names: { ja: 'ミラノ', en: 'Milan', ko: '밀라노', zh: '米兰', zh_tw: '米蘭', it: 'Milano' } },
-  { id: 'berlin', lat: 52.5200, lon: 13.4050, minZoom: 6, names: { ja: 'ベルリン', en: 'Berlin', ko: '베를린', zh: '柏林', zh_tw: '柏林', de: 'Berlin' } },
-  { id: 'munich', lat: 48.1351, lon: 11.5820, minZoom: 7, names: { ja: 'ミュンヘン', en: 'Munich', ko: '뮌헨', zh: '慕尼黑', zh_tw: '慕尼黑', de: 'München' } },
-  { id: 'madrid', lat: 40.4168, lon: -3.7038, minZoom: 6, names: { ja: 'マドリード', en: 'Madrid', ko: '마드리드', zh: '马德里', zh_tw: '馬德里', es: 'Madrid' } },
-  { id: 'barcelona', lat: 41.3851, lon: 2.1734, minZoom: 7, names: { ja: 'バルセロナ', en: 'Barcelona', ko: '바르셀로나', zh: '巴塞罗那', zh_tw: '巴塞隆納', es: 'Barcelona' } },
-  { id: 'amsterdam', lat: 52.3676, lon: 4.9041, minZoom: 7, names: { ja: 'アムステルダム', en: 'Amsterdam', ko: '암스테르담', zh: '阿姆斯特丹', zh_tw: '阿姆斯特丹', nl: 'Amsterdam' } },
-  { id: 'zurich', lat: 47.3769, lon: 8.5417, minZoom: 7, names: { ja: 'チューリッヒ', en: 'Zurich', ko: '취리히', zh: '苏黎世', zh_tw: '蘇黎世', de: 'Zürich' } },
-  { id: 'vienna', lat: 48.2082, lon: 16.3738, minZoom: 7, names: { ja: 'ウィーン', en: 'Vienna', ko: '빈', zh: '维也纳', zh_tw: '維也納', de: 'Wien' } },
-  { id: 'stockholm', lat: 59.3293, lon: 18.0686, minZoom: 7, names: { ja: 'ストックホルム', en: 'Stockholm', ko: '스톡홀름', zh: '斯德哥尔摩', zh_tw: '斯德哥爾摩', sv: 'Stockholm' } },
-
-  { id: 'newyork', lat: 40.7128, lon: -74.0060, minZoom: 6, names: { ja: 'ニューヨーク', en: 'New York', ko: '뉴욕', zh: '纽约', zh_tw: '紐約', es: 'Nueva York', fr: 'New York' } },
-  { id: 'losangeles', lat: 34.0522, lon: -118.2437, minZoom: 6, names: { ja: 'ロサンゼルス', en: 'Los Angeles', ko: '로스앤젤레스', zh: '洛杉矶', zh_tw: '洛杉磯' } },
-  { id: 'sanfrancisco', lat: 37.7749, lon: -122.4194, minZoom: 7, names: { ja: 'サンフランシスコ', en: 'San Francisco', ko: '샌프란시스코', zh: '旧金山', zh_tw: '舊金山' } },
-  { id: 'honolulu', lat: 21.3069, lon: -157.8583, minZoom: 7, names: { ja: 'ホノルル', en: 'Honolulu', ko: '호놀룰루', zh: '檀香山', zh_tw: '檀香山' } },
-  { id: 'vancouver', lat: 49.2827, lon: -123.1207, minZoom: 7, names: { ja: 'バンクーバー', en: 'Vancouver', ko: '밴쿠버', zh: '温哥华', zh_tw: '溫哥華' } },
-  { id: 'toronto', lat: 43.6532, lon: -79.3832, minZoom: 7, names: { ja: 'トロント', en: 'Toronto', ko: '토론토', zh: '多伦多', zh_tw: '多倫多' } },
+  { id: 'bangkok', lat: 13.7563, lon: 100.5018, minZoom: 6, names: { ja: 'バンコク', en: 'Bangkok', ko: '방콕', zh: '曼谷', zh_tw: '曼谷' } },
+  { id: 'london', lat: 51.5072, lon: -0.1276, minZoom: 6, names: { ja: 'ロンドン', en: 'London', ko: '런던', zh: '伦敦', zh_tw: '倫敦' } },
+  { id: 'paris', lat: 48.8566, lon: 2.3522, minZoom: 6, names: { ja: 'パリ', en: 'Paris', ko: '파리', zh: '巴黎', zh_tw: '巴黎' } },
+  { id: 'newyork', lat: 40.7128, lon: -74.0060, minZoom: 6, names: { ja: 'ニューヨーク', en: 'New York', ko: '뉴욕', zh: '纽约', zh_tw: '紐約' } },
   { id: 'sydney', lat: -33.8688, lon: 151.2093, minZoom: 6, names: { ja: 'シドニー', en: 'Sydney', ko: '시드니', zh: '悉尼', zh_tw: '雪梨' } },
-  { id: 'melbourne', lat: -37.8136, lon: 144.9631, minZoom: 7, names: { ja: 'メルボルン', en: 'Melbourne', ko: '멜버른', zh: '墨尔本', zh_tw: '墨爾本' } },
-  { id: 'auckland', lat: -36.8485, lon: 174.7633, minZoom: 7, names: { ja: 'オークランド', en: 'Auckland', ko: '오클랜드', zh: '奥克兰', zh_tw: '奧克蘭' } },
 ];
 
 const NG_PATTERNS = [
@@ -575,16 +538,6 @@ const NG_PATTERNS = [
   'nigger', 'nigga', 'faggot', 'retard', 'suicide', 'selfharm', 'kill yourself', 'kys', 'rape', 'cocaine', 'heroin', 'meth', 'nazi', 'hitler', 'bastard', 'suck', 'scam', 'dm me',
   '시발', '씨발', '새끼', '개새끼', '병신', '지랄', '미친', '죽여', '죽어', '꺼져', '창녀', '호구', '쓰레기', '자살', '마약', '성매매',
   '操', '傻逼', '去死', '混蛋', '废物', '滚', '贱人', '妓女', '白痴', '毒品', '自杀', '约炮', '色情', '赌博', '诈骗',
-  'puta', 'mierda', 'cabrón', 'estúpido', 'idiota', 'pendejo', 'imbécil', 'maricón', 'suicidio',
-  'merde', 'connard', 'salope', 'putain', 'enculé', 'fdp', 'imbécile', 'suicide',
-  'scheisse', 'arschloch', 'hurensohn', 'verdammt', 'schlampe', 'idiot', 'selbstmord',
-  'caralho', 'filho da puta', 'merda', 'porra', 'puta', 'idiota', 'suicídio',
-  'stronzo', 'merda', 'vaffanculo', 'cazzo', 'cretino', 'puttana', 'suicidio',
-  'сука', 'блять', 'ебать', 'хуй', 'пизда', 'мудак', 'самоубийство',
-  'كلب', 'حمار', 'متناك', 'منيوك', 'قحبة', 'انتحار',
-  'Hia', 'E-dok', 'Kwai', 'Sat',
-  'địt', 'đụ', 'mẹ mày', 'chó', 'khốn nạn', 'tự tử',
-  'anjing', 'babi', 'kampret', 'bangsat', 'kontol', 'memek', 'bunuh diri'
 ];
 
 const RESERVED_USERNAMES = [
@@ -718,25 +671,12 @@ function getUserTitle(count: number, lang: string) {
     if (count >= 10) return { title: '🎒 Traveler of 10 Views', color: '#38bdf8' };
     if (count >= 1) return { title: '🌱 Apprentice Explorer', color: '#22c55e' };
     return { title: '🐣 Travel Beginner', color: '#94a3b8' };
-  } else if (lang === 'ko') {
-    if (count >= 100) return { title: '👑 100경의 패자', color: '#eab308' };
-    if (count >= 50) return { title: '🏔️ 50경의 개척자', color: '#8b5cf6' };
-    if (count >= 10) return { title: '🎒 10경의 트래블러', color: '#38bdf8' };
-    if (count >= 1) return { title: '🌱 초보 탐험가', color: '#22c55e' };
-    return { title: '🐣 여행 비기너', color: '#94a3b8' };
-  } else if (lang === 'zh' || lang === 'zh_tw') {
-    if (count >= 100) return { title: '👑 百景霸者', color: '#eab308' };
-    if (count >= 50) return { title: '🏔️ 五十景开拓者', color: '#8b5cf6' };
-    if (count >= 10) return { title: '🎒 十景旅行者', color: '#38bdf8' };
-    if (count >= 1) return { title: '🌱 见习探险家', color: '#22c55e' };
-    return { title: '🐣 旅游新手', color: '#94a3b8' };
-  } else {
-    if (count >= 100) return { title: '👑 百景の覇者', color: '#eab308' };
-    if (count >= 50) return { title: '🏔️ 五十景の開拓者', color: '#8b5cf6' };
-    if (count >= 10) return { title: '🎒 十景のトラベラー', color: '#38bdf8' };
-    if (count >= 1) return { title: '🌱 見習い探検家', color: '#22c55e' };
-    return { title: '🐣 旅のビギナー', color: '#94a3b8' };
   }
+  if (count >= 100) return { title: '👑 百景の覇者', color: '#eab308' };
+  if (count >= 50) return { title: '🏔️ 五十景の開拓者', color: '#8b5cf6' };
+  if (count >= 10) return { title: '🎒 十景のトラベラー', color: '#38bdf8' };
+  if (count >= 1) return { title: '🌱 見習い探検家', color: '#22c55e' };
+  return { title: '🐣 旅のビギナー', color: '#94a3b8' };
 }
 
 export const LANGUAGES: Record<string, { name: string; nativeName: string; flag: string }> = {
@@ -798,15 +738,8 @@ export const DICTIONARIES: Record<string, Record<string, string>> = {
     friends: 'フレンド',
     world: 'ワールド',
     openGoogleMaps: '🧭 Googleマップで経路案内',
-    likeSpot: '❤️ いいね',
-    likedSpot: '❤️ いいね済み',
-    report: '⚠️ 通報',
-    block: '🚫 ブロック',
-    delete: '🗑️ 削除',
-    edit: '✏️ 編集',
     visited: '訪問国',
     posts: '投稿',
-    friendCode: 'フレンドコード',
     searchPlaceholder: '🔍 地域・都市・#タグを検索（例: 京都、#絶景）',
     countrySearchPlaceholder: '🔍 国名で検索 (例: 日本、フランス)',
     settings: '⚙️ 設定メニュー',
@@ -850,263 +783,52 @@ export const DICTIONARIES: Record<string, Record<string, string>> = {
 
 第3条（コンテンツの安全性・通報・ブロック・アカウント削除）
 1. ユーザー名の一意性および23言語NGワード・URL/連絡先・連続投稿制限により安全なコミュニティを維持します。
-2. 各投稿や個別コメント、タイムライン・詳細画面には理由選択式の「通報」機能および悪質ユーザーの「ブロック（🚫）」機能、設定画面からの「アカウント削除（退会）」機能、ならびにお問い合わせ窓口（wap.support.official@gmail.com）を完備しています。
-3. 掲載されているスポットの写真や店舗情報は投稿時点のものであり、現地に赴く際はユーザーご自身の責任で最新情報をご確認ください。`,
+2. 各投稿や個別コメント、タイムライン・詳細画面には理由選択式の「通報」機能および悪質ユーザーの「ブロック（🚫）」機能、設定画面からの「アカウント削除（退会）」機能、ならびにお問い合わせ窓口（wap.support.official@gmail.com）を完備しています。`,
     guideFullText: `📖【wap（ワップ）アップグレード操作ガイド】
 
-1️⃣ **マップの探索・ピン絞り込み・国×季節フィルター・距離表示**
-- 表示言語に合わせて国・都道府県・主要都市のラベルが切り替わり、広く引いたときは面積が大きい国ほど大きく太字で表示されます。
-- 上部の🔍検索バーで都市名や「#タグ」を検索でき、ピンをダブルタップでズームイン、右下の「🪟」ボタンで段階的にズームアウト、「🎯」で現在地へ移動、「💾」でマップ画像を保存できます。
-- 「ピンを絞り込む」から全6モード（景色・グルメ・雨の日・カフェ・温泉・ショッピング）や「🐕 ペットOK」「🅿️ 駐車場あり」に加え、**選択中の国×現在の季節に応じた自然現象タグ**で絞り込めます。「🔄 他の季節も見る」を押すと春夏秋冬を切り替えて探せます。
-- 各スポットの詳細画面・タイムライン・ランキングでは、現在地（またはマップ中心）からの直線距離が表示され、「🧭 Googleマップで経路案内」でそのままナビを開けます。
+1️⃣ **マップの探索・ピン絞り込み・国×季節フィルター**
+- 「ピンを絞り込む」から全6モード（景色・グルメ・雨の日・カフェ・温泉・ショッピング）や「🐕 ペットOK」「🅿️ 駐車場あり」に加え、**選択中の国×撮影日/現在の季節に応じた自然現象タグ**で絞り込めます。
+- 日本で春に撮った写真なら「桜・お花見」「新緑」「蛍（ほたる）」などの候補が表示され、その国で見えない現象は表示されません。
 
-2️⃣ **写真・動画の投稿・編集・削除と季節タグ選択**
-- 「📷＋ 写真/動画を追加」から写真や動画を選ぶと、EXIF位置情報がある場合は自動で位置がセットされます（※「地名・住所検索」でも場所を指定できます）。
-- 投稿したスポットはサーバーと同期され、他のユーザー・別端末からもマップやタイムラインで共有表示されます。
-- 自分の投稿は詳細画面の「✏️ 編集」「🗑️ 削除」からいつでもタイトル・メモ・カテゴリ・季節タグ・🅿️/🐕フラグの修正や削除ができます。
+2️⃣ **写真・動画の投稿・編集・削除とログカレンダー**
+- 「📷＋ 写真/動画を追加」から写真や動画を選ぶと、撮影日（EXIF）と国に応じた季節・自然現象タグが自動で選ばれます。
+- 投稿したスポットはマイページの「📅 ログ」カレンダーの日付に反映され、タップするとその日の投稿を確認できます。
 
-3️⃣ **タイムライン動画再生・マイページ・旅のログ・フレンド追加**
-- タイムラインの動画は画面内に表示中のものだけが自動再生され、右側の🔊/🔇ボタンでいつでも音声を切り替えられます。
-- 「👤 マイページ」では投稿一覧、月間投稿数・記録国サマリー付きの**旅のログ カレンダー**、保存、バッジ、フレンド一覧を確認できます。
-- フレンドはQRコードのスキャン・画像読み取りのほか、**フレンドコード（ID）の手入力**でも追加できます。
-
-4️⃣ **安心・安全なコミュニティ＆コンプライアンス設計**
-- ユーザー名は他ユーザーや予約語と被らない一意な名前に制限され、名前・自己紹介・タイトル・キャプション・コメントすべてに厳格なワード・URL/SNS誘導・個人情報・伏字・スパム制限を適用しています。
-- 投稿だけでなく**個別のコメント単体**からも「🚨 通報」「🚫 ブロック」が可能です（サポート窓口: wap.support.official@gmail.com）。`
+3️⃣ **機種変更・アプリ削除時のデータ引き継ぎ**
+- 設定メニュー（☰）またはマイページの「データ引き継ぎ（バックアップ・復元）」から、短い引き継ぎコード（WAP1-...）をコピーまたは保存し、新しい端末や再インストール後に貼り付けて復元できます。`
   },
   en: {
-    step1Title: 'Step 1: Select Language', step1Desc: 'Choose your preferred language.', step2Title: 'Step 2: Select Base Country', step2Desc: 'Choose your main country for the initial map.', step3Title: 'Step 3: Create Profile', step3TitleEula: 'Step 4: Terms & Location Policy', next: 'Next', back: 'Back', startApp: '🚀 Start wap', eulaAgree: 'I agree to the Terms & Location Policy (Required)', map: 'Map', feed: 'Timeline', ranking: 'Ranking', profile: 'Profile', addPhoto: 'Add Photo / Video', exportMap: 'Save Map', filterBtn: 'Filter Pins', selectedModesLabel: 'Selected Modes', clearModesBtn: 'Clear', view: 'View', gourmet: 'Gourmet', rain: 'Rainy', cafe: 'Cafe', onsen: 'Onsen', shopping: 'Shopping', petOk: 'Pets OK', parkingOk: 'Parking', myMap: 'My Map', friends: 'Friends', world: 'World', openGoogleMaps: '🧭 Navigate with Google Maps', likeSpot: '❤️ Like', likedSpot: '❤️ Liked', report: '⚠️ Report', block: '🚫 Block', delete: '🗑️ Delete', edit: '✏️ Edit', visited: 'Countries', posts: 'Posts', friendCode: 'Friend Code', searchPlaceholder: '🔍 Search city, place, #tag', countrySearchPlaceholder: '🔍 Search country name', settings: '⚙️ Settings', langSetting: '🌐 Display Language', mapColorSetting: '🎨 Map Color', mapColorWhite: '⬜ White', mapColorDark: '⬛ Dark', mapColorBase: '🌿 Natural', baseCountrySetting: '📍 Base Country', blockListTitle: '🚫 Blocked Users', eulaTitle: '📜 Terms & Policy (EULA)', guideTitle: '📖 How to Use', translate: '🌐 Translate', close: 'Close', tabPosts: '📸 Posts', tabTimeline: '📅 Log', tabSaved: '❤️ Saved', tabBadges: '🏅 Badges', tabFriends: '👥 Friends', reportSpot: '🚨 Report post', blockUser: '🚫 Block user', supportContactBtn: '✉️ Contact Support (wap.support.official@gmail.com)', scopeWorld: '🌎 World', scopeFriends: '👥 Friends', scopeMy: '📍 My Map', deleteAccountBtn: '⚠️ Delete Account', commentPlaceholder: '💬 Write a comment...', commentSend: 'Send', myQrCode: '📱 My QR Code', scanQrCode: '📷 Scan QR Code', retryBtn: '🔄 Retry', eulaFullText: `[wap Terms of Service & Location Policy]\nZero tolerance for objectionable UGC. Contact: wap.support.official@gmail.com`, guideFullText: `[wap User Guide]`
+    step1Title: 'Step 1: Select Language', step1Desc: 'Choose your preferred language.', step2Title: 'Step 2: Select Base Country', step2Desc: 'Choose your main country for the initial map.', step3Title: 'Step 3: Create Profile', step3TitleEula: 'Step 4: Terms & Location Policy', next: 'Next', back: 'Back', startApp: '🚀 Start wap', eulaAgree: 'I agree to the Terms & Location Policy (Required)', map: 'Map', feed: 'Timeline', ranking: 'Ranking', profile: 'Profile', addPhoto: 'Add Photo / Video', exportMap: 'Save Map', filterBtn: 'Filter Pins', selectedModesLabel: 'Selected Modes', clearModesBtn: 'Clear', view: 'View', gourmet: 'Gourmet', rain: 'Rainy', cafe: 'Cafe', onsen: 'Onsen', shopping: 'Shopping', petOk: 'Pets OK', parkingOk: 'Parking', myMap: 'My Map', friends: 'Friends', world: 'World', openGoogleMaps: '🧭 Navigate with Google Maps', visited: 'Countries', posts: 'Posts', searchPlaceholder: '🔍 Search city, place, #tag', countrySearchPlaceholder: '🔍 Search country name', settings: '⚙️ Settings', langSetting: '🌐 Display Language', mapColorSetting: '🎨 Map Color', mapColorWhite: '⬜ White', mapColorDark: '⬛ Dark', mapColorBase: '🌿 Natural', baseCountrySetting: '📍 Base Country', blockListTitle: '🚫 Blocked Users', eulaTitle: '📜 Terms & Policy (EULA)', guideTitle: '📖 How to Use', translate: '🌐 Translate', close: 'Close', tabPosts: '📸 Posts', tabTimeline: '📅 Log', tabSaved: '❤️ Saved', tabBadges: '🏅 Badges', tabFriends: '👥 Friends', reportSpot: '🚨 Report post', blockUser: '🚫 Block user', supportContactBtn: '✉️ Contact Support (wap.support.official@gmail.com)', scopeWorld: '🌎 World', scopeFriends: '👥 Friends', scopeMy: '📍 My Map', deleteAccountBtn: '⚠️ Delete Account', commentPlaceholder: '💬 Write a comment...', commentSend: 'Send', myQrCode: '📱 My QR Code', scanQrCode: '📷 Scan QR Code', retryBtn: '🔄 Retry', eulaFullText: `[wap Terms of Service & Location Policy]\nZero tolerance for objectionable UGC. Contact: wap.support.official@gmail.com`, guideFullText: `[wap User Guide]`
   },
-  ko: {
-    step1Title: 'Step 1: 표시 언어 선택', step1Desc: '원하는 언어를 선택하세요.', step2Title: 'Step 2: 기본 국가 선택', step2Desc: '초기 지도에 표시할 기본 국가를 선택하세요.', step3Title: 'Step 3: 프로필 만들기', step3TitleEula: 'Step 4: 이용약관 및 위치정보 정책', next: '다음', back: '뒤로', startApp: '🚀 wap 시작하기', eulaAgree: '이용약관 및 위치정보 정책에 동의합니다 (필수)', map: '지도', feed: '타임라인', ranking: '랭킹', profile: '마이페이지', addPhoto: '사진 / 영상 추가', exportMap: '지도 저장', filterBtn: '핀 필터링', selectedModesLabel: '선택된 모드', clearModesBtn: '초기화', view: '풍경', gourmet: '맛집', rain: '비 오는 날', cafe: '카페', onsen: '온천', shopping: '쇼핑', petOk: '반려동물 OK', parkingOk: '주차장 있음', myMap: '내 지도', friends: '친구', world: '전체', openGoogleMaps: '🧭 Google 지도로 길찾기', likeSpot: '❤️ 좋아요', likedSpot: '❤️ 좋아요 완료', report: '⚠️ 신고', block: '🚫 차단', delete: '🗑️ 삭제', edit: '✏️ 수정', visited: '방문국', posts: '게시물', friendCode: '친구 코드', searchPlaceholder: '🔍 도시, 장소, #태그 검색', countrySearchPlaceholder: '🔍 국가명 검색', settings: '⚙️ 설정 메뉴', langSetting: '🌐 표시 언어', mapColorSetting: '🎨 지도 색상', mapColorWhite: '⬜ 화이트', mapColorDark: '⬛ 다크', mapColorBase: '🌿 내추럴', baseCountrySetting: '📍 기본 국가', blockListTitle: '🚫 차단된 사용자', eulaTitle: '📜 이용약관', guideTitle: '📖 앱 사용 안내', translate: '🌐 번역하기', close: '닫기', tabPosts: '📸 게시물', tabTimeline: '📅 로그', tabSaved: '❤️ 저장', tabBadges: '🏅 배지', tabFriends: '👥 친구', reportSpot: '🚨 게시물 신고', blockUser: '🚫 사용자 차단', supportContactBtn: '✉️ 고객지원 문의 (wap.support.official@gmail.com)', scopeWorld: '🌎 전체', scopeFriends: '👥 친구', scopeMy: '📍 내 지도', deleteAccountBtn: '⚠️ 계정 삭제', commentPlaceholder: '💬 댓글 입력...', commentSend: '전송', myQrCode: '📱 내 QR코드', scanQrCode: '📷 QR코드 스캔', retryBtn: '🔄 다시 시도', eulaFullText: `[wap 이용약관 및 위치정보 정책]\n문의: wap.support.official@gmail.com`, guideFullText: `[wap 사용 가이드]`
-  },
-  zh: {
-    step1Title: 'Step 1: 选择显示语言', step1Desc: '请选择您偏好的语言。', step2Title: 'Step 2: 选择基础国家', step2Desc: '请选择初始地图所在的国家。', step3Title: 'Step 3: 创建个人资料', step3TitleEula: 'Step 4: 服务条款与位置政策', next: '下一步', back: '返回', startApp: '🚀 开始使用 wap', eulaAgree: '同意服务条款和位置信息政策（必填）', map: '地图', feed: '时间线', ranking: '排行榜', profile: '我的主页', addPhoto: '添加照片 / 视频', exportMap: '保存地图', filterBtn: '筛选图钉', selectedModesLabel: '已选模式', clearModesBtn: '清除', view: '风景', gourmet: '美食', rain: '雨天', cafe: '咖啡', onsen: '温泉', shopping: '购物', petOk: '可带宠物', parkingOk: '有停车场', myMap: '我的地图', friends: '好友', world: '世界', openGoogleMaps: '🧭 使用 Google 地图导航', searchPlaceholder: '🔍 搜索城市、地点、#标签', countrySearchPlaceholder: '🔍 搜索国家名称', settings: '⚙️ 设置菜单', langSetting: '🌐 显示语言', mapColorSetting: '🎨 地图颜色', mapColorWhite: '⬜ 白色', mapColorDark: '⬛ 深色', mapColorBase: '🌿 自然色', baseCountrySetting: '📍 基础国家', close: '关闭', retryBtn: '🔄 重试',
-  },
-  zh_tw: {
-    step1Title: 'Step 1: 選擇顯示語言', step1Desc: '請選擇您偏好的語言。', step2Title: 'Step 2: 選擇基礎國家', step2Desc: '請選擇初始地圖所在的國家。', step3Title: 'Step 3: 建立個人資料', step3TitleEula: 'Step 4: 服務條款與位置政策', next: '下一步', back: '返回', startApp: '🚀 開始使用 wap', eulaAgree: '同意服務條款與位置資訊政策（必填）', map: '地圖', feed: '動態', ranking: '排行榜', profile: '個人主頁', addPhoto: '新增照片 / 影片', exportMap: '儲存地圖', filterBtn: '篩選地標', selectedModesLabel: '已選模式', clearModesBtn: '清除', view: '風景', gourmet: '美食', rain: '雨天', cafe: '咖啡', onsen: '溫泉', shopping: '購物', petOk: '可帶寵物', parkingOk: '有停車場', myMap: '我的地圖', friends: '好友', world: '世界', openGoogleMaps: '🧭 使用 Google 地圖導航', searchPlaceholder: '🔍 搜尋城市、地點、#標籤', countrySearchPlaceholder: '🔍 搜尋國家名稱', settings: '⚙️ 設定選單', langSetting: '🌐 顯示語言', mapColorSetting: '🎨 地圖顏色', mapColorWhite: '⬜ 白色', mapColorDark: '⬛ 深色', mapColorBase: '🌿 自然色', baseCountrySetting: '📍 基礎國家', close: '關閉', retryBtn: '🔄 重試',
-  },
-  es: { map: 'Mapa', feed: 'Cronología', ranking: 'Ranking', profile: 'Perfil', addPhoto: 'Añadir foto / video', filterBtn: 'Filtrar pines', selectedModesLabel: 'Modos elegidos', clearModesBtn: 'Limpiar', view: 'Vista', gourmet: 'Gastronomía', rain: 'Lluvia', cafe: 'Café', onsen: 'Onsen', shopping: 'Compras', petOk: 'Mascotas OK', parkingOk: 'Parking', myMap: 'Mi Mapa', friends: 'Amigos', world: 'Mundo', openGoogleMaps: '🧭 Abrir en Google Maps', searchPlaceholder: '🔍 Buscar ciudad, lugar, #etiqueta', settings: '⚙️ Ajustes', langSetting: '🌐 Idioma', mapColorSetting: '🎨 Color del mapa', mapColorWhite: '⬜ Blanco', mapColorDark: '⬛ Oscuro', mapColorBase: '🌿 Natural', baseCountrySetting: '📍 País base', close: 'Cerrar', retryBtn: '🔄 Reintentar' },
-  fr: { map: 'Carte', feed: 'Fil', ranking: 'Classement', profile: 'Profil', addPhoto: 'Ajouter photo / vidéo', filterBtn: 'Filtrer repères', selectedModesLabel: 'Modes choisis', clearModesBtn: 'Effacer', view: 'Paysage', gourmet: 'Gastronomie', rain: 'Pluie', cafe: 'Café', onsen: 'Onsen', shopping: 'Shopping', petOk: 'Animaux OK', parkingOk: 'Parking', myMap: 'Ma Carte', friends: 'Amis', world: 'Monde', openGoogleMaps: '🧭 Itinéraire Google Maps', searchPlaceholder: '🔍 Rechercher ville, lieu, #tag', settings: '⚙️ Paramètres', langSetting: '🌐 Langue', mapColorSetting: '🎨 Couleur de la carte', mapColorWhite: '⬜ Blanc', mapColorDark: '⬛ Sombre', mapColorBase: '🌿 Naturel', baseCountrySetting: '📍 Pays de base', close: 'Fermer', retryBtn: '🔄 Réessayer' },
-  de: { map: 'Karte', feed: 'Verlauf', ranking: 'Rangliste', profile: 'Profil', addPhoto: 'Foto / Video hinzufügen', filterBtn: 'Pins filtern', selectedModesLabel: 'Gewählte Modi', clearModesBtn: 'Zurücksetzen', view: 'Aussicht', gourmet: 'Kulinarik', rain: 'Regen', cafe: 'Café', onsen: 'Onsen', shopping: 'Shopping', petOk: 'Haustiere OK', parkingOk: 'Parkplatz', myMap: 'Meine Karte', friends: 'Freunde', world: 'Welt', openGoogleMaps: '🧭 Mit Google Maps navigieren', searchPlaceholder: '🔍 Ort, Stadt, #Tag suchen', settings: '⚙️ Einstellungen', langSetting: '🌐 Sprache', mapColorSetting: '🎨 Kartenfarbe', mapColorWhite: '⬜ Weiß', mapColorDark: '⬛ Dunkel', mapColorBase: '🌿 Natürlich', baseCountrySetting: '📍 Basisland', close: 'Schließen', retryBtn: '🔄 Erneut versuchen' },
-  pt: { map: 'Mapa', feed: 'Linha do tempo', ranking: 'Ranking', profile: 'Perfil', addPhoto: 'Adicionar foto / vídeo', filterBtn: 'Filtrar pinos', selectedModesLabel: 'Modos escolhidos', clearModesBtn: 'Limpar', view: 'Vista', gourmet: 'Gastronomia', rain: 'Chuva', cafe: 'Café', onsen: 'Onsen', shopping: 'Compras', petOk: 'Pets OK', parkingOk: 'Estacionamento', myMap: 'Meu Mapa', friends: 'Amigos', world: 'Mundo', openGoogleMaps: '🧭 Navegar no Google Maps', searchPlaceholder: '🔍 Buscar cidade, local, #tag', settings: '⚙️ Configurações', langSetting: '🌐 Idioma', mapColorSetting: '🎨 Cor do mapa', mapColorWhite: '⬜ Branco', mapColorDark: '⬛ Escuro', mapColorBase: '🌿 Natural', baseCountrySetting: '📍 País base', close: 'Fechar', retryBtn: '🔄 Tentar novamente' },
-  it: { map: 'Mappa', feed: 'Feed', ranking: 'Classifica', profile: 'Profilo', addPhoto: 'Aggiungi foto / video', filterBtn: 'Filtra pin', selectedModesLabel: 'Modalità scelte', clearModesBtn: 'Pulisci', view: 'Panorama', gourmet: 'Gourmet', rain: 'Pioggia', cafe: 'Caffè', onsen: 'Onsen', shopping: 'Shopping', petOk: 'Animali OK', parkingOk: 'Parcheggio', myMap: 'La Mia Mappa', friends: 'Amici', world: 'Mondo', openGoogleMaps: '🧭 Naviga con Google Maps', searchPlaceholder: '🔍 Cerca città, luogo, #tag', settings: '⚙️ Impostazioni', langSetting: '🌐 Lingua', mapColorSetting: '🎨 Colore mappa', mapColorWhite: '⬜ Bianco', mapColorDark: '⬛ Scuro', mapColorBase: '🌿 Naturale', baseCountrySetting: '📍 Paese base', close: 'Chiudi', retryBtn: '🔄 Riprova' },
-  ru: { map: 'Карта', feed: 'Лента', ranking: 'Рейтинг', profile: 'Профиль', addPhoto: 'Добавить фото / видео', filterBtn: 'Фильтр меток', selectedModesLabel: 'Выбранные режимы', clearModesBtn: 'Сброс', view: 'Виды', gourmet: 'Еда', rain: 'Дождь', cafe: 'Кафе', onsen: 'Онсэн', shopping: 'Шоппинг', petOk: 'Можно с питомцами', parkingOk: 'Есть парковка', myMap: 'Моя карта', friends: 'Друзья', world: 'Мир', openGoogleMaps: '🧭 Маршрут в Google Картах', searchPlaceholder: '🔍 Поиск города, места, #тега', settings: '⚙️ Настройки', langSetting: '🌐 Язык', mapColorSetting: '🎨 Цвет карты', mapColorWhite: '⬜ Белый', mapColorDark: '⬛ Тёмный', mapColorBase: '🌿 Природный', baseCountrySetting: '📍 Базовая страна', close: 'Закрыть', retryBtn: '🔄 Повторить' },
-  ar: { map: 'الخريطة', feed: 'الخلاصة', ranking: 'الترتيب', profile: 'الملف الشخصي', addPhoto: 'إضافة صورة / فيديو', filterBtn: 'تصفية الدبابيس', selectedModesLabel: 'الأوضاع المختارة', clearModesBtn: 'مسح', view: 'منظر', gourmet: 'طعام', rain: 'مطر', cafe: 'مقهى', onsen: 'ينابيع', shopping: 'تسوق', petOk: 'مسموح بالحيوانات', parkingOk: 'موقف سيارات', myMap: 'خريطتي', friends: 'الأصدقاء', world: 'العالم', openGoogleMaps: '🧭 الانتقال عبر خرائط Google', searchPlaceholder: '🔍 ابحث عن مدينة أو مكان أو #وسم', settings: '⚙️ الإعدادات', langSetting: '🌐 اللغة', mapColorSetting: '🎨 لون الخريطة', mapColorWhite: '⬜ أبيض', mapColorDark: '⬛ داكن', mapColorBase: '🌿 طبيعي', baseCountrySetting: '📍 البلد الأساسي', close: 'إغلاق', retryBtn: '🔄 إعادة المحاولة' },
-  hi: { map: 'मानचित्र', feed: 'फ़ीड', ranking: 'रैंकिंग', profile: 'प्रोफ़ाइल', addPhoto: 'फ़ोटो / वीडियो जोड़ें', filterBtn: 'पिन फ़िल्टर करें', selectedModesLabel: 'चयनित मोड', clearModesBtn: 'साफ़ करें', view: 'दृश्य', gourmet: 'भोजन', rain: 'बारिश', cafe: 'कैफ़े', onsen: 'ऑनसेन', shopping: 'शॉपिंग', petOk: 'पालतू पशु अनुमति', parkingOk: 'पार्किंग उपलब्ध', myMap: 'मेरा मानचित्र', friends: 'मित्र', world: 'विश्व', openGoogleMaps: '🧭 Google Maps से नेविगेट करें', searchPlaceholder: '🔍 शहर, जगह या #टैग खोजें', settings: '⚙️ सेटिंग्स', langSetting: '🌐 भाषा', mapColorSetting: '🎨 मानचित्र का रंग', mapColorWhite: '⬜ सफ़ेद', mapColorDark: '⬛ डार्क', mapColorBase: '🌿 प्राकृतिक', baseCountrySetting: '📍 मुख्य देश', close: 'बंद करें', retryBtn: '🔄 पुनः प्रयास करें' },
-  th: { map: 'แผนที่', feed: 'ไทม์ไลน์', ranking: 'อันดับ', profile: 'โปรไฟล์', addPhoto: 'เพิ่มรูป / วิดีโอ', filterBtn: 'กรองหมุด', selectedModesLabel: 'โหมดที่เลือก', clearModesBtn: 'ล้าง', view: 'วิว', gourmet: 'ของอร่อย', rain: 'วันฝนตก', cafe: 'คาเฟ่', onsen: 'ออนเซ็น', shopping: 'ช้อปปิ้ง', petOk: 'สัตว์เลี้ยงเข้าได้', parkingOk: 'มีที่จอดรถ', myMap: 'แผนที่ของฉัน', friends: 'เพื่อน', world: 'ทั่วโลก', openGoogleMaps: '🧭 นำทางด้วย Google Maps', searchPlaceholder: '🔍 ค้นหาเมือง สถานที่ หรือ #แท็ก', settings: '⚙️ ตั้งค่า', langSetting: '🌐 ภาษา', mapColorSetting: '🎨 สีแผนที่', mapColorWhite: '⬜ ขาว', mapColorDark: '⬛ มืด', mapColorBase: '🌿 ธรรมชาติ', baseCountrySetting: '📍 ประเทศหลัก', close: 'ปิด', retryBtn: '🔄 ลองอีกครั้ง' },
-  vi: { map: 'Bản đồ', feed: 'Dòng thời gian', ranking: 'Xếp hạng', profile: 'Hồ sơ', addPhoto: 'Thêm ảnh / video', filterBtn: 'Lọc ghim', selectedModesLabel: 'Chế độ đã chọn', clearModesBtn: 'Xóa lọc', view: 'Cảnh đẹp', gourmet: 'Ẩm thực', rain: 'Ngày mưa', cafe: 'Cà phê', onsen: 'Suối nước nóng', shopping: 'Mua sắm', petOk: 'Cho phép thú cưng', parkingOk: 'Có bãi đỗ xe', myMap: 'Bản đồ của tôi', friends: 'Bạn bè', world: 'Thế giới', openGoogleMaps: '🧭 Chỉ đường bằng Google Maps', searchPlaceholder: '🔍 Tìm thành phố, địa điểm, #thẻ', settings: '⚙️ Cài đặt', langSetting: '🌐 Ngôn ngữ', mapColorSetting: '🎨 Màu bản đồ', mapColorWhite: '⬜ Trắng', mapColorDark: '⬛ Tối', mapColorBase: '🌿 Tự nhiên', baseCountrySetting: '📍 Quốc gia mặc định', close: 'Đóng', retryBtn: '🔄 Thử lại' },
-  id: { map: 'Peta', feed: 'Linimasa', ranking: 'Peringkat', profile: 'Profil', addPhoto: 'Tambah foto / video', filterBtn: 'Filter pin', selectedModesLabel: 'Mode terpilih', clearModesBtn: 'Hapus', view: 'Pemandangan', gourmet: 'Kuliner', rain: 'Hari hujan', cafe: 'Kafe', onsen: 'Onsen', shopping: 'Belanja', petOk: 'Boleh bawa hewan', parkingOk: 'Ada parkir', myMap: 'Petaku', friends: 'Teman', world: 'Dunia', openGoogleMaps: '🧭 Navigasi dengan Google Maps', searchPlaceholder: '🔍 Cari kota, tempat, #tagar', settings: '⚙️ Pengaturan', langSetting: '🌐 Bahasa', mapColorSetting: '🎨 Warna peta', mapColorWhite: '⬜ Putih', mapColorDark: '⬛ Gelap', mapColorBase: '🌿 Alami', baseCountrySetting: '📍 Negara utama', close: 'Tutup', retryBtn: '🔄 Coba lagi' },
-  ms: { map: 'Peta', feed: 'Garis masa', ranking: 'Kedudukan', profile: 'Profil', addPhoto: 'Tambah foto / video', filterBtn: 'Tapis pin', selectedModesLabel: 'Mod dipilih', clearModesBtn: 'Kosongkan', view: 'Pemandangan', gourmet: 'Makanan', rain: 'Hari hujan', cafe: 'Kafe', onsen: 'Onsen', shopping: 'Membeli-belah', petOk: 'Haiwan peliharaan OK', parkingOk: 'Ada parkir', myMap: 'Peta Saya', friends: 'Rakan', world: 'Dunia', openGoogleMaps: '🧭 Pandu arah dengan Google Maps', searchPlaceholder: '🔍 Cari bandar, tempat, #tag', settings: '⚙️ Tetapan', langSetting: '🌐 Bahasa', mapColorSetting: '🎨 Warna peta', mapColorWhite: '⬜ Putih', mapColorDark: '⬛ Gelap', mapColorBase: '🌿 Semula jadi', baseCountrySetting: '📍 Negara utama', close: 'Tutup', retryBtn: '🔄 Cuba semula' },
-  tl: { map: 'Mapa', feed: 'Timeline', ranking: 'Ranking', profile: 'Profile', addPhoto: 'Magdagdag ng photo / video', filterBtn: 'I-filter ang pin', selectedModesLabel: 'Napiling mode', clearModesBtn: 'I-clear', view: 'Tanawin', gourmet: 'Pagkain', rain: 'Maulan', cafe: 'Cafe', onsen: 'Onsen', shopping: 'Shopping', petOk: 'Pwede ang Pet', parkingOk: 'May Parking', myMap: 'Aking Mapa', friends: 'Mga Kaibigan', world: 'Mundo', openGoogleMaps: '🧭 Mag-navigate gamit ang Google Maps', searchPlaceholder: '🔍 Maghanap ng lungsod, lugar, #tag', settings: '⚙️ Mga Setting', langSetting: '🌐 Wika', mapColorSetting: '🎨 Kulay ng mapa', mapColorWhite: '⬜ Puti', mapColorDark: '⬛ Madilim', mapColorBase: '🌿 Natural', baseCountrySetting: '📍 Pangunahing bansa', close: 'Isara', retryBtn: '🔄 Subukan muli' },
-  tr: { map: 'Harita', feed: 'Akış', ranking: 'Sıralama', profile: 'Profil', addPhoto: 'Fotoğraf / video ekle', filterBtn: 'Pin filtrele', selectedModesLabel: 'Seçili modlar', clearModesBtn: 'Temizle', view: 'Manzara', gourmet: 'Gurme', rain: 'Yağmurlu', cafe: 'Kafe', onsen: 'Kaplıca', shopping: 'Alışveriş', petOk: 'Evcil Hayvan OK', parkingOk: 'Otopark Var', myMap: 'Haritam', friends: 'Arkadaşlar', world: 'Dünya', openGoogleMaps: '🧭 Google Haritalar ile yol tarifi', searchPlaceholder: '🔍 Şehir, mekan, #etiket ara', settings: '⚙️ Ayarlar', langSetting: '🌐 Dil', mapColorSetting: '🎨 Harita rengi', mapColorWhite: '⬜ Beyaz', mapColorDark: '⬛ Koyu', mapColorBase: '🌿 Doğal', baseCountrySetting: '📍 Ana ülke', close: 'Kapat', retryBtn: '🔄 Tekrar dene' },
-  nl: { map: 'Kaart', feed: 'Tijdlijn', ranking: 'Ranglijst', profile: 'Profiel', addPhoto: 'Foto / video toevoegen', filterBtn: 'Pins filteren', selectedModesLabel: 'Gekozen modi', clearModesBtn: 'Wissen', view: 'Uitzicht', gourmet: 'Gastronomie', rain: 'Regen', cafe: 'Café', onsen: 'Onsen', shopping: 'Shoppen', petOk: 'Huisdieren OK', parkingOk: 'Parkeerplaats', myMap: 'Mijn Kaart', friends: 'Vrienden', world: 'Wereld', openGoogleMaps: '🧭 Navigeren met Google Maps', searchPlaceholder: '🔍 Zoek stad, plek, #tag', settings: '⚙️ Instellingen', langSetting: '🌐 Taal', mapColorSetting: '🎨 Kaartkleur', mapColorWhite: '⬜ Wit', mapColorDark: '⬛ Donker', mapColorBase: '🌿 Natuurlijk', baseCountrySetting: '📍 Basisland', close: 'Sluiten', retryBtn: '🔄 Opnieuw proberen' },
-  pl: { map: 'Mapa', feed: 'Oś czasu', ranking: 'Ranking', profile: 'Profil', addPhoto: 'Dodaj zdjęcie / wideo', filterBtn: 'Filtruj pinezki', selectedModesLabel: 'Wybrane tryby', clearModesBtn: 'Wyczyść', view: 'Widok', gourmet: 'Kulinaria', rain: 'Deszcz', cafe: 'Kawiarnia', onsen: 'Onsen', shopping: 'Zakupy', petOk: 'Zwierzęta OK', parkingOk: 'Parking', myMap: 'Moja Mapa', friends: 'Znajomi', world: 'Świat', openGoogleMaps: '🧭 Nawiguj w Google Maps', searchPlaceholder: '🔍 Szukaj miasta, miejsca, #tagu', settings: '⚙️ Ustawienia', langSetting: '🌐 Język', mapColorSetting: '🎨 Kolor mapy', mapColorWhite: '⬜ Biały', mapColorDark: '⬛ Ciemny', mapColorBase: '🌿 Naturalny', baseCountrySetting: '📍 Kraj bazowy', close: 'Zamknij', retryBtn: '🔄 Ponów' },
-  sv: { map: 'Karta', feed: 'Flöde', ranking: 'Topplista', profile: 'Profil', addPhoto: 'Lägg till foto / video', filterBtn: 'Filtrera nålar', selectedModesLabel: 'Valda lägen', clearModesBtn: 'Rensa', view: 'Vy', gourmet: 'Mat', rain: 'Regn', cafe: 'Café', onsen: 'Onsen', shopping: 'Shopping', petOk: 'Husdjur OK', parkingOk: 'Parkering', myMap: 'Min Karta', friends: 'Vänner', world: 'Världen', openGoogleMaps: '🧭 Navigera med Google Maps', searchPlaceholder: '🔍 Sök stad, plats, #tagg', settings: '⚙️ Inställningar', langSetting: '🌐 Språk', mapColorSetting: '🎨 Kartfärg', mapColorWhite: '⬜ Vit', mapColorDark: '⬛ Mörk', mapColorBase: '🌿 Naturlig', baseCountrySetting: '📍 Basland', close: 'Stäng', retryBtn: '🔄 Försök igen' },
-  uk: { map: 'Карта', feed: 'Стрічка', ranking: 'Рейтинг', profile: 'Профіль', addPhoto: 'Додати фото / відео', filterBtn: 'Фільтр міток', selectedModesLabel: 'Обрані режими', clearModesBtn: 'Очистити', view: 'Краєвид', gourmet: 'Їжа', rain: 'Дощ', cafe: 'Кафе', onsen: 'Онсен', shopping: 'Шопінг', petOk: 'Можна з тваринами', parkingOk: 'Є парковка', myMap: 'Моя карта', friends: 'Друзі', world: 'Світ', openGoogleMaps: '🧭 Навігація в Google Картах', searchPlaceholder: '🔍 Пошук міста, місця, #тегу', settings: '⚙️ Налаштування', langSetting: '🌐 Мова', mapColorSetting: '🎨 Колір карти', mapColorWhite: '⬜ Білий', mapColorDark: '⬛ Темний', mapColorBase: '🌿 Природний', baseCountrySetting: '📍 Базова країна', close: 'Закрити', retryBtn: '🔄 Повторити' }
 };
 
 export const COUNTRIES: Record<string, { names: Record<string, string>; flag: string; region: string; lat: number; lon: number; zoom: number }> = {
   JP: { names: { ja: '日本', en: 'Japan', ko: '일본', zh: '日本' }, flag: '🇯🇵', region: '🌏 アジア', lat: 36.2048, lon: 138.2529, zoom: 5 },
   CN: { names: { ja: '中国', en: 'China', ko: '중국', zh: '中国' }, flag: '🇨🇳', region: '🌏 アジア', lat: 35.8617, lon: 104.1954, zoom: 4 },
   KR: { names: { ja: '韓国', en: 'South Korea', ko: '한국', zh: '한국' }, flag: '🇰🇷', region: '🌏 アジア', lat: 35.9078, lon: 127.7669, zoom: 7 },
-  KP: { names: { ja: '北朝鮮', en: 'North Korea', ko: '북한', zh: '朝鲜' }, flag: '🇰🇵', region: '🌏 アジア', lat: 40.3399, lon: 127.5101, zoom: 6 },
   TW: { names: { ja: '台湾', en: 'Taiwan', ko: '대만', zh: '台湾' }, flag: '🇹🇼', region: '🌏 アジア', lat: 23.6978, lon: 120.9605, zoom: 7 },
-  MN: { names: { ja: 'モンゴル', en: 'Mongolia', ko: '몽골', zh: '蒙古' }, flag: '🇲🇳', region: '🌏 アジア', lat: 46.8625, lon: 103.8467, zoom: 5 },
-  HK: { names: { ja: '香港', en: 'Hong Kong', ko: '홍콩', zh: '香港' }, flag: '🇭🇰', region: '🌏 アジア', lat: 22.3193, lon: 114.1694, zoom: 11 },
-  MO: { names: { ja: 'マカオ', en: 'Macau', ko: '마카오', zh: '澳门' }, flag: '🇲🇴', region: '🌏 アジア', lat: 22.1987, lon: 113.5439, zoom: 12 },
   TH: { names: { ja: 'タイ', en: 'Thailand', ko: '태국', zh: '泰国' }, flag: '🇹🇭', region: '🌴 東南アジア', lat: 15.8700, lon: 100.9925, zoom: 6 },
   VN: { names: { ja: 'ベトナム', en: 'Vietnam', ko: '베트남', zh: '越南' }, flag: '🇻🇳', region: '🌴 東南アジア', lat: 14.0583, lon: 108.2772, zoom: 6 },
   SG: { names: { ja: 'シンガポール', en: 'Singapore', ko: '싱가포르', zh: '新加坡' }, flag: '🇸🇬', region: '🌴 東南アジア', lat: 1.3521, lon: 103.8198, zoom: 11 },
   MY: { names: { ja: 'マレーシア', en: 'Malaysia', ko: '말레이시아', zh: '马来西亚' }, flag: '🇲🇾', region: '🌴 東南アジア', lat: 4.2105, lon: 101.9758, zoom: 6 },
   ID: { names: { ja: 'インドネシア', en: 'Indonesia', ko: '인도네시아', zh: '印度尼西亚' }, flag: '🇮🇩', region: '🌴 東南アジア', lat: -0.7893, lon: 113.9213, zoom: 5 },
   PH: { names: { ja: 'フィリピン', en: 'Philippines', ko: '필리핀', zh: '필리핀' }, flag: '🇵🇭', region: '🌴 東南アジア', lat: 12.8797, lon: 121.7740, zoom: 6 },
-  KH: { names: { ja: 'カンボジア', en: 'Cambodia', ko: '캄보디아', zh: '柬埔寨' }, flag: '🇰🇭', region: '🌴 東南アジア', lat: 12.5657, lon: 104.9910, zoom: 7 },
-  LA: { names: { ja: 'ラオス', en: 'Laos', ko: '라오스', zh: '老挝' }, flag: '🇱🇦', region: '🌴 東南アジア', lat: 19.8563, lon: 102.4955, zoom: 6 },
-  MM: { names: { ja: 'ミャンマー', en: 'Myanmar', ko: '미얀마', zh: '缅甸' }, flag: '🇲🇲', region: '🌴 東南アジア', lat: 21.9162, lon: 95.9560, zoom: 5 },
-  BN: { names: { ja: 'ブルネイ', en: 'Brunei', ko: '브루네이', zh: '文莱' }, flag: '🇧🇳', region: '🌴 東南アジア', lat: 4.5353, lon: 114.7277, zoom: 9 },
-  TL: { names: { ja: '東ティモール', en: 'East Timor', ko: '동티모르', zh: '东帝汶' }, flag: '🇹🇱', region: '🌴 東南アジア', lat: -8.8742, lon: 125.7275, zoom: 9 },
   IN: { names: { ja: 'インド', en: 'India', ko: '인도', zh: '印度' }, flag: '🇮🇳', region: '🍛 南・中央アジア', lat: 20.5937, lon: 78.9629, zoom: 5 },
-  PK: { names: { ja: 'パキスタン', en: 'Pakistan', ko: '파키스탄', zh: '파키스탄' }, flag: '🇵🇰', region: '🍛 南・中央アジア', lat: 30.3753, lon: 69.3451, zoom: 5 },
-  BD: { names: { ja: 'バングラデシュ', en: 'Bangladesh', ko: '방글라데시', zh: '孟加拉国' }, flag: '🇧🇩', region: '🍛 南・中央アジア', lat: 23.6850, lon: 90.3563, zoom: 6 },
-  LK: { names: { ja: 'スリランカ', en: 'Sri Lanka', ko: '스리랑카', zh: '斯里兰卡' }, flag: '🇱🇰', region: '🍛 南・中央アジア', lat: 7.8731, lon: 80.7718, zoom: 7 },
-  NP: { names: { ja: 'ネパール', en: 'Nepal', ko: '네팔', zh: '尼泊尔' }, flag: '🇳🇵', region: '🍛 南・中央アジア', lat: 28.3949, lon: 84.1240, zoom: 6 },
-  BT: { names: { ja: 'ブータン', en: 'Bhutan', ko: '부탄', zh: '不丹' }, flag: '🇧🇹', region: '🍛 南・中央アジア', lat: 27.5142, lon: 90.4336, zoom: 8 },
-  MV: { names: { ja: 'モルディブ', en: 'Maldives', ko: '몰디브', zh: '马尔代夫' }, flag: '🇲🇻', region: '🍛 南・中央アジア', lat: 3.2028, lon: 73.2207, zoom: 7 },
-  AF: { names: { ja: 'アフガニスタン', en: 'Afghanistan', ko: '아프가니스탄', zh: '阿富汗' }, flag: '🇦🇫', region: '🍛 南・中央アジア', lat: 33.9391, lon: 67.7100, zoom: 6 },
-  KZ: { names: { ja: 'カザフスタン', en: 'Kazakhstan', ko: '카자흐스탄', zh: '哈萨克斯坦' }, flag: '🇰🇿', region: '🍛 南・中央アジア', lat: 48.0196, lon: 66.9237, zoom: 4 },
-  UZ: { names: { ja: 'ウズベキスタン', en: 'Uzbekistan', ko: '우즈베키스탄', zh: '乌兹别克斯坦' }, flag: '🇺🇿', region: '🍛 南・中央アジア', lat: 41.3775, lon: 64.5853, zoom: 5 },
-  TM: { names: { ja: 'トルクメニスタン', en: 'Turkmenistan', ko: '투르크메니스탄', zh: '土库曼斯坦' }, flag: '🇹🇲', region: '🍛 南・中央アジア', lat: 38.9697, lon: 59.5563, zoom: 6 },
-  KG: { names: { ja: 'キルギス', en: 'Kyrgyzstan', ko: '키르기스스탄', zh: '吉尔吉斯斯坦' }, flag: '🇰🇬', region: '🍛 南・中央アジア', lat: 41.2044, lon: 74.7661, zoom: 7 },
-  TJ: { names: { ja: 'タジキスタン', en: 'Tajikistan', ko: '타지키스탄', zh: '塔吉克斯坦' }, flag: '🇹🇯', region: '🍛 南・中央アジア', lat: 38.8610, lon: 71.2761, zoom: 7 },
   AE: { names: { ja: 'アラブ首長国連邦', en: 'UAE', ko: '아랍에미리트', zh: '阿联酋' }, flag: '🇦🇪', region: '🕌 中東', lat: 23.4241, lon: 53.8478, zoom: 7 },
-  SA: { names: { ja: 'サウジアラビア', en: 'Saudi Arabia', ko: '사우디아라비아', zh: '沙特阿拉伯' }, flag: '🇸🇦', region: '🕌 中東', lat: 23.8859, lon: 45.0792, zoom: 5 },
-  QA: { names: { ja: 'カタール', en: 'Qatar', ko: '카타르', zh: '卡塔尔' }, flag: '🇶🇦', region: '🕌 中東', lat: 25.3548, lon: 51.1839, zoom: 8 },
-  OM: { names: { ja: 'オマーン', en: 'Oman', ko: '오만', zh: '阿曼' }, flag: '🇴🇲', region: '🕌 中東', lat: 21.4735, lon: 55.9754, zoom: 6 },
-  BH: { names: { ja: 'バーレーン', en: 'Bahrain', ko: '바레인', zh: '巴林' }, flag: '🇧🇭', region: '🕌 中東', lat: 26.0667, lon: 50.5577, zoom: 10 },
-  KW: { names: { ja: 'クウェート', en: 'Kuwait', ko: '쿠웨이트', zh: '科威特' }, flag: '🇰🇼', region: '🕌 中東', lat: 29.3117, lon: 47.4818, zoom: 9 },
-  JO: { names: { ja: 'ヨルダン', en: 'Jordan', ko: '요르단', zh: '约旦' }, flag: '🇯🇴', region: '🕌 中東', lat: 30.5852, lon: 36.2384, zoom: 7 },
-  IL: { names: { ja: 'イスラエル', en: 'Israel', ko: '이스라엘', zh: '이스라엘' }, flag: '🇮🇱', region: '🕌 中東', lat: 31.0461, lon: 34.8516, zoom: 7 },
-  LB: { names: { ja: 'レバノン', en: 'Lebanon', ko: '레바논', zh: '黎巴嫩' }, flag: '🇱🇧', region: '🕌 中東', lat: 33.8547, lon: 35.8623, zoom: 8 },
-  IQ: { names: { ja: 'イラク', en: 'Iraq', ko: '이라크', zh: '伊拉克' }, flag: '🇮🇶', region: '🕌 中東', lat: 33.2232, lon: 43.6793, zoom: 6 },
-  IR: { names: { ja: 'イラン', en: 'Iran', ko: '이란', zh: '伊朗' }, flag: '🇮🇷', region: '🕌 中東', lat: 32.4279, lon: 53.6880, zoom: 5 },
-  SY: { names: { ja: 'シリア', en: 'Syria', ko: '시리아', zh: '叙利亚' }, flag: '🇸🇾', region: '🕌 中東', lat: 34.8021, lon: 38.9968, zoom: 7 },
-  YE: { names: { ja: 'イエメン', en: 'Yemen', ko: '예멘', zh: '也门' }, flag: '🇾🇪', region: '🕌 中東', lat: 15.5527, lon: 48.5164, zoom: 6 },
-  AM: { names: { ja: 'アルメニア', en: 'Armenia', ko: '아르메니아', zh: '亚美尼亚' }, flag: '🇦🇲', region: '🕌 中東', lat: 40.0691, lon: 45.0382, zoom: 8 },
-  AZ: { names: { ja: 'アゼルバイジャン', en: 'Azerbaijan', ko: '아제르바이잔', zh: '阿塞拜疆' }, flag: '🇦🇿', region: '🕌 中東', lat: 40.1431, lon: 47.5769, zoom: 7 },
-  GE: { names: { ja: 'ジョージア', en: 'Georgia', ko: '조지아', zh: '格鲁吉亚' }, flag: '🇬🇪', region: '🕌 中東', lat: 42.3154, lon: 43.3569, zoom: 7 },
   FR: { names: { ja: 'フランス', en: 'France', ko: '프랑스', zh: '法国' }, flag: '🇫🇷', region: '🇪🇺 ヨーロッパ', lat: 46.6034, lon: 1.8883, zoom: 5 },
   ES: { names: { ja: 'スペイン', en: 'Spain', ko: '스페인', zh: '西班牙' }, flag: '🇪🇸', region: '🇪🇺 ヨーロッパ', lat: 40.4637, lon: -3.7492, zoom: 6 },
   IT: { names: { ja: 'イタリア', en: 'Italy', ko: '이탈리아', zh: '意大利' }, flag: '🇮🇹', region: '🇪🇺 ヨーロッパ', lat: 41.8719, lon: 12.5674, zoom: 6 },
   GB: { names: { ja: 'イギリス', en: 'UK', ko: '영국', zh: '영국' }, flag: '🇬🇧', region: '🇪🇺 ヨーロッパ', lat: 55.3781, lon: -3.4360, zoom: 5 },
   DE: { names: { ja: 'ドイツ', en: 'Germany', ko: '독일', zh: '德国' }, flag: '🇩🇪', region: '🇪🇺 ヨーロッパ', lat: 51.1657, lon: 10.4515, zoom: 5 },
-  TR: { names: { ja: 'トルコ', en: 'Turkey', ko: '터키', zh: '土耳其' }, flag: '🇹🇷', region: '🇪🇺 ヨーロッパ', lat: 38.9637, lon: 35.2433, zoom: 6 },
-  GR: { names: { ja: 'ギリシャ', en: 'Greece', ko: '그리스', zh: '希腊' }, flag: '🇬🇷', region: '🇪🇺 ヨーロッパ', lat: 39.0742, lon: 21.8243, zoom: 7 },
-  AT: { names: { ja: 'オーストリア', en: 'Austria', ko: '오스트리아', zh: '奥地利' }, flag: '🇦🇹', region: '🇪🇺 ヨーロッパ', lat: 47.5162, lon: 14.5501, zoom: 7 },
-  PT: { names: { ja: 'ポルトガル', en: 'Portugal', ko: '포르투갈', zh: '葡萄牙' }, flag: '🇵🇹', region: '🇪🇺 ヨーロッパ', lat: 39.3999, lon: -8.2245, zoom: 7 },
-  NL: { names: { ja: 'オランダ', en: 'Netherlands', ko: '네덜란드', zh: '荷兰' }, flag: '🇳🇱', region: '🇪🇺 ヨーロッパ', lat: 52.1326, lon: 5.2913, zoom: 8 },
-  CH: { names: { ja: 'スイス', en: 'Switzerland', ko: '스위스', zh: '瑞士' }, flag: '🇨🇭', region: '🇪🇺 ヨーロッパ', lat: 46.8182, lon: 8.2275, zoom: 8 },
-  PL: { names: { ja: 'ポーランド', en: 'Poland', ko: '폴란드', zh: '波兰' }, flag: '🇵🇱', region: '🇪🇺 ヨーロッパ', lat: 51.9194, lon: 19.1451, zoom: 6 },
-  CZ: { names: { ja: 'チェコ', en: 'Czech Republic', ko: '체코', zh: '捷克' }, flag: '🇨🇿', region: '🇪🇺 ヨーロッパ', lat: 49.8175, lon: 15.4730, zoom: 7 },
-  HU: { names: { ja: 'ハンガリー', en: 'Hungary', ko: '헝가리', zh: '匈牙利' }, flag: '🇭🇺', region: '🇪🇺 ヨーロッパ', lat: 47.1625, lon: 19.5033, zoom: 7 },
-  IE: { names: { ja: 'アイルランド', en: 'Ireland', ko: '아이슬란드', zh: '爱尔兰' }, flag: '🇮🇪', region: '🇪🇺 ヨーロッパ', lat: 53.1424, lon: -7.6921, zoom: 7 },
-  BE: { names: { ja: 'ベルギー', en: 'Belgium', ko: '벨기에', zh: '比利时' }, flag: '🇧🇪', region: '🇪🇺 ヨーロッパ', lat: 50.5039, lon: 4.4699, zoom: 8 },
-  HR: { names: { ja: 'クロアチア', en: 'Croatia', ko: '크로아티아', zh: '克罗地亚' }, flag: '🇭🇷', region: '🇪🇺 ヨーロッパ', lat: 45.1000, lon: 15.2000, zoom: 7 },
-  RO: { names: { ja: 'ルーマニア', en: 'Romania', ko: '루마니아', zh: '罗马尼亚' }, flag: '🇷🇴', region: '🇪🇺 ヨーロッパ', lat: 45.9432, lon: 24.9668, zoom: 6 },
-  UA: { names: { ja: 'ウクライナ', en: 'Ukraine', ko: '우크라이나', zh: '乌克兰' }, flag: '🇺🇦', region: '🇪🇺 ヨーロッパ', lat: 48.3794, lon: 31.1656, zoom: 6 },
-  BG: { names: { ja: 'ブルガリア', en: 'Bulgaria', ko: '불가리아', zh: '保加利亚' }, flag: '🇧🇬', region: '🇪🇺 ヨーロッパ', lat: 42.7339, lon: 25.4858, zoom: 7 },
-  RS: { names: { ja: 'セルビア', en: 'Serbia', ko: '세르비아', zh: '塞尔维亚' }, flag: '🇷🇸', region: '🇪🇺 ヨーロッパ', lat: 44.0165, lon: 21.0059, zoom: 7 },
-  SK: { names: { ja: 'スロバキア', en: 'Slovakia', ko: '슬로바키아', zh: '斯洛伐克' }, flag: '🇸🇰', region: '🇪🇺 ヨーロッパ', lat: 48.6690, lon: 19.6990, zoom: 7 },
-  SI: { names: { ja: 'スロベニア', en: 'Slovenia', ko: '슬로베니아', zh: '斯洛文尼亚' }, flag: '🇸🇮', region: '🇪🇺 ヨーロッパ', lat: 46.1512, lon: 14.9955, zoom: 8 },
-  EE: { names: { ja: 'エストニア', en: 'Estonia', ko: '에스토니아', zh: '爱沙尼亚' }, flag: '🇪🇪', region: '🇪🇺 ヨーロッパ', lat: 58.5953, lon: 25.0136, zoom: 7 },
-  LV: { names: { ja: 'ラトビア', en: 'Latvia', ko: '라트비아', zh: '拉脱维亚' }, flag: '🇱🇻', region: '🇪🇺 ヨーロッパ', lat: 56.8796, lon: 24.6032, zoom: 7 },
-  LT: { names: { ja: 'リトアニア', en: 'Lithuania', ko: '리투아니아', zh: '立陶宛' }, flag: '🇱🇹', region: '🇪🇺 ヨーロッパ', lat: 55.1694, lon: 23.8813, zoom: 7 },
-  LU: { names: { ja: 'ルクセンブルク', en: 'Luxembourg', ko: '룩셈부르크', zh: '卢森堡' }, flag: '🇱🇺', region: '🇪🇺 ヨーロッパ', lat: 49.8153, lon: 6.1296, zoom: 10 },
-  MC: { names: { ja: 'モナコ', en: 'Monaco', ko: '모나코', zh: '摩纳哥' }, flag: '🇲🇨', region: '🇪🇺 ヨーロッパ', lat: 43.7384, lon: 7.4246, zoom: 14 },
-  VA: { names: { ja: 'バチカン市国', en: 'Vatican City', ko: '바티칸', zh: '梵蒂冈' }, flag: '🇻🇦', region: '🇪🇺 ヨーロッパ', lat: 41.9029, lon: 12.4534, zoom: 15 },
-  SM: { names: { ja: 'サンマリノ', en: 'San Marino', ko: '산마리노', zh: '圣马力诺' }, flag: '🇸🇲', region: '🇪🇺 ヨーロッパ', lat: 43.9424, lon: 12.4578, zoom: 12 },
-  AD: { names: { ja: 'アンドラ', en: 'Andorra', ko: '안도라', zh: '安道尔' }, flag: '🇦🇩', region: '🇪🇺 ヨーロッパ', lat: 42.5063, lon: 1.5218, zoom: 10 },
-  LI: { names: { ja: 'リヒテンシュタイン', en: 'Liechtenstein', ko: '리히텐슈타인', zh: '列支敦士登' }, flag: '🇱🇮', region: '🇪🇺 ヨーロッパ', lat: 47.1660, lon: 9.5550, zoom: 11 },
-  CY: { names: { ja: 'キプロス', en: 'Cyprus', ko: '키프로스', zh: '塞浦路斯' }, flag: '🇨🇾', region: '🇪🇺 ヨーロッパ', lat: 35.1264, lon: 33.4299, zoom: 8 },
-  MT: { names: { ja: 'マルタ', en: 'Malta', ko: '몰타', zh: '马耳他' }, flag: '🇲🇹', region: '🇪🇺 ヨーロッパ', lat: 35.9375, lon: 14.3754, zoom: 11 },
-  AL: { names: { ja: 'アルバニア', en: 'Albania', ko: '알바니아', zh: '阿尔巴尼亚' }, flag: '🇦🇱', region: '🇪🇺 ヨーロッパ', lat: 41.1533, lon: 20.1683, zoom: 7 },
-  BA: { names: { ja: 'ボスニア・ヘルツェゴビナ', en: 'Bosnia and Herzegovina', ko: '보스니아 헤르체고비나', zh: '波黑' }, flag: '🇧🇦', region: '🇪🇺 ヨーロッパ', lat: 43.9159, lon: 17.6791, zoom: 7 },
-  ME: { names: { ja: 'モンテネグロ', en: 'Montenegro', ko: '몬테네그로', zh: '黑山' }, flag: '🇲🇪', region: '🇪🇺 ヨーロッパ', lat: 42.7087, lon: 19.3744, zoom: 8 },
-  MK: { names: { ja: '北マケドニア', en: 'North Macedonia', ko: '북마케도니아', zh: '北马其顿' }, flag: '🇲🇰', region: '🇪🇺 ヨーロッパ', lat: 41.6086, lon: 21.7453, zoom: 8 },
-  MD: { names: { ja: 'モルドバ', en: 'Moldova', ko: '몰도바', zh: '摩尔多瓦' }, flag: '🇲🇩', region: '🇪🇺 ヨーロッパ', lat: 47.4116, lon: 28.3699, zoom: 7 },
-  BY: { names: { ja: 'ベラルーシ', en: 'Belarus', ko: '벨라루스', zh: '白俄罗斯' }, flag: '🇧🇾', region: '🇪🇺 ヨーロッパ', lat: 53.7098, lon: 27.9534, zoom: 6 },
-  RU: { names: { ja: 'ロシア', en: 'Russia', ko: '러시아', zh: '俄罗斯' }, flag: '🇷🇺', region: '🇪🇺 ヨーロッパ', lat: 61.5240, lon: 105.3188, zoom: 3 },
   SE: { names: { ja: 'スウェーデン', en: 'Sweden', ko: '스베덴', zh: '瑞典' }, flag: '🇸🇪', region: '🇪🇺 北欧', lat: 60.1282, lon: 18.6435, zoom: 5 },
   NO: { names: { ja: 'ノルウェー', en: 'Norway', ko: '노르웨이', zh: '挪威' }, flag: '🇳🇴', region: '🇪🇺 北欧', lat: 60.4720, lon: 8.4689, zoom: 5 },
-  DK: { names: { ja: 'デンマーク', en: 'Denmark', ko: '덴마크', zh: '丹麦' }, flag: '🇩🇰', region: '🇪🇺 北欧', lat: 56.2639, lon: 9.5018, zoom: 7 },
   FI: { names: { ja: 'フィンランド', en: 'Finland', ko: '핀란드', zh: '芬兰' }, flag: '🇫🇮', region: '🇪🇺 北欧', lat: 61.9241, lon: 25.7482, zoom: 5 },
   IS: { names: { ja: 'アイスランド', en: 'Iceland', ko: '아이슬란드', zh: '冰岛' }, flag: '🇮🇸', region: '🇪🇺 北欧', lat: 64.9631, lon: -19.0208, zoom: 6 },
   US: { names: { ja: 'アメリカ', en: 'USA', ko: '미국', zh: '美国' }, flag: '🇺🇸', region: '🗽 北米', lat: 37.0902, lon: -95.7129, zoom: 4 },
   CA: { names: { ja: 'カナダ', en: 'Canada', ko: '캐나다', zh: '加拿大' }, flag: '🇨🇦', region: '🗽 北米', lat: 56.1304, lon: -106.3468, zoom: 3 },
-  MX: { names: { ja: 'メキシコ', en: 'Mexico', ko: '멕시코', zh: '墨西哥' }, flag: '🇲🇽', region: '🗽 北米', lat: 23.6345, lon: 102.5528, zoom: 5 },
   BR: { names: { ja: 'ブラジル', en: 'Brazil', ko: '브라질', zh: '巴西' }, flag: '🇧🇷', region: '🗽 中南米', lat: -14.2350, lon: -51.9253, zoom: 4 },
-  AR: { names: { ja: 'アルゼンチン', en: 'Argentina', ko: '아르헨티나', zh: '阿根廷' }, flag: '🇦🇷', region: '🗽 中南米', lat: -38.4161, lon: -63.6167, zoom: 4 },
-  CL: { names: { ja: 'チリ', en: 'Chile', ko: '칠레', zh: '智利' }, flag: '🇨🇱', region: '🗽 中南米', lat: -35.6751, lon: -71.5430, zoom: 4 },
-  PE: { names: { ja: 'ペルー', en: 'Peru', ko: '페루', zh: '秘鲁' }, flag: '🇵🇪', region: '🗽 中南米', lat: -9.1900, lon: -75.0152, zoom: 5 },
-  CO: { names: { ja: 'コロンビア', en: 'Colombia', ko: '콜롬비아', zh: '哥伦比亚' }, flag: '🇨🇴', region: '🗽 中南米', lat: 4.5709, lon: -74.2973, zoom: 5 },
-  CU: { names: { ja: 'キューバ', en: 'Cuba', ko: '쿠바', zh: '古巴' }, flag: '🇨🇺', region: '🗽 中南米', lat: 21.5218, lon: -77.7812, zoom: 7 },
-  CR: { names: { ja: 'コスタリカ', en: 'Costa Rica', ko: '코스타리카', zh: '哥斯达黎加' }, flag: '🇨🇷', region: '🗽 中南米', lat: 9.7489, lon: -83.7534, zoom: 8 },
-  DO: { names: { ja: 'ドミニカ共和国', en: 'Dominican Republic', ko: '도미니카 공화국', zh: '多米尼加' }, flag: '🇩🇴', region: '🗽 中南米', lat: 18.7357, lon: -70.1627, zoom: 8 },
-  PA: { names: { ja: 'パナマ', en: 'Panama', ko: '파나마', zh: '巴拿马' }, flag: '🇵🇦', region: '🗽 中南米', lat: 8.5380, lon: -80.7821, zoom: 8 },
-  JM: { names: { ja: 'ジャマイカ', en: 'Jamaica', ko: '자메이카', zh: '牙买加' }, flag: '🇯🇲', region: '🗽 中南米', lat: 18.1096, lon: -77.2975, zoom: 9 },
-  UY: { names: { ja: 'ウルグアイ', en: 'Uruguay', ko: '우루과이', zh: '乌拉圭' }, flag: '🇺🇾', region: '🗽 中南米', lat: -32.5228, lon: -55.7658, zoom: 7 },
-  EC: { names: { ja: 'エクアドル', en: 'Ecuador', ko: '에콰도르', zh: '厄瓜多尔' }, flag: '🇪🇨', region: '🗽 中南米', lat: -1.8312, lon: -78.1834, zoom: 6 },
-  VE: { names: { ja: 'ベネズエラ', en: 'Venezuela', ko: '베네수엘라', zh: '委内瑞拉' }, flag: '🇻🇪', region: '🗽 中南米', lat: 6.4238, lon: -66.5897, zoom: 5 },
-  BO: { names: { ja: 'ボリビア', en: 'Bolivia', ko: '볼리비아', zh: '玻利维亚' }, flag: '🇧🇴', region: '🗽 中南米', lat: -16.2902, lon: -63.5887, zoom: 5 },
-  PY: { names: { ja: 'パラグアイ', en: 'Paraguay', ko: '파라과이', zh: '巴拉圭' }, flag: '🇵🇾', region: '🗽 中南米', lat: -23.4425, lon: -58.4438, zoom: 6 },
-  GT: { names: { ja: 'グアテマラ', en: 'Guatemala', ko: '과테말라', zh: '危地马拉' }, flag: '🇬🇹', region: '🗽 中南米', lat: 15.7835, lon: -90.2308, zoom: 8 },
-  HN: { names: { ja: 'ホンジュラス', en: 'Honduras', ko: '온두라스', zh: '洪都拉斯' }, flag: '🇭🇳', region: '🗽 中南米', lat: 15.1999, lon: -86.2419, zoom: 7 },
-  NI: { names: { ja: 'ニカラグア', en: 'Nicaragua', ko: '니카라과', zh: '尼加拉瓜' }, flag: '🇳🇮', region: '🗽 中南米', lat: 12.8654, lon: -85.2072, zoom: 7 },
-  SV: { names: { ja: 'エルサルバドル', en: 'El Salvador', ko: '엘살바도르', zh: '萨尔瓦多' }, flag: '🇸🇻', region: '🗽 中南米', lat: 13.7942, lon: -88.8965, zoom: 8 },
-  BS: { names: { ja: 'バハマ', en: 'Bahamas', ko: '바하마', zh: '巴哈马' }, flag: '🇧🇸', region: '🗽 中南米', lat: 25.0343, lon: -77.3963, zoom: 7 },
-  PR: { names: { ja: 'プエルトリコ', en: 'Puerto Rico', ko: '푸에르토리코', zh: '波多黎各' }, flag: '🇵🇷', region: '🗽 中南米', lat: 18.2208, lon: -66.5901, zoom: 9 },
-  BZ: { names: { ja: 'ベリーズ', en: 'Belize', ko: '벨리즈', zh: '伯利兹' }, flag: '🇧🇿', region: '🗽 中南米', lat: 17.1899, lon: -88.4976, zoom: 8 },
-  TT: { names: { ja: 'トリニダード・トバゴ', en: 'Trinidad and Tobago', ko: '트리니다드 토바고', zh: '特立尼达和多巴哥' }, flag: '🇹🇹', region: '🗽 中南米', lat: 10.6918, lon: -61.2225, zoom: 9 },
-  HT: { names: { ja: 'ハイチ', en: 'Haiti', ko: '아이티', zh: '海地' }, flag: '🇭🇹', region: '🗽 中南米', lat: 18.9712, lon: -72.2852, zoom: 8 },
-  GY: { names: { ja: 'ガイアナ', en: 'Guyana', ko: '가이아나', zh: '圭亚那' }, flag: '🇬🇾', region: '🗽 中南米', lat: 4.8604, lon: -58.9302, zoom: 6 },
-  SR: { names: { ja: 'スリナム', en: 'Suriname', ko: '수리남', zh: '苏里南' }, flag: '🇸🇷', region: '🗽 中南米', lat: 3.9193, lon: -56.0278, zoom: 7 },
-  AG: { names: { ja: 'アンティグア・バーブーダ', en: 'Antigua and Barbuda', ko: '앤티가 바부다', zh: '安提瓜和巴布达' }, flag: '🇦🇬', region: '🗽 中南米', lat: 17.0608, lon: -61.7964, zoom: 9 },
-  BB: { names: { ja: 'バルバドス', en: 'Barbados', ko: '바베이도스', zh: '巴巴多斯' }, flag: '🇧🇧', region: '🗽 中南米', lat: 13.1939, lon: -59.5432, zoom: 11 },
-  DM: { names: { ja: 'ドミニカ国', en: 'Dominica', ko: '도미니카 연방', zh: '多米尼克' }, flag: '🇩🇲', region: '🗽 中南米', lat: 15.4150, lon: -61.3710, zoom: 10 },
-  GD: { names: { ja: 'グレナダ', en: 'Grenada', ko: '그레나다', zh: '格林纳达' }, flag: '🇬🇩', region: '🗽 中南米', lat: 12.1165, lon: -61.6790, zoom: 10 },
-  KN: { names: { ja: 'セントクリストファー・ネイビス', en: 'Saint Kitts and Nevis', ko: '세인트키츠 네비스', zh: '圣基茨和尼维斯' }, flag: '🇰🇳', region: '🗽 中南米', lat: 17.3578, lon: -62.7829, zoom: 10 },
-  LC: { names: { ja: 'セントルシア', en: 'Saint Lucia', ko: '세인트루시아', zh: '圣卢西亚' }, flag: '🇱🇨', region: '🗽 中南米', lat: 13.9094, lon: -60.9789, zoom: 10 },
-  VC: { names: { ja: 'セントビンセントおよびグレナディーン諸島', en: 'Saint Vincent and the Grenadines', ko: '세인트빈센트 그레나딘', zh: '圣文森特和格林纳丁斯' }, flag: '🇻🇨', region: '🗽 中南米', lat: 12.9843, lon: -61.2872, zoom: 10 },
   AU: { names: { ja: 'オーストラリア', en: 'Australia', ko: '호주', zh: '澳大利亚' }, flag: '🇦🇺', region: '🦘 オセアニア', lat: -25.2744, lon: 133.7751, zoom: 4 },
   NZ: { names: { ja: 'ニュージーランド', en: 'New Zealand', ko: '뉴질랜드', zh: '新西兰' }, flag: '🇳🇿', region: '🦘 オセアニア', lat: -40.9006, lon: 174.8860, zoom: 5 },
-  FJ: { names: { ja: 'フィジー', en: 'Fiji', ko: '피지', zh: '斐济' }, flag: '🇫🇯', region: '🦘 オセアニア', lat: -17.7134, lon: 178.0650, zoom: 8 },
-  PG: { names: { ja: 'パプアニューギニア', en: 'Papua New Guinea', ko: '파푸아뉴기니', zh: '巴布亚新几内亚' }, flag: '🇵🇬', region: '🦘 オセアニア', lat: -6.3149, lon: 143.9555, zoom: 6 },
-  VU: { names: { ja: 'ヴァヌアツ', en: 'Vanuatu', ko: '바누아투', zh: '瓦努阿图' }, flag: '🇻🇺', region: '🦘 オセアニア', lat: -15.3767, lon: 166.9592, zoom: 7 },
-  WS: { names: { ja: 'サモア', en: 'Samoa', ko: '사모아', zh: '萨摩亚' }, flag: '🇼🇸', region: '🦘 オセアニア', lat: -13.7590, lon: -172.1046, zoom: 9 },
-  GU: { names: { ja: 'グアム', en: 'Guam', ko: '괌', zh: '关岛' }, flag: '🇬🇺', region: '🦘 オセアニア', lat: 13.4443, lon: 144.7937, zoom: 10 },
-  NC: { names: { ja: 'ニューカレドニア', en: 'New Caledonia', ko: '누벨칼레도니', zh: '新喀里多尼亚' }, flag: '🇳🇨', region: '🦘 オセアニア', lat: -20.9043, lon: 165.6180, zoom: 7 },
-  PF: { names: { ja: 'タヒチ / フランス領ポリネシア', en: 'French Polynesia', ko: '프랑스령 폴리네시아', zh: '法属波利尼西亚' }, flag: '🇵🇫', region: '🦘 オセアニア', lat: -17.6797, lon: -149.4068, zoom: 7 },
-  SB: { names: { ja: 'ソロモン諸島', en: 'Solomon Islands', ko: '솔로몬 제도', zh: '所罗门群岛' }, flag: '🇸🇧', region: '🦘 オセアニア', lat: -9.6457, lon: 160.1562, zoom: 7 },
-  TO: { names: { ja: 'トンガ', en: 'Tonga', ko: '통가', zh: '汤加' }, flag: '🇹🇴', region: '🦘 オセアニア', lat: -21.1789, lon: -175.1982, zoom: 9 },
-  KI: { names: { ja: 'キリバス', en: 'Kiribati', ko: '키리바시', zh: '基里巴斯' }, flag: '🇰🇮', region: '🦘 オセアニア', lat: -3.3704, lon: -168.7340, zoom: 7 },
-  FM: { names: { ja: 'ミクロネシア連邦', en: 'Micronesia', ko: '미크로네시아', zh: '密克罗尼西亚' }, flag: '🇫🇲', region: '🦘 オセアニア', lat: 7.4256, lon: 150.5508, zoom: 8 },
-  MH: { names: { ja: 'マーシャル諸島', en: 'Marshall Islands', ko: '마셜 제도', zh: '马绍尔群岛' }, flag: '🇲🇭', region: '🦘 オセアニア', lat: 7.1315, lon: 171.1845, zoom: 8 },
-  NR: { names: { ja: 'ナウル', en: 'Nauru', ko: '나우루', zh: '瑙鲁' }, flag: '🇳🇷', region: '🦘 オセアニア', lat: -0.5228, lon: 166.9315, zoom: 13 },
-  PW: { names: { ja: 'パラオ', en: 'Palau', ko: '팔라우', zh: '帕劳' }, flag: '🇵🇼', region: '🦘 オセアニア', lat: 7.5150, lon: 134.5825, zoom: 9 },
-  TV: { names: { ja: 'ツバル', en: 'Tuvalu', ko: '투발루', zh: '图瓦卢' }, flag: '🇹🇻', region: '🦘 オセアニア', lat: -7.1095, lon: 177.6493, zoom: 11 },
-  ZA: { names: { ja: '南アフリカ', en: 'South Africa', ko: '남아프리카', zh: '南非' }, flag: '🇿🇦', region: '🦁 アフリカ', lat: -30.5595, lon: 22.9375, zoom: 5 },
-  EG: { names: { ja: 'エジプト', en: 'Egypt', ko: '이집트', zh: '埃及' }, flag: '🇪🇬', region: '🦁 アフリカ', lat: 26.8206, lon: 30.8025, zoom: 6 },
-  MA: { names: { ja: 'モロッコ', en: 'Morocco', ko: '모로코', zh: '摩洛哥' }, flag: '🇲🇦', region: '🦁 アフリカ', lat: 31.7917, lon: -7.0926, zoom: 6 },
-  TN: { names: { ja: 'チュニジア', en: 'Tunisia', ko: '튀니지', zh: '突尼斯' }, flag: '🇹🇳', region: '🦁 アフリカ', lat: 33.8869, lon: 9.5375, zoom: 6 },
-  KE: { names: { ja: 'ケニア', en: 'Kenya', ko: '케냐', zh: '肯尼亚' }, flag: '🇰🇪', region: '🦁 アフリカ', lat: -0.0236, lon: 37.9062, zoom: 6 },
-  TZ: { names: { ja: 'タンザニア', en: 'Tanzania', ko: '탄자니아', zh: '坦桑尼亚' }, flag: '🇹🇿', region: '🦁 アフリカ', lat: -6.3690, lon: 34.8888, zoom: 6 },
-  MU: { names: { ja: 'モーリシャス', en: 'Mauritius', ko: '모리셔스', zh: '毛里求斯' }, flag: '🇲🇺', region: '🦁 アフリカ', lat: -20.3484, lon: 57.5522, zoom: 9 },
-  SC: { names: { ja: 'セーシェル', en: 'Seychelles', ko: '세이셸', zh: '塞舌尔' }, flag: '🇸🇨', region: '🦁 アフリカ', lat: -4.6796, lon: 55.4920, zoom: 10 },
-  GH: { names: { ja: 'ガーナ', en: 'Ghana', ko: '가나', zh: '加纳' }, flag: '🇬🇭', region: '🦁 アフリカ', lat: 7.9465, lon: -1.0232, zoom: 7 },
-  NG: { names: { ja: 'ナイジェリア', en: 'Nigeria', ko: '나이지리아', zh: '尼日利亚' }, flag: '🇳🇬', region: '🦁 アフリカ', lat: 9.0820, lon: 8.6753, zoom: 6 },
-  ET: { names: { ja: 'エチオピア', en: 'Ethiopia', ko: '에티오피아', zh: '埃塞俄比亚' }, flag: '🇪🇹', region: '🦁 アフリカ', lat: 9.1450, lon: 40.4897, zoom: 6 },
-  SN: { names: { ja: 'セネガル', en: 'Senegal', ko: '세네갈', zh: '塞内加尔' }, flag: '🇸🇳', region: '🦁 アフリカ', lat: 14.4974, lon: -14.4524, zoom: 7 },
-  MG: { names: { ja: 'マダガスカル', en: 'Madagascar', ko: '마다가스카르', zh: '马达加斯加' }, flag: '🇲🇬', region: '🦁 アフリカ', lat: -18.7669, lon: 46.8691, zoom: 6 },
-  RW: { names: { ja: 'ルワンダ', en: 'Rwanda', ko: '르완다', zh: '卢旺达' }, flag: '🇷🇼', region: '🦁 アフリカ', lat: -1.9403, lon: 29.8739, zoom: 8 },
-  UG: { names: { ja: 'ウガンダ', en: 'Uganda', ko: '우간다', zh: '乌干达' }, flag: '🇺🇬', region: '🦁 アフリカ', lat: 1.3733, lon: 32.2903, zoom: 7 },
-  ZM: { names: { ja: 'ザンビア', en: 'Zambia', ko: '잠비아', zh: '赞比亚' }, flag: '🇿🇲', region: '🦁 アフリカ', lat: -13.1339, lon: 27.8493, zoom: 6 },
-  ZW: { names: { ja: 'ジンバブエ', en: 'Zimbabwe', ko: '짐바브웨', zh: '津巴布韦' }, flag: '🇿🇼', region: '🦁 アフリカ', lat: -19.0154, lon: 29.1549, zoom: 6 },
-  BW: { names: { ja: 'ボツワナ', en: 'Botswana', ko: '보츠와나', zh: '博茨瓦纳' }, flag: '🇧🇼', region: '🦁 アフリカ', lat: -22.3285, lon: 24.6849, zoom: 6 },
-  NA: { names: { ja: 'ナミビア', en: 'Namibia', ko: '나미비아', zh: '纳米比亚' }, flag: '🇳🇦', region: '🦁 アフリカ', lat: -22.9576, lon: 18.4904, zoom: 6 },
-  DZ: { names: { ja: 'アルジェリア', en: 'Algeria', ko: '알제리', zh: '阿尔及利亚' }, flag: '🇩🇿', region: '🦁 アフリカ', lat: 28.0339, lon: 1.6596, zoom: 5 },
-  AO: { names: { ja: 'アンゴラ', en: 'Angola', ko: '앙골라', zh: '安哥拉' }, flag: '🇦🇴', region: '🦁 アフリカ', lat: -11.2027, lon: 17.8739, zoom: 5 },
-  CM: { names: { ja: 'カメルーン', en: 'Cameroon', ko: '카메룬', zh: '喀麦隆' }, flag: '🇨🇲', region: '🦁 アフリカ', lat: 3.8480, lon: 11.5021, zoom: 6 },
-  CI: { names: { ja: 'コートジボワール', en: 'Ivory Coast', ko: '코트디부아르', zh: '科特迪瓦' }, flag: '🇨🇮', region: '🦁 アフリカ', lat: 7.5400, lon: -5.5471, zoom: 6 },
-  MZ: { names: { ja: 'モザンビーク', en: 'Mozambique', ko: '모잠비크', zh: '莫桑比克' }, flag: '🇲🇿', region: '🦁 アフリカ', lat: -18.6657, lon: 35.5296, zoom: 5 },
-  SD: { names: { ja: 'スーダン', en: 'Sudan', ko: '수단', zh: '苏丹' }, flag: '🇸🇩', region: '🦁 アフリカ', lat: 12.8628, lon: 30.2176, zoom: 5 },
-  LY: { names: { ja: 'リビア', en: 'Libya', ko: '리비아', zh: '利比亚' }, flag: '🇱🇾', region: '🦁 アフリカ', lat: 26.3351, lon: 17.2283, zoom: 5 },
-  ML: { names: { ja: 'マリ', en: 'Mali', ko: '말리', zh: '马里' }, flag: '🇲🇱', region: '🦁 アフリカ', lat: 17.5707, lon: -3.9962, zoom: 5 },
-  NE: { names: { ja: 'ニジェール', en: 'Niger', ko: '니제르', zh: '尼日尔' }, flag: '🇳🇪', region: '🦁 アフリカ', lat: 17.6078, lon: 8.0817, zoom: 5 },
-  SO: { names: { ja: 'ソマリア', en: 'Somalia', ko: '소말리아', zh: '索马里' }, flag: '🇸🇴', region: '🦁 アフリカ', lat: 5.1521, lon: 46.1996, zoom: 6 },
-  BJ: { names: { ja: 'ベナン', en: 'Benin', ko: '베닌', zh: '贝宁' }, flag: '🇧🇯', region: '🦁 アフリカ', lat: 9.3077, lon: 2.3158, zoom: 7 },
-  BF: { names: { ja: 'ブルキナファソ', en: 'Burkina Faso', ko: '부르키나파소', zh: '布基纳法索' }, flag: '🇧🇫', region: '🦁 アフリカ', lat: 12.2383, lon: -1.5616, zoom: 6 },
-  BI: { names: { ja: 'ブルンジ', en: 'Burundi', ko: '부룬디', zh: '布隆迪' }, flag: '🇧🇮', region: '🦁 アフリカ', lat: -3.3731, lon: 29.9189, zoom: 8 },
-  CV: { names: { ja: 'カーボベルデ', en: 'Cape Verde', ko: '카보베르데', zh: '佛得角' }, flag: '🇨🇻', region: '🦁 アフリカ', lat: 16.5388, lon: -23.0418, zoom: 8 },
-  CF: { names: { ja: '中央アフリカ共和国', en: 'Central African Republic', ko: '중앙아프리카 공화국', zh: '中非共和国' }, flag: '🇨🇫', region: '🦁 アフリカ', lat: 6.6111, lon: 20.9394, zoom: 6 },
-  TD: { names: { ja: 'チャド', en: 'Chad', ko: '차드', zh: '乍得' }, flag: '🇹🇩', region: '🦁 アフリカ', lat: 15.4542, lon: 18.7322, zoom: 5 },
-  KM: { names: { ja: 'コモロ', en: 'Comoros', ko: '코모로', zh: '科摩罗' }, flag: '🇰🇲', region: '🦁 アフリカ', lat: -11.8750, lon: 43.8722, zoom: 9 },
-  CG: { names: { ja: 'コンゴ共和国', en: 'Republic of the Congo', ko: '콩고공화국', zh: '刚果共和国' }, flag: '🇨🇬', region: '🦁 アフリカ', lat: -0.2280, lon: 15.8277, zoom: 6 },
-  CD: { names: { ja: 'コンゴ民主共和国', en: 'Democratic Republic of the Congo', ko: '콩고민주공화국', zh: '刚果民主共和国' }, flag: '🇨🇩', region: '🦁 アフリカ', lat: -4.0383, lon: 21.7587, zoom: 5 },
-  DJ: { names: { ja: 'ジブチ', en: 'Djibouti', ko: '지부티', zh: '吉布提' }, flag: '🇩🇯', region: '🦁 アフリカ', lat: 11.8251, lon: 42.5903, zoom: 8 },
-  GQ: { names: { ja: '赤道ギニア', en: 'Equatorial Guinea', ko: '적도 기니', zh: '赤道几内亚' }, flag: '🇬🇶', region: '🦁 アフリカ', lat: 1.6508, lon: 10.2679, zoom: 8 },
-  ER: { names: { ja: 'エリトリア', en: 'Eritrea', ko: '에리트레아', zh: '厄立特里亚' }, flag: '🇪🇷', region: '🦁 アフリカ', lat: 15.1794, lon: 39.7823, zoom: 7 },
-  GA: { names: { ja: 'ガボン', en: 'Gabon', ko: '가봉', zh: '加蓬' }, flag: '🇬🇦', region: '🦁 アフリカ', lat: -0.8037, lon: 11.6094, zoom: 6 },
-  GM: { names: { ja: 'ガンビア', en: 'Gambia', ko: '감비아', zh: '冈比亚' }, flag: '🇬🇲', region: '🦁 アフリカ', lat: 13.4432, lon: -15.3101, zoom: 8 },
-  GN: { names: { ja: 'ギニア', en: 'Guinea', ko: '기니', zh: '几内亚' }, flag: '🇬🇳', region: '🦁 アフリカ', lat: 9.9456, lon: -9.6966, zoom: 7 },
-  GW: { names: { ja: 'ギニアビサウ', en: 'Guinea-Bissau', ko: '기니비사우', zh: '几内亚比绍' }, flag: '🇬🇼', region: '🦁 アフリカ', lat: 11.8037, lon: -15.1804, zoom: 8 },
-  LS: { names: { ja: 'レソト', en: 'Lesotho', ko: '레소토', zh: '莱索托' }, flag: '🇱🇸', region: '🦁 アフリカ', lat: -29.6100, lon: 28.2336, zoom: 8 },
-  LR: { names: { ja: 'リベリア', en: 'Liberia', ko: '라이베리아', zh: '利比里亚' }, flag: '🇱🇷', region: '🦁 アフリカ', lat: 6.4281, lon: -9.4295, zoom: 7 },
-  MW: { names: { ja: 'マラウイ', en: 'Malawi', ko: '말라위', zh: '马拉维' }, flag: '🇲🇼', region: '🦁 アフリカ', lat: -13.2543, lon: 34.3015, zoom: 6 },
-  MR: { names: { ja: 'モーリタニア', en: 'Mauritania', ko: '모리타니', zh: '毛里塔尼亚' }, flag: '🇲🇷', region: '🦁 アフリカ', lat: 21.0079, lon: -10.9408, zoom: 5 },
-  ST: { names: { ja: 'サントメ・プリンシペ', en: 'Sao Tome and Principe', ko: '상투메 프린시페', zh: '圣多美和普林西比' }, flag: '🇸🇹', region: '🦁 アフリカ', lat: 0.1864, lon: 6.6131, zoom: 9 },
-  SL: { names: { ja: 'シエラレオネ', en: 'Sierra Leone', ko: '시에라리온', zh: '塞拉利昂' }, flag: '🇸🇱', region: '🦁 アフリカ', lat: 8.4606, lon: -11.7799, zoom: 7 },
-  SS: { names: { ja: '南スーダン', en: 'South Sudan', ko: '남수단', zh: '南苏丹' }, flag: '🇸🇸', region: '🦁 アフリカ', lat: 6.8770, lon: 31.3070, zoom: 6 },
-  TG: { names: { ja: 'トーゴ', en: 'Togo', ko: '토고', zh: '多哥' }, flag: '🇹🇬', region: '🦁 アフリカ', lat: 8.6195, lon: 0.8248, zoom: 7 }
 };
 
 const INITIAL_SPOTS: Spot[] = [
@@ -1759,7 +1481,6 @@ export default function WapApp() {
   const [selectedCategories, setSelectedCategories] = useState<ViewCategory[]>(['view', 'gourmet', 'rain', 'cafe', 'onsen', 'shopping']);
   const [filterPetOk, setFilterPetOk] = useState<boolean>(false);
   const [filterParkingOk, setFilterParkingOk] = useState<boolean>(false);
-  const [matchBaseMapSeason, setMatchBaseMapSeason] = useState<boolean>(false);
   const [isModeSelectScreenOpen, setIsModeSelectScreenOpen] = useState<boolean>(false);
   const [mapTheme, setMapTheme] = useState<MapThemeType>('light');
   const [displayScope, setDisplayScope] = useState<DisplayScope>('world');
@@ -1768,7 +1489,6 @@ export default function WapApp() {
   const [isSearchingLocation, setIsSearchingLocation] = useState<boolean>(false);
   const [mapSearchSuggestions, setMapSearchSuggestions] = useState<PlaceSuggestion[]>([]);
 
-  // タイムライン動画ミュート切替ステート
   const [isTimelineMuted, setIsTimelineMuted] = useState<boolean>(true);
 
   const nowDateObj = useMemo(() => new Date(), []);
@@ -1852,7 +1572,6 @@ export default function WapApp() {
   const [replyTargetUser, setReplyTargetUser] = useState<string | null>(null);
   const [openCommentsForSpot, setOpenCommentsForSpot] = useState<Record<string, boolean>>({});
 
-  // 通報モーダル（投稿 & 個別コメント共用）
   const [reportTargetInfo, setReportTargetInfo] = useState<{
     spotId: string;
     commentId?: string;
@@ -1862,7 +1581,6 @@ export default function WapApp() {
   const [selectedReportReason, setSelectedReportReason] = useState<ReportReasonId>('spam_scam');
   const [reportDetailNote, setReportDetailNote] = useState<string>('');
 
-  // 自分の投稿編集モーダル用ステート
   const [editingSpot, setEditingSpot] = useState<Spot | null>(null);
   const [editTitle, setEditTitle] = useState<string>('');
   const [editDescription, setEditDescription] = useState<string>('');
@@ -1871,7 +1589,6 @@ export default function WapApp() {
   const [editIsPetFriendly, setEditIsPetFriendly] = useState<boolean>(false);
   const [editSeasonalTags, setEditSeasonalTags] = useState<string[]>([]);
 
-  // ユーザーの現在地GPS座標（未取得時はマップ中心を基準に距離算出）
   const [userGpsCoords, setUserGpsCoords] = useState<[number, number] | null>(null);
 
   const lastPostTimestampRef = useRef<number>(0);
@@ -1930,52 +1647,47 @@ export default function WapApp() {
     return myOwnerIds.has(s.userId);
   };
 
-  const buildBackupPayloadString = (): string => {
-    return JSON.stringify(
-      {
-        app: 'wap',
-        version: 1,
-        exportedAt: new Date().toISOString(),
-        profile: {
-          userId: currentUserId,
-          userName,
-          userBio,
-          userAvatar,
-          userLangCode,
-          userCountry,
-          mapTheme,
-        },
-        spots,
-        friendsList,
-        likedSpotIds,
-        blockedUsers,
+  const buildCompactBackupCode = (): string => {
+    return encodeCompactTransferCode({
+      app: 'wap',
+      v: 1,
+      p: {
+        uid: currentUserId,
+        un: userName,
+        ub: userBio,
+        ua: userAvatar,
+        ul: userLangCode,
+        uc: userCountry,
+        mt: mapTheme,
       },
-      null,
-      2
-    );
+      s: spots,
+      f: friendsList,
+      l: likedSpotIds,
+      b: blockedUsers,
+    });
   };
 
   const handleOpenDataTransferModal = () => {
-    setBackupCodeText(buildBackupPayloadString());
+    setBackupCodeText(buildCompactBackupCode());
     setIsTransferModalOpen(true);
   };
 
   const handleDownloadBackupJson = () => {
     try {
-      const code = buildBackupPayloadString();
+      const code = buildCompactBackupCode();
       setBackupCodeText(code);
-      const blob = new Blob([code], { type: 'application/json' });
+      const blob = new Blob([code], { type: 'text/plain' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `wap-backup-${userName}-${formatZeroPaddedDate(new Date()).replace(/\//g, '')}.json`;
+      a.download = `wap-transfer-${userName}-${formatZeroPaddedDate(new Date()).replace(/\//g, '')}.txt`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
-      showToast('💾 バックアップJSONファイルを保存しました！');
+      showToast('💾 引き継ぎコードを保存しました！');
     } catch {
-      showWarning('⚠️ ファイル保存に失敗しました。コードをコピーして保存してください。');
+      showWarning('⚠️ 保存に失敗しました。コードをコピーして保存してください。');
     }
   };
 
@@ -1986,32 +1698,42 @@ export default function WapApp() {
       return;
     }
     try {
-      const parsed = JSON.parse(trimmed);
+      const parsed = decodeCompactTransferCode(trimmed);
       if (!parsed || typeof parsed !== 'object') {
         showWarning('⚠️ 引き継ぎコードの形式が正しくありません。');
         return;
       }
 
-      if (parsed.profile) {
-        if (parsed.profile.userId) {
-          setCurrentUserId(String(parsed.profile.userId));
-          localStorage.setItem('wap_device_user_id_v1', String(parsed.profile.userId));
+      const prof = parsed.p || parsed.profile;
+      if (prof) {
+        const nextUid = prof.uid || prof.userId;
+        const nextName = prof.un || prof.userName;
+        const nextBio = prof.ub ?? prof.userBio;
+        const nextAvatar = prof.ua ?? prof.userAvatar;
+        const nextLang = prof.ul || prof.userLangCode;
+        const nextCountry = prof.uc || prof.userCountry;
+        const nextTheme = prof.mt || prof.mapTheme;
+
+        if (nextUid) {
+          setCurrentUserId(String(nextUid));
+          localStorage.setItem('wap_device_user_id_v1', String(nextUid));
         }
-        if (parsed.profile.userName) setUserName(String(parsed.profile.userName));
-        if (typeof parsed.profile.userBio === 'string') setUserBio(parsed.profile.userBio);
-        if (typeof parsed.profile.userAvatar === 'string') setUserAvatar(parsed.profile.userAvatar);
-        if (parsed.profile.userLangCode) setUserLangCode(String(parsed.profile.userLangCode));
-        if (parsed.profile.userCountry && COUNTRIES[String(parsed.profile.userCountry)]) {
-          setUserCountry(String(parsed.profile.userCountry));
+        if (nextName) setUserName(String(nextName));
+        if (typeof nextBio === 'string') setUserBio(nextBio);
+        if (typeof nextAvatar === 'string') setUserAvatar(nextAvatar);
+        if (nextLang) setUserLangCode(String(nextLang));
+        if (nextCountry && COUNTRIES[String(nextCountry)]) {
+          setUserCountry(String(nextCountry));
         }
-        if (parsed.profile.mapTheme) setMapTheme(parsed.profile.mapTheme as MapThemeType);
+        if (nextTheme) setMapTheme(nextTheme as MapThemeType);
       }
 
-      if (Array.isArray(parsed.spots) && parsed.spots.length > 0) {
-        setSpots(parsed.spots);
-        localStorage.setItem('wap_local_spots_v13', JSON.stringify(parsed.spots));
+      const restoredSpots = Array.isArray(parsed.s) ? parsed.s : parsed.spots;
+      if (Array.isArray(restoredSpots) && restoredSpots.length > 0) {
+        setSpots(restoredSpots);
+        localStorage.setItem('wap_local_spots_v13', JSON.stringify(restoredSpots));
         if (supabase) {
-          for (const sp of parsed.spots) {
+          for (const sp of restoredSpots) {
             try {
               await supabase.from('spots').upsert(spotToSupabaseRow(sp), { onConflict: 'id' });
             } catch {}
@@ -2019,15 +1741,20 @@ export default function WapApp() {
         }
       }
 
-      if (Array.isArray(parsed.friendsList)) {
-        setFriendsList(parsed.friendsList);
-        localStorage.setItem('wap_friends_v13', JSON.stringify(parsed.friendsList));
+      const restoredFriends = Array.isArray(parsed.f) ? parsed.f : parsed.friendsList;
+      if (Array.isArray(restoredFriends)) {
+        setFriendsList(restoredFriends);
+        localStorage.setItem('wap_friends_v13', JSON.stringify(restoredFriends));
       }
-      if (Array.isArray(parsed.likedSpotIds)) {
-        setLikedSpotIds(parsed.likedSpotIds);
+
+      const restoredLikes = Array.isArray(parsed.l) ? parsed.l : parsed.likedSpotIds;
+      if (Array.isArray(restoredLikes)) {
+        setLikedSpotIds(restoredLikes);
       }
-      if (Array.isArray(parsed.blockedUsers)) {
-        setBlockedUsers(parsed.blockedUsers);
+
+      const restoredBlocks = Array.isArray(parsed.b) ? parsed.b : parsed.blockedUsers;
+      if (Array.isArray(restoredBlocks)) {
+        setBlockedUsers(restoredBlocks);
       }
 
       localStorage.setItem('wap_onboarded_v1', 'true');
@@ -2036,7 +1763,7 @@ export default function WapApp() {
       setRestoreCodeInput('');
       showToast('✅ データを復元しました！機種変更・再インストール後も引き継がれます。');
     } catch {
-      showWarning('⚠️ 引き継ぎコードを読み込めませんでした。コピーしたJSON全体を確認してください。');
+      showWarning('⚠️ 引き継ぎコードを読み込めませんでした。コピーしたコードが途切れていないか確認してください。');
     }
   };
 
@@ -2597,7 +2324,6 @@ export default function WapApp() {
     setSelectedCategories(ALL_MODES.map((m) => m.cat));
     setFilterPetOk(false);
     setFilterParkingOk(false);
-    setMatchBaseMapSeason(false);
     setSelectedSeasonalTagLabels([]);
     setShowOtherSeasons(false);
     setActiveFilterSeason(currentCountrySeason);
@@ -2734,10 +2460,6 @@ export default function WapApp() {
       if (!isSpotVisibleForUser(s)) return false;
       if (!selectedCategories.includes(s.category)) return false;
 
-      if (matchBaseMapSeason) {
-        if (!doesSpotMatchBaseMapSeason(s, currentCountrySeason, userCountry)) return false;
-      }
-
       if (filterPetOk) {
         const hasPetTag = s.tags?.some((tag) => tag.includes('ペット') || tag.toLowerCase().includes('pet'));
         const hasPetText = (s.title + s.description).includes('ペット');
@@ -2775,7 +2497,7 @@ export default function WapApp() {
       }
       return true;
     });
-  }, [spots, blockedUsers, reportedSpotIds, selectedCategories, matchBaseMapSeason, currentCountrySeason, userCountry, filterPetOk, filterParkingOk, selectedSeasonalTagLabels, displayScope, friendsList, mapSearchKeyword, myOwnerIds]);
+  }, [spots, blockedUsers, reportedSpotIds, selectedCategories, filterPetOk, filterParkingOk, selectedSeasonalTagLabels, displayScope, friendsList, mapSearchKeyword, myOwnerIds]);
 
   const timelineSpots = useMemo(() => {
     const validSpots = spots.filter((s) => isSpotVisibleForUser(s));
@@ -3390,7 +3112,7 @@ export default function WapApp() {
 
     const postDateObj = new Date();
     const todayStr = formatZeroPaddedDate(postDateObj);
-    const recordDateStr = current.dateTime || todayStr;
+    const recordDateStr = current.dateTime ? (normalizeDateKey(current.dateTime) || todayStr) : todayStr;
     const newMediaItem: MediaItem = {
       fileUrl: uploadedUrl,
       thumbUrl: finalThumbUrl,
@@ -3444,7 +3166,7 @@ export default function WapApp() {
       spotToSync = newSpot;
     } else {
       const targetSpot = updatedSpotsList[0];
-      if (targetSpot && isMyOwnedSpot(targetSpot)) {
+      if (targetSpot && myOwnerIds.has(targetSpot.userId)) {
         const updatedMediaList = [...(targetSpot.mediaList || []), newMediaItem];
         const combinedSeasonalTags = Array.from(new Set([...(targetSpot.seasonalTags || []), ...selectedPostSeasonalTags]));
         const combinedTags = Array.from(new Set([...(targetSpot.tags || []), ...extractedTags, ...combinedSeasonalTags]));
@@ -3462,8 +3184,14 @@ export default function WapApp() {
     }
 
     setSpots(updatedSpotsList);
-    setCalendarYear(postDateObj.getFullYear());
-    setCalendarMonth(postDateObj.getMonth() + 1);
+    const dateParts = recordDateStr.split('/');
+    if (dateParts.length >= 2 && !isNaN(Number(dateParts[0])) && !isNaN(Number(dateParts[1]))) {
+      setCalendarYear(Number(dateParts[0]));
+      setCalendarMonth(Number(dateParts[1]));
+    } else {
+      setCalendarYear(postDateObj.getFullYear());
+      setCalendarMonth(postDateObj.getMonth() + 1);
+    }
     try {
       localStorage.setItem('wap_local_spots_v13', JSON.stringify(updatedSpotsList));
     } catch {}
@@ -3610,11 +3338,9 @@ export default function WapApp() {
     ALL_MODES.every((m) => selectedCategories.includes(m.cat)) &&
     !filterPetOk &&
     !filterParkingOk &&
-    !matchBaseMapSeason &&
     selectedSeasonalTagLabels.length === 0;
   const selectedModeLabels = [
     ...ALL_MODES.filter((m) => selectedCategories.includes(m.cat)).map((m) => `${m.emoji}${t(m.labelKey)}`),
-    ...(matchBaseMapSeason ? [`${SEASON_META[currentCountrySeason].emoji}今の季節(${SEASON_META[currentCountrySeason].label})`] : []),
     ...(filterPetOk ? [`🐕${t('petOk')}`] : []),
     ...(filterParkingOk ? [`🅿️${t('parkingOk')}`] : []),
     ...selectedSeasonalTagLabels.map((st) => `🌿${st}`),
@@ -3687,80 +3413,63 @@ export default function WapApp() {
         <input type="file" ref={onboardingAvatarInputRef} accept="image/*" onChange={handleAvatarFileSelect} style={{ display: 'none' }} />
         <input type="file" ref={appendMoreMediaInputRef} accept="image/*,video/*" multiple onChange={handleAppendMoreMedia} style={{ display: 'none' }} />
 
-        {/* 機種変更・アプリ削除時のデータ引き継ぎ（バックアップ＆復元）モーダル */}
+        {/* 機種変更・アプリ削除時の簡単データ引き継ぎモーダル */}
         {isTransferModalOpen && (
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.72)', zIndex: 100007, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', touchAction: 'pan-y' }}>
-            <div className="scrollable-content" style={{ background: '#ffffff', color: '#0f172a', borderRadius: '22px', maxWidth: '420px', width: '100%', maxHeight: '86vh', overflowY: 'auto', padding: '20px', boxShadow: '0 24px 60px rgba(0,0,0,0.35)', boxSizing: 'border-box' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-                <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '900', color: PIN_BLUE_COLOR }}>🔄 データ引き継ぎ（バックアップ・復元）</h3>
+            <div className="scrollable-content" style={{ background: '#ffffff', color: '#0f172a', borderRadius: '22px', maxWidth: '410px', width: '100%', maxHeight: '86vh', overflowY: 'auto', padding: '20px', boxShadow: '0 24px 60px rgba(0,0,0,0.35)', boxSizing: 'border-box' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '900', color: PIN_BLUE_COLOR }}>🔄 データ引き継ぎ</h3>
                 <button type="button" onClick={() => setIsTransferModalOpen(false)} style={{ background: 'transparent', border: 'none', fontSize: '16px', cursor: 'pointer', color: '#64748b' }}>✕</button>
               </div>
               <p style={{ margin: '0 0 12px 0', fontSize: '11px', color: '#475569', lineHeight: '1.5' }}>
-                携帯を買い替えるときや、アプリを削除する前にバックアップを保存すると、新しい端末や再インストール後にデータを復元できます。
+                コードをコピーしてメモなどに残すと、携帯を変えたときや再インストール後にワンタップで復元できます。
               </p>
 
-              <div style={{ background: '#f8fafc', padding: '12px', borderRadius: '12px', border: '1px solid #e2e8f0', marginBottom: '14px' }}>
-                <div style={{ fontSize: '12px', fontWeight: '900', marginBottom: '6px' }}>📤 現在のデータを書き出す</div>
+              <div style={{ background: '#f8fafc', padding: '12px', borderRadius: '12px', border: '1px solid #e2e8f0', marginBottom: '12px' }}>
                 <div style={{ display: 'flex', gap: '8px', marginBottom: '8px' }}>
                   <button
                     type="button"
                     onClick={() => {
-                      const code = buildBackupPayloadString();
+                      const code = buildCompactBackupCode();
                       setBackupCodeText(code);
                       navigator.clipboard?.writeText(code);
-                      showToast('📋 引き継ぎコードをコピーしました！メモ等に保存してください。');
+                      showToast('📋 引き継ぎコードをコピーしました！');
                     }}
-                    style={{ flex: 1, padding: '8px', background: PIN_BLUE_COLOR, color: '#fff', border: 'none', borderRadius: '8px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}
+                    style={{ flex: 1, padding: '9px', background: PIN_BLUE_COLOR, color: '#fff', border: 'none', borderRadius: '8px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}
                   >
-                    コードをコピー
+                    📋 コードをコピー
                   </button>
                   <button
                     type="button"
                     onClick={handleDownloadBackupJson}
-                    style={{ flex: 1, padding: '8px', background: '#10b981', color: '#fff', border: 'none', borderRadius: '8px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}
+                    style={{ flex: 1, padding: '9px', background: '#10b981', color: '#fff', border: 'none', borderRadius: '8px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}
                   >
-                    ファイル保存 (.json)
+                    💾 保存
                   </button>
                 </div>
                 <textarea
                   readOnly
-                  rows={4}
+                  rows={3}
                   value={backupCodeText}
-                  style={{ width: '100%', padding: '8px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '10px', background: '#ffffff', boxSizing: 'border-box' }}
+                  style={{ width: '100%', padding: '8px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '11px', background: '#ffffff', boxSizing: 'border-box' }}
                 />
               </div>
 
-              <div style={{ background: '#f0f9ff', padding: '12px', borderRadius: '12px', border: '1px solid #bae6fd', marginBottom: '12px' }}>
-                <div style={{ fontSize: '12px', fontWeight: '900', color: PIN_BLUE_COLOR, marginBottom: '6px' }}>📥 バックアップから復元する</div>
-                <label style={{ display: 'inline-block', padding: '6px 10px', background: '#ffffff', color: PIN_BLUE_COLOR, border: '1px solid #93c5fd', borderRadius: '8px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer', marginBottom: '8px' }}>
-                  📁 保存した .json ファイルを選ぶ
-                  <input
-                    type="file"
-                    accept="application/json,.json,text/plain"
-                    style={{ display: 'none' }}
-                    onChange={async (e) => {
-                      if (e.target.files && e.target.files[0]) {
-                        const text = await e.target.files[0].text();
-                        setRestoreCodeInput(text);
-                        await handleRestoreFromBackupCode(text);
-                        e.target.value = '';
-                      }
-                    }}
-                  />
-                </label>
-                <textarea
-                  rows={4}
-                  placeholder="ここに保存していた引き継ぎコードを貼り付けてください"
+              <div style={{ background: '#f0f9ff', padding: '12px', borderRadius: '12px', border: '1px solid #bae6fd' }}>
+                <div style={{ fontSize: '12px', fontWeight: '900', color: PIN_BLUE_COLOR, marginBottom: '6px' }}>📥 コードを貼って復元</div>
+                <input
+                  type="text"
+                  placeholder="WAP1-... を貼り付け"
                   value={restoreCodeInput}
                   onChange={(e) => setRestoreCodeInput(e.target.value)}
-                  style={{ width: '100%', padding: '8px', borderRadius: '8px', border: '1px solid #93c5fd', fontSize: '12px', background: '#ffffff', marginBottom: '8px', boxSizing: 'border-box' }}
+                  style={{ width: '100%', padding: '9px 10px', borderRadius: '8px', border: '1px solid #93c5fd', fontSize: '13px', background: '#ffffff', marginBottom: '8px', boxSizing: 'border-box' }}
                 />
                 <button
                   type="button"
                   onClick={() => handleRestoreFromBackupCode(restoreCodeInput)}
                   style={{ width: '100%', padding: '10px', background: PIN_BLUE_COLOR, color: '#fff', border: 'none', borderRadius: '10px', fontSize: '12px', fontWeight: 'bold', cursor: 'pointer' }}
                 >
-                  このコードでデータを復元する ✓
+                  復元する ✓
                 </button>
               </div>
             </div>
@@ -3961,7 +3670,7 @@ export default function WapApp() {
           </div>
         )}
 
-        {/* ピン絞り込み画面（モード＋ベースマップの今の季節連動＋🅿️/🐕＋国×季節・自然現象＆「他の季節も見る」切替） */}
+        {/* ピン絞り込み画面（モード＋🅿️/🐕＋国×季節・自然現象＆「他の季節も見る」切替） */}
         {isModeSelectScreenOpen && (
           <div style={{ position: 'fixed', inset: 0, width: '100vw', height: '100dvh', background: '#ffffff', color: '#0f172a', zIndex: 100002, display: 'flex', flexDirection: 'column', boxSizing: 'border-box', paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 'calc(24px + env(safe-area-inset-bottom, 0px))', touchAction: 'pan-y' }}>
             <div style={{ height: '54px', padding: '0 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #e2e8f0', background: '#ffffff', flexShrink: 0, gap: '8px' }}>
@@ -3988,30 +3697,6 @@ export default function WapApp() {
             </div>
 
             <div className="scrollable-content" style={{ flex: 1, overflowY: 'auto', padding: '16px', display: 'flex', flexDirection: 'column', gap: '16px', touchAction: 'pan-y', boxSizing: 'border-box' }}>
-              <button
-                type="button"
-                onClick={() => setMatchBaseMapSeason((prev) => !prev)}
-                style={{
-                  padding: '12px 14px',
-                  borderRadius: '14px',
-                  border: `2px solid ${matchBaseMapSeason ? PIN_BLUE_COLOR : '#cbd5e1'}`,
-                  background: matchBaseMapSeason ? '#f0f9ff' : '#f8fafc',
-                  color: matchBaseMapSeason ? PIN_BLUE_COLOR : '#0f172a',
-                  fontWeight: '900',
-                  fontSize: '12px',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  touchAction: 'manipulation',
-                }}
-              >
-                <span>
-                  {SEASON_META[currentCountrySeason].emoji} {currentConfig.flag} {getLocalizedLabelText(currentConfig.names, userLangCode)} の「今の季節（{SEASON_META[currentCountrySeason].label}）」の投稿に合わせる
-                </span>
-                <span>{matchBaseMapSeason ? '✓ ON' : 'OFF'}</span>
-              </button>
-
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '10px' }}>
                 {ALL_MODES.map(({ cat, emoji, labelKey }) => {
                   const isSelected = selectedCategories.includes(cat);
@@ -5299,7 +4984,7 @@ export default function WapApp() {
                   onClick={handleOpenDataTransferModal}
                   style={{ width: '100%', padding: '9px 12px', background: '#ffffff', color: PIN_BLUE_COLOR, border: `1px solid ${PIN_BLUE_COLOR}`, borderRadius: '10px', fontWeight: 'bold', fontSize: '11px', cursor: 'pointer' }}
                 >
-                  🔄 機種変更・削除時のデータ引き継ぎ（バックアップ・復元）
+                  🔄 機種変更・削除時のデータ引き継ぎ
                 </button>
               </div>
 
