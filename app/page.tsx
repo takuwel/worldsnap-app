@@ -12,6 +12,7 @@ const supabase = (supabaseUrl && supabaseAnonKey) ? createClient(supabaseUrl, su
 
 const FALLBACK_IMAGE_URL = 'https://images.unsplash.com/photo-1542051841857-5f90071e7989?w=600&auto=format&fit=crop';
 const PIN_BLUE_COLOR = '#0284c7';
+const MEDIA_BUCKET = 'wap-media';
 
 export const IOS_INFO_PLIST_DESCRIPTIONS = {
   NSLocationWhenInUseUsageDescription:
@@ -163,6 +164,54 @@ function formatDistanceLabel(km: number): string {
   return `${Math.round(km).toLocaleString()}km`;
 }
 
+function isBlobUrl(url?: string): boolean {
+  return Boolean(url && url.trim().startsWith('blob:'));
+}
+
+function compressImageToDataUrl(file: File, maxSide = 1280, quality = 0.82): Promise<string> {
+  return new Promise((resolve) => {
+    try {
+      const tempUrl = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        try {
+          let w = img.naturalWidth || img.width;
+          let h = img.naturalHeight || img.height;
+          if (w > maxSide || h > maxSide) {
+            if (w >= h) {
+              h = Math.round((h * maxSide) / w);
+              w = maxSide;
+            } else {
+              w = Math.round((w * maxSide) / h);
+              h = maxSide;
+            }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, w);
+          canvas.height = Math.max(1, h);
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            const dataUrl = canvas.toDataURL('image/jpeg', quality);
+            URL.revokeObjectURL(tempUrl);
+            resolve(dataUrl);
+            return;
+          }
+        } catch {}
+        URL.revokeObjectURL(tempUrl);
+        resolve('');
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(tempUrl);
+        resolve('');
+      };
+      img.src = tempUrl;
+    } catch {
+      resolve('');
+    }
+  });
+}
+
 function readFileAsPersistentDataUrl(file: File): Promise<string> {
   return new Promise((resolve) => {
     try {
@@ -183,9 +232,42 @@ function readFileAsPersistentDataUrl(file: File): Promise<string> {
 }
 
 function resolveMediaSrc(primary?: string, secondary?: string): string {
+  if (primary && primary.trim() !== '' && !isBlobUrl(primary)) return primary;
+  if (secondary && secondary.trim() !== '' && !isBlobUrl(secondary)) return secondary;
   if (primary && primary.trim() !== '') return primary;
   if (secondary && secondary.trim() !== '') return secondary;
   return FALLBACK_IMAGE_URL;
+}
+
+function extractStoragePath(url?: string): string | null {
+  if (!url) return null;
+  const marker = `/storage/v1/object/public/${MEDIA_BUCKET}/`;
+  const idx = url.indexOf(marker);
+  if (idx === -1) return null;
+  const p = url.slice(idx + marker.length).split('?')[0];
+  return p ? decodeURIComponent(p) : null;
+}
+
+async function deleteStorageMediaForSpots(targetSpots: Spot[]) {
+  if (!supabase || targetSpots.length === 0) return;
+  const paths = new Set<string>();
+  targetSpots.forEach((s) => {
+    const p1 = extractStoragePath(s.fileUrl);
+    const p2 = extractStoragePath(s.thumbUrl);
+    if (p1) paths.add(p1);
+    if (p2) paths.add(p2);
+    s.mediaList?.forEach((m) => {
+      const mp1 = extractStoragePath(m.fileUrl);
+      const mp2 = extractStoragePath(m.thumbUrl);
+      if (mp1) paths.add(mp1);
+      if (mp2) paths.add(mp2);
+    });
+  });
+  if (paths.size > 0) {
+    try {
+      await supabase.storage.from(MEDIA_BUCKET).remove(Array.from(paths));
+    } catch {}
+  }
 }
 
 function clampPreviewTransform(
@@ -818,33 +900,221 @@ export const DICTIONARIES: Record<string, Record<string, string>> = {
   },
 };
 
+// 全196カ国マスター（アジア・東南アジア・南/中央アジア・中東・ヨーロッパ・北欧・北米・中南米・オセアニア・アフリカ）
 export const COUNTRIES: Record<string, { names: Record<string, string>; flag: string; region: string; lat: number; lon: number; zoom: number }> = {
-  JP: { names: { ja: '日本', en: 'Japan', ko: '일본', zh: '日本' }, flag: '🇯🇵', region: '🌏 アジア', lat: 36.2048, lon: 138.2529, zoom: 5 },
-  CN: { names: { ja: '中国', en: 'China', ko: '중국', zh: '中国' }, flag: '🇨🇳', region: '🌏 アジア', lat: 35.8617, lon: 104.1954, zoom: 4 },
-  KR: { names: { ja: '韓国', en: 'South Korea', ko: '한국', zh: '한국' }, flag: '🇰🇷', region: '🌏 アジア', lat: 35.9078, lon: 127.7669, zoom: 7 },
-  TW: { names: { ja: '台湾', en: 'Taiwan', ko: '대만', zh: '台湾' }, flag: '🇹🇼', region: '🌏 アジア', lat: 23.6978, lon: 120.9605, zoom: 7 },
+  // 🌏 東アジア (6)
+  JP: { names: { ja: '日本', en: 'Japan', ko: '일본', zh: '日本' }, flag: '🇯🇵', region: '🌏 東アジア', lat: 36.2048, lon: 138.2529, zoom: 5 },
+  KR: { names: { ja: '韓国', en: 'South Korea', ko: '한국', zh: '韩国' }, flag: '🇰🇷', region: '🌏 東アジア', lat: 35.9078, lon: 127.7669, zoom: 7 },
+  KP: { names: { ja: '北朝鮮', en: 'North Korea', ko: '북한', zh: '朝鲜' }, flag: '🇰🇵', region: '🌏 東アジア', lat: 40.3399, lon: 127.5101, zoom: 6 },
+  CN: { names: { ja: '中国', en: 'China', ko: '중국', zh: '中国' }, flag: '🇨🇳', region: '🌏 東アジア', lat: 35.8617, lon: 104.1954, zoom: 4 },
+  TW: { names: { ja: '台湾', en: 'Taiwan', ko: '대만', zh: '台湾' }, flag: '🇹🇼', region: '🌏 東アジア', lat: 23.6978, lon: 120.9605, zoom: 7 },
+  MN: { names: { ja: 'モンゴル', en: 'Mongolia', ko: '몽골', zh: '蒙古' }, flag: '🇲🇳', region: '🌏 東アジア', lat: 46.8625, lon: 103.8467, zoom: 5 },
+
+  // 🌴 東南アジア (11)
   TH: { names: { ja: 'タイ', en: 'Thailand', ko: '태국', zh: '泰国' }, flag: '🇹🇭', region: '🌴 東南アジア', lat: 15.8700, lon: 100.9925, zoom: 6 },
   VN: { names: { ja: 'ベトナム', en: 'Vietnam', ko: '베트남', zh: '越南' }, flag: '🇻🇳', region: '🌴 東南アジア', lat: 14.0583, lon: 108.2772, zoom: 6 },
   SG: { names: { ja: 'シンガポール', en: 'Singapore', ko: '싱가포르', zh: '新加坡' }, flag: '🇸🇬', region: '🌴 東南アジア', lat: 1.3521, lon: 103.8198, zoom: 11 },
   MY: { names: { ja: 'マレーシア', en: 'Malaysia', ko: '말레이시아', zh: '马来西亚' }, flag: '🇲🇾', region: '🌴 東南アジア', lat: 4.2105, lon: 101.9758, zoom: 6 },
   ID: { names: { ja: 'インドネシア', en: 'Indonesia', ko: '인도네시아', zh: '印度尼西亚' }, flag: '🇮🇩', region: '🌴 東南アジア', lat: -0.7893, lon: 113.9213, zoom: 5 },
-  PH: { names: { ja: 'フィリピン', en: 'Philippines', ko: '필리핀', zh: '필리핀' }, flag: '🇵🇭', region: '🌴 東南アジア', lat: 12.8797, lon: 121.7740, zoom: 6 },
+  PH: { names: { ja: 'フィリピン', en: 'Philippines', ko: '필리핀', zh: '菲律宾' }, flag: '🇵🇭', region: '🌴 東南アジア', lat: 12.8797, lon: 121.7740, zoom: 6 },
+  KH: { names: { ja: 'カンボジア', en: 'Cambodia', ko: '캄보디아', zh: '柬埔寨' }, flag: '🇰🇭', region: '🌴 東南アジア', lat: 12.5657, lon: 104.9910, zoom: 7 },
+  LA: { names: { ja: 'ラオス', en: 'Laos', ko: '라오스', zh: '老挝' }, flag: '🇱🇦', region: '🌴 東南アジア', lat: 19.8563, lon: 102.4955, zoom: 6 },
+  MM: { names: { ja: 'ミャンマー', en: 'Myanmar', ko: '미얀마', zh: '缅甸' }, flag: '🇲🇲', region: '🌴 東南アジア', lat: 21.9162, lon: 95.9560, zoom: 6 },
+  BN: { names: { ja: 'ブルネイ', en: 'Brunei', ko: '브루나이', zh: '文莱' }, flag: '🇧🇳', region: '🌴 東南アジア', lat: 4.5353, lon: 114.7277, zoom: 9 },
+  TL: { names: { ja: '東ティモール', en: 'Timor-Leste', ko: '동티모르', zh: '东帝汶' }, flag: '🇹🇱', region: '🌴 東南アジア', lat: -8.8742, lon: 125.7275, zoom: 8 },
+
+  // 🍛 南・中央アジア (13)
   IN: { names: { ja: 'インド', en: 'India', ko: '인도', zh: '印度' }, flag: '🇮🇳', region: '🍛 南・中央アジア', lat: 20.5937, lon: 78.9629, zoom: 5 },
+  NP: { names: { ja: 'ネパール', en: 'Nepal', ko: '네팔', zh: '尼泊尔' }, flag: '🇳🇵', region: '🍛 南・中央アジア', lat: 28.3949, lon: 84.1240, zoom: 7 },
+  LK: { names: { ja: 'スリランカ', en: 'Sri Lanka', ko: '스리랑카', zh: '斯里兰卡' }, flag: '🇱🇰', region: '🍛 南・中央アジア', lat: 7.8731, lon: 80.7718, zoom: 7 },
+  MV: { names: { ja: 'モルディブ', en: 'Maldives', ko: '몰디브', zh: '马尔代夫' }, flag: '🇲🇻', region: '🍛 南・中央アジア', lat: 3.2028, lon: 73.2207, zoom: 7 },
+  BD: { names: { ja: 'バングラデシュ', en: 'Bangladesh', ko: '방글라데시', zh: '孟加拉国' }, flag: '🇧🇩', region: '🍛 南・中央アジア', lat: 23.6850, lon: 90.3563, zoom: 7 },
+  PK: { names: { ja: 'パキスタン', en: 'Pakistan', ko: '파키스탄', zh: '巴基斯坦' }, flag: '🇵🇰', region: '🍛 南・中央アジア', lat: 30.3753, lon: 69.3451, zoom: 5 },
+  BT: { names: { ja: 'ブータン', en: 'Bhutan', ko: '부탄', zh: '不丹' }, flag: '🇧🇹', region: '🍛 南・中央アジア', lat: 27.5142, lon: 90.4336, zoom: 8 },
+  AF: { names: { ja: 'アフガニスタン', en: 'Afghanistan', ko: '아프가니스탄', zh: '阿富汗' }, flag: '🇦🇫', region: '🍛 南・中央アジア', lat: 33.9391, lon: 67.7100, zoom: 6 },
+  KZ: { names: { ja: 'カザフスタン', en: 'Kazakhstan', ko: '카자흐스탄', zh: '哈萨克斯坦' }, flag: '🇰🇿', region: '🍛 南・中央アジア', lat: 48.0196, lon: 66.9237, zoom: 4 },
+  UZ: { names: { ja: 'ウズベキスタン', en: 'Uzbekistan', ko: '우즈베키스탄', zh: '乌兹别克斯坦' }, flag: '🇺🇿', region: '🍛 南・中央アジア', lat: 41.3775, lon: 64.5853, zoom: 6 },
+  KG: { names: { ja: 'キルギス', en: 'Kyrgyzstan', ko: '키르기스스탄', zh: '吉尔吉斯斯坦' }, flag: '🇰🇬', region: '🍛 南・中央アジア', lat: 41.2044, lon: 74.7661, zoom: 6 },
+  TJ: { names: { ja: 'タジキスタン', en: 'Tajikistan', ko: '타지키스탄', zh: '塔吉克斯坦' }, flag: '🇹🇯', region: '🍛 南・中央アジア', lat: 38.8610, lon: 71.2761, zoom: 6 },
+  TM: { names: { ja: 'トルクメニスタン', en: 'Turkmenistan', ko: '투르크메니스탄', zh: '土库曼斯坦' }, flag: '🇹🇲', region: '🍛 南・中央アジア', lat: 38.9697, lon: 59.5563, zoom: 6 },
+
+  // 🕌 中東・コーカサス (18)
   AE: { names: { ja: 'アラブ首長国連邦', en: 'UAE', ko: '아랍에미리트', zh: '阿联酋' }, flag: '🇦🇪', region: '🕌 中東', lat: 23.4241, lon: 53.8478, zoom: 7 },
+  SA: { names: { ja: 'サウジアラビア', en: 'Saudi Arabia', ko: '사우디아라비아', zh: '沙特阿拉伯' }, flag: '🇸🇦', region: '🕌 中東', lat: 23.8859, lon: 45.0792, zoom: 5 },
+  QA: { names: { ja: 'カタール', en: 'Qatar', ko: '카타르', zh: '卡塔尔' }, flag: '🇶🇦', region: '🕌 中東', lat: 25.3548, lon: 51.1839, zoom: 8 },
+  KW: { names: { ja: 'クウェート', en: 'Kuwait', ko: '쿠웨이트', zh: '科威特' }, flag: '🇰🇼', region: '🕌 中東', lat: 29.3117, lon: 47.4818, zoom: 8 },
+  BH: { names: { ja: 'バーレーン', en: 'Bahrain', ko: '바레인', zh: '巴林' }, flag: '🇧🇭', region: '🕌 中東', lat: 26.0667, lon: 50.5577, zoom: 10 },
+  OM: { names: { ja: 'オマーン', en: 'Oman', ko: '오만', zh: '阿曼' }, flag: '🇴🇲', region: '🕌 中東', lat: 21.4735, lon: 55.9754, zoom: 6 },
+  YE: { names: { ja: 'イエメン', en: 'Yemen', ko: '예멘', zh: '也门' }, flag: '🇾🇪', region: '🕌 中東', lat: 15.5527, lon: 48.5164, zoom: 6 },
+  JO: { names: { ja: 'ヨルダン', en: 'Jordan', ko: '요르단', zh: '约旦' }, flag: '🇯🇴', region: '🕌 中東', lat: 30.5852, lon: 36.2384, zoom: 7 },
+  IL: { names: { ja: 'イスラエル', en: 'Israel', ko: '이스라엘', zh: '以色列' }, flag: '🇮🇱', region: '🕌 中東', lat: 31.0461, lon: 34.8516, zoom: 7 },
+  PS: { names: { ja: 'パレスチナ', en: 'Palestine', ko: '팔레스타인', zh: '巴勒斯坦' }, flag: '🇵🇸', region: '🕌 中東', lat: 31.9522, lon: 35.2332, zoom: 9 },
+  LB: { names: { ja: 'レバノン', en: 'Lebanon', ko: '레바논', zh: '黎巴嫩' }, flag: '🇱🇧', region: '🕌 中東', lat: 33.8547, lon: 35.8623, zoom: 8 },
+  SY: { names: { ja: 'シリア', en: 'Syria', ko: '시리아', zh: '叙利亚' }, flag: '🇸🇾', region: '🕌 中東', lat: 34.8021, lon: 38.9968, zoom: 6 },
+  IQ: { names: { ja: 'イラク', en: 'Iraq', ko: '이라크', zh: '伊拉克' }, flag: '🇮🇶', region: '🕌 中東', lat: 33.2232, lon: 43.6793, zoom: 6 },
+  IR: { names: { ja: 'イラン', en: 'Iran', ko: '이란', zh: '伊朗' }, flag: '🇮🇷', region: '🕌 中東', lat: 32.4279, lon: 53.6880, zoom: 5 },
+  TR: { names: { ja: 'トルコ', en: 'Turkey', ko: '튀르키예', zh: '土耳其' }, flag: '🇹🇷', region: '🕌 中東', lat: 38.9637, lon: 35.2433, zoom: 6 },
+  GE: { names: { ja: 'ジョージア', en: 'Georgia', ko: '조지아', zh: '格鲁吉亚' }, flag: '🇬🇪', region: '🕌 中東', lat: 42.3154, lon: 43.3569, zoom: 7 },
+  AM: { names: { ja: 'アルメニア', en: 'Armenia', ko: '아르메니아', zh: '亚美尼亚' }, flag: '🇦🇲', region: '🕌 中東', lat: 40.0691, lon: 45.0382, zoom: 8 },
+  AZ: { names: { ja: 'アゼルバイジャン', en: 'Azerbaijan', ko: '아제르바이잔', zh: '阿塞拜疆' }, flag: '🇦🇿', region: '🕌 中東', lat: 40.1431, lon: 47.5769, zoom: 7 },
+
+  // 🇪🇺 ヨーロッパ (44)
   FR: { names: { ja: 'フランス', en: 'France', ko: '프랑스', zh: '法国' }, flag: '🇫🇷', region: '🇪🇺 ヨーロッパ', lat: 46.6034, lon: 1.8883, zoom: 5 },
   ES: { names: { ja: 'スペイン', en: 'Spain', ko: '스페인', zh: '西班牙' }, flag: '🇪🇸', region: '🇪🇺 ヨーロッパ', lat: 40.4637, lon: -3.7492, zoom: 6 },
   IT: { names: { ja: 'イタリア', en: 'Italy', ko: '이탈리아', zh: '意大利' }, flag: '🇮🇹', region: '🇪🇺 ヨーロッパ', lat: 41.8719, lon: 12.5674, zoom: 6 },
-  GB: { names: { ja: 'イギリス', en: 'UK', ko: '영국', zh: '영국' }, flag: '🇬🇧', region: '🇪🇺 ヨーロッパ', lat: 55.3781, lon: -3.4360, zoom: 5 },
+  GB: { names: { ja: 'イギリス', en: 'United Kingdom', ko: '영국', zh: '英国' }, flag: '🇬🇧', region: '🇪🇺 ヨーロッパ', lat: 55.3781, lon: -3.4360, zoom: 5 },
   DE: { names: { ja: 'ドイツ', en: 'Germany', ko: '독일', zh: '德国' }, flag: '🇩🇪', region: '🇪🇺 ヨーロッパ', lat: 51.1657, lon: 10.4515, zoom: 5 },
-  SE: { names: { ja: 'スウェーデン', en: 'Sweden', ko: '스베덴', zh: '瑞典' }, flag: '🇸🇪', region: '🇪🇺 北欧', lat: 60.1282, lon: 18.6435, zoom: 5 },
-  NO: { names: { ja: 'ノルウェー', en: 'Norway', ko: '노르웨이', zh: '挪威' }, flag: '🇳🇴', region: '🇪🇺 北欧', lat: 60.4720, lon: 8.4689, zoom: 5 },
-  FI: { names: { ja: 'フィンランド', en: 'Finland', ko: '핀란드', zh: '芬兰' }, flag: '🇫🇮', region: '🇪🇺 北欧', lat: 61.9241, lon: 25.7482, zoom: 5 },
-  IS: { names: { ja: 'アイスランド', en: 'Iceland', ko: '아이슬란드', zh: '冰岛' }, flag: '🇮🇸', region: '🇪🇺 北欧', lat: 64.9631, lon: -19.0208, zoom: 6 },
-  US: { names: { ja: 'アメリカ', en: 'USA', ko: '미국', zh: '美国' }, flag: '🇺🇸', region: '🗽 北米', lat: 37.0902, lon: -95.7129, zoom: 4 },
-  CA: { names: { ja: 'カナダ', en: 'Canada', ko: '캐나다', zh: '加拿大' }, flag: '🇨🇦', region: '🗽 北米', lat: 56.1304, lon: -106.3468, zoom: 3 },
-  BR: { names: { ja: 'ブラジル', en: 'Brazil', ko: '브라질', zh: '巴西' }, flag: '🇧🇷', region: '🗽 中南米', lat: -14.2350, lon: -51.9253, zoom: 4 },
+  NL: { names: { ja: 'オランダ', en: 'Netherlands', ko: '네덜란드', zh: '荷兰' }, flag: '🇳🇱', region: '🇪🇺 ヨーロッパ', lat: 52.1326, lon: 5.2913, zoom: 7 },
+  BE: { names: { ja: 'ベルギー', en: 'Belgium', ko: '벨기에', zh: '比利时' }, flag: '🇧🇪', region: '🇪🇺 ヨーロッパ', lat: 50.5039, lon: 4.4699, zoom: 7 },
+  LU: { names: { ja: 'ルクセンブルク', en: 'Luxembourg', ko: '룩셈부르크', zh: '卢森堡' }, flag: '🇱🇺', region: '🇪🇺 ヨーロッパ', lat: 49.8153, lon: 6.1296, zoom: 9 },
+  CH: { names: { ja: 'スイス', en: 'Switzerland', ko: '스위스', zh: '瑞士' }, flag: '🇨🇭', region: '🇪🇺 ヨーロッパ', lat: 46.8182, lon: 8.2275, zoom: 7 },
+  AT: { names: { ja: 'オーストリア', en: 'Austria', ko: '오스트리아', zh: '奥地利' }, flag: '🇦🇹', region: '🇪🇺 ヨーロッパ', lat: 47.5162, lon: 14.5501, zoom: 7 },
+  PT: { names: { ja: 'ポルトガル', en: 'Portugal', ko: '포르투갈', zh: '葡萄牙' }, flag: '🇵🇹', region: '🇪🇺 ヨーロッパ', lat: 39.3999, lon: -8.2245, zoom: 6 },
+  IE: { names: { ja: 'アイルランド', en: 'Ireland', ko: '아일랜드', zh: '爱尔兰' }, flag: '🇮🇪', region: '🇪🇺 ヨーロッパ', lat: 53.1424, lon: -7.6921, zoom: 6 },
+  SE: { names: { ja: 'スウェーデン', en: 'Sweden', ko: '스웨덴', zh: '瑞典' }, flag: '🇸🇪', region: '🇪🇺 ヨーロッパ', lat: 60.1282, lon: 18.6435, zoom: 5 },
+  NO: { names: { ja: 'ノルウェー', en: 'Norway', ko: '노르웨이', zh: '挪威' }, flag: '🇳🇴', region: '🇪🇺 ヨーロッパ', lat: 60.4720, lon: 8.4689, zoom: 5 },
+  FI: { names: { ja: 'フィンランド', en: 'Finland', ko: '핀란드', zh: '芬兰' }, flag: '🇫🇮', region: '🇪🇺 ヨーロッパ', lat: 61.9241, lon: 25.7482, zoom: 5 },
+  DK: { names: { ja: 'デンマーク', en: 'Denmark', ko: '덴마크', zh: '丹麦' }, flag: '🇩🇰', region: '🇪🇺 ヨーロッパ', lat: 56.2639, lon: 9.5018, zoom: 6 },
+  IS: { names: { ja: 'アイスランド', en: 'Iceland', ko: '아이슬란드', zh: '冰岛' }, flag: '🇮🇸', region: '🇪🇺 ヨーロッパ', lat: 64.9631, lon: -19.0208, zoom: 6 },
+  PL: { names: { ja: 'ポーランド', en: 'Poland', ko: '폴란드', zh: '波兰' }, flag: '🇵🇱', region: '🇪🇺 ヨーロッパ', lat: 51.9194, lon: 19.1451, zoom: 6 },
+  CZ: { names: { ja: 'チェコ', en: 'Czechia', ko: '체코', zh: '捷克' }, flag: '🇨🇿', region: '🇪🇺 ヨーロッパ', lat: 49.8175, lon: 15.4730, zoom: 7 },
+  SK: { names: { ja: 'スロバキア', en: 'Slovakia', ko: '슬로바키아', zh: '斯洛伐克' }, flag: '🇸🇰', region: '🇪🇺 ヨーロッパ', lat: 48.6690, lon: 19.6990, zoom: 7 },
+  HU: { names: { ja: 'ハンガリー', en: 'Hungary', ko: '헝가리', zh: '匈牙利' }, flag: '🇭🇺', region: '🇪🇺 ヨーロッパ', lat: 47.1625, lon: 19.5033, zoom: 7 },
+  RO: { names: { ja: 'ルーマニア', en: 'Romania', ko: '루마니아', zh: '罗马尼亚' }, flag: '🇷🇴', region: '🇪🇺 ヨーロッパ', lat: 45.9432, lon: 24.9668, zoom: 6 },
+  BG: { names: { ja: 'ブルガリア', en: 'Bulgaria', ko: '불가리아', zh: '保加利亚' }, flag: '🇧🇬', region: '🇪🇺 ヨーロッパ', lat: 42.7339, lon: 25.4858, zoom: 7 },
+  GR: { names: { ja: 'ギリシャ', en: 'Greece', ko: '그리스', zh: '希腊' }, flag: '🇬🇷', region: '🇪🇺 ヨーロッパ', lat: 39.0742, lon: 21.8243, zoom: 6 },
+  HR: { names: { ja: 'クロアチア', en: 'Croatia', ko: '크로아티아', zh: '克罗地亚' }, flag: '🇭🇷', region: '🇪🇺 ヨーロッパ', lat: 45.1000, lon: 15.2000, zoom: 7 },
+  SI: { names: { ja: 'スロベニア', en: 'Slovenia', ko: '슬로베니아', zh: '斯洛文尼亚' }, flag: '🇸🇮', region: '🇪🇺 ヨーロッパ', lat: 46.1512, lon: 14.9955, zoom: 8 },
+  RS: { names: { ja: 'セルビア', en: 'Serbia', ko: '세르비아', zh: '塞尔维亚' }, flag: '🇷🇸', region: '🇪🇺 ヨーロッパ', lat: 44.0165, lon: 21.0059, zoom: 7 },
+  BA: { names: { ja: 'ボスニア・ヘルツェゴビナ', en: 'Bosnia and Herzegovina', ko: '보스니아 헤르체고비나', zh: '波黑' }, flag: '🇧🇦', region: '🇪🇺 ヨーロッパ', lat: 43.9159, lon: 17.6791, zoom: 7 },
+  ME: { names: { ja: 'モンテネグロ', en: 'Montenegro', ko: '몬테네그로', zh: '黑山' }, flag: '🇲🇪', region: '🇪🇺 ヨーロッパ', lat: 42.7087, lon: 19.3744, zoom: 8 },
+  MK: { names: { ja: '北マケドニア', en: 'North Macedonia', ko: '북마케도니아', zh: '北马其顿' }, flag: '🇲🇰', region: '🇪🇺 ヨーロッパ', lat: 41.6086, lon: 21.7453, zoom: 8 },
+  AL: { names: { ja: 'アルバニア', en: 'Albania', ko: '알바니아', zh: '阿尔巴尼亚' }, flag: '🇦🇱', region: '🇪🇺 ヨーロッパ', lat: 41.1533, lon: 20.1683, zoom: 7 },
+  EE: { names: { ja: 'エストニア', en: 'Estonia', ko: '에스토니아', zh: '爱沙尼亚' }, flag: '🇪🇪', region: '🇪🇺 ヨーロッパ', lat: 58.5953, lon: 25.0136, zoom: 7 },
+  LV: { names: { ja: 'ラトビア', en: 'Latvia', ko: '라트비아', zh: '拉脱维亚' }, flag: '🇱🇻', region: '🇪🇺 ヨーロッパ', lat: 56.8796, lon: 24.6032, zoom: 7 },
+  LT: { names: { ja: 'リトアニア', en: 'Lithuania', ko: '리투아니아', zh: '立陶宛' }, flag: '🇱🇹', region: '🇪🇺 ヨーロッパ', lat: 55.1694, lon: 23.8813, zoom: 7 },
+  UA: { names: { ja: 'ウクライナ', en: 'Ukraine', ko: '우크라이나', zh: '乌克兰' }, flag: '🇺🇦', region: '🇪🇺 ヨーロッパ', lat: 48.3794, lon: 31.1656, zoom: 5 },
+  BY: { names: { ja: 'ベラルーシ', en: 'Belarus', ko: '벨라루스', zh: '白俄罗斯' }, flag: '🇧🇾', region: '🇪🇺 ヨーロッパ', lat: 53.7098, lon: 27.9534, zoom: 6 },
+  MD: { names: { ja: 'モルドバ', en: 'Moldova', ko: '몰도바', zh: '摩尔多瓦' }, flag: '🇲🇩', region: '🇪🇺 ヨーロッパ', lat: 47.4116, lon: 28.3699, zoom: 7 },
+  RU: { names: { ja: 'ロシア', en: 'Russia', ko: '러시아', zh: '俄罗斯' }, flag: '🇷🇺', region: '🇪🇺 ヨーロッパ', lat: 61.5240, lon: 105.3188, zoom: 3 },
+  CY: { names: { ja: 'キプロス', en: 'Cyprus', ko: '키프로스', zh: '塞浦路斯' }, flag: '🇨🇾', region: '🇪🇺 ヨーロッパ', lat: 35.1264, lon: 33.4299, zoom: 8 },
+  MT: { names: { ja: 'マルタ', en: 'Malta', ko: '몰타', zh: '马耳他' }, flag: '🇲🇹', region: '🇪🇺 ヨーロッパ', lat: 35.9375, lon: 14.3754, zoom: 11 },
+  MC: { names: { ja: 'モナコ', en: 'Monaco', ko: '모나코', zh: '摩纳哥' }, flag: '🇲🇨', region: '🇪🇺 ヨーロッパ', lat: 43.7384, lon: 7.4246, zoom: 13 },
+  SM: { names: { ja: 'サンマリノ', en: 'San Marino', ko: '산마리노', zh: '圣马力诺' }, flag: '🇸🇲', region: '🇪🇺 ヨーロッパ', lat: 43.9424, lon: 12.4578, zoom: 12 },
+  VA: { names: { ja: 'バチカン市国', en: 'Vatican City', ko: '바티칸 시국', zh: '梵蒂冈' }, flag: '🇻🇦', region: '🇪🇺 ヨーロッパ', lat: 41.9029, lon: 12.4534, zoom: 14 },
+  AD: { names: { ja: 'アンドラ', en: 'Andorra', ko: '안도라', zh: '安道尔' }, flag: '🇦🇩', region: '🇪🇺 ヨーロッパ', lat: 42.5063, lon: 1.5218, zoom: 10 },
+  LI: { names: { ja: 'リヒテンシュタイン', en: 'Liechtenstein', ko: '리히텐슈타인', zh: '列支敦士登' }, flag: '🇱🇮', region: '🇪🇺 ヨーロッパ', lat: 47.1660, lon: 9.5554, zoom: 11 },
+
+  // 🗽 北米・中米・カリブ (23)
+  US: { names: { ja: 'アメリカ', en: 'United States', ko: '미국', zh: '美国' }, flag: '🇺🇸', region: '🗽 北米・中米', lat: 37.0902, lon: -95.7129, zoom: 4 },
+  CA: { names: { ja: 'カナダ', en: 'Canada', ko: '캐나다', zh: '加拿大' }, flag: '🇨🇦', region: '🗽 北米・中米', lat: 56.1304, lon: -106.3468, zoom: 3 },
+  MX: { names: { ja: 'メキシコ', en: 'Mexico', ko: '멕시코', zh: '墨西哥' }, flag: '🇲🇽', region: '🗽 北米・中米', lat: 23.6345, lon: -102.5528, zoom: 5 },
+  GT: { names: { ja: 'グアテマラ', en: 'Guatemala', ko: '과테말라', zh: '危地马拉' }, flag: '🇬🇹', region: '🗽 北米・中米', lat: 15.7835, lon: -90.2308, zoom: 7 },
+  BZ: { names: { ja: 'ベリーズ', en: 'Belize', ko: '벨리즈', zh: '伯利兹' }, flag: '🇧🇿', region: '🗽 北米・中米', lat: 17.1899, lon: -88.4976, zoom: 8 },
+  SV: { names: { ja: 'エルサルバドル', en: 'El Salvador', ko: '엘살바도르', zh: '萨尔瓦多' }, flag: '🇸🇻', region: '🗽 北米・中米', lat: 13.7942, lon: -88.8965, zoom: 8 },
+  HN: { names: { ja: 'ホンジュラス', en: 'Honduras', ko: '온두라스', zh: '洪都拉斯' }, flag: '🇭🇳', region: '🗽 北米・中米', lat: 15.2000, lon: -86.2419, zoom: 7 },
+  NI: { names: { ja: 'ニカラグア', en: 'Nicaragua', ko: '니카라과', zh: '尼加拉瓜' }, flag: '🇳🇮', region: '🗽 北米・中米', lat: 12.8654, lon: -85.2072, zoom: 7 },
+  CR: { names: { ja: 'コスタリカ', en: 'Costa Rica', ko: '코스타리카', zh: '哥斯达黎加' }, flag: '🇨🇷', region: '🗽 北米・中米', lat: 9.7489, lon: -83.7534, zoom: 7 },
+  PA: { names: { ja: 'パナマ', en: 'Panama', ko: '파나마', zh: '巴拿马' }, flag: '🇵🇦', region: '🗽 北米・中米', lat: 8.5380, lon: -80.7821, zoom: 7 },
+  CU: { names: { ja: 'キューバ', en: 'Cuba', ko: '쿠바', zh: '古巴' }, flag: '🇨🇺', region: '🗽 北米・中米', lat: 21.5218, lon: -77.7812, zoom: 6 },
+  JM: { names: { ja: 'ジャマイカ', en: 'Jamaica', ko: '자메이카', zh: '牙买加' }, flag: '🇯🇲', region: '🗽 北米・中米', lat: 18.1096, lon: -77.2975, zoom: 8 },
+  HT: { names: { ja: 'ハイチ', en: 'Haiti', ko: '아이티', zh: '海地' }, flag: '🇭🇹', region: '🗽 北米・中米', lat: 18.9712, lon: -72.2852, zoom: 8 },
+  DO: { names: { ja: 'ドミニカ共和国', en: 'Dominican Republic', ko: '도미니카 공화국', zh: '多米尼加' }, flag: '🇩🇴', region: '🗽 北米・中米', lat: 18.7357, lon: -70.1627, zoom: 8 },
+  BS: { names: { ja: 'バハマ', en: 'Bahamas', ko: '바하마', zh: '巴哈马' }, flag: '🇧🇸', region: '🗽 北米・中米', lat: 25.0343, lon: -77.3963, zoom: 7 },
+  BB: { names: { ja: 'バルバドス', en: 'Barbados', ko: '바베이도스', zh: '巴巴多斯' }, flag: '🇧🇧', region: '🗽 北米・中米', lat: 13.1939, lon: -59.5432, zoom: 10 },
+  TT: { names: { ja: 'トリニダード・トバゴ', en: 'Trinidad and Tobago', ko: '트리니다드 토바고', zh: '特立尼达和多巴哥' }, flag: '🇹🇹', region: '🗽 北米・中米', lat: 10.6918, lon: -61.2225, zoom: 9 },
+  AG: { names: { ja: 'アンティグア・バーブーダ', en: 'Antigua and Barbuda', ko: '앤티가 바부다', zh: '安提瓜和巴布达' }, flag: '🇦🇬', region: '🗽 北米・中米', lat: 17.0608, lon: -61.7964, zoom: 10 },
+  DM: { names: { ja: 'ドミニカ国', en: 'Dominica', ko: '도미니카 연방', zh: '多米尼克' }, flag: '🇩🇲', region: '🗽 北米・中米', lat: 15.4150, lon: -61.3710, zoom: 10 },
+  GD: { names: { ja: 'グレナダ', en: 'Grenada', ko: '그레나다', zh: '格林纳达' }, flag: '🇬🇩', region: '🗽 北米・中米', lat: 12.1165, lon: -61.6790, zoom: 10 },
+  KN: { names: { ja: 'セントクリストファー・ネイビス', en: 'Saint Kitts and Nevis', ko: '세인트키츠 네비스', zh: '圣基茨和尼维斯' }, flag: '🇰🇳', region: '🗽 北米・中米', lat: 17.3578, lon: -62.7830, zoom: 10 },
+  LC: { names: { ja: 'セントルシア', en: 'Saint Lucia', ko: '세인트루시아', zh: '圣卢西亚' }, flag: '🇱🇨', region: '🗽 北米・中米', lat: 13.9094, lon: -60.9789, zoom: 10 },
+  VC: { names: { ja: 'セントビンセント・グレナディーン', en: 'Saint Vincent and the Grenadines', ko: '세인트빈센트 그레나딘', zh: '圣文森特和格林纳丁斯' }, flag: '🇻🇨', region: '🗽 北米・中米', lat: 12.9843, lon: -61.2872, zoom: 10 },
+
+  // 💃 南米 (12)
+  BR: { names: { ja: 'ブラジル', en: 'Brazil', ko: '브라질', zh: '巴西' }, flag: '🇧🇷', region: '💃 南米', lat: -14.2350, lon: -51.9253, zoom: 4 },
+  AR: { names: { ja: 'アルゼンチン', en: 'Argentina', ko: '아르헨티나', zh: '阿根廷' }, flag: '🇦🇷', region: '💃 南米', lat: -38.4161, lon: -63.6167, zoom: 4 },
+  CL: { names: { ja: 'チリ', en: 'Chile', ko: '칠레', zh: '智利' }, flag: '🇨🇱', region: '💃 南米', lat: -35.6751, lon: -71.5430, zoom: 4 },
+  PE: { names: { ja: 'ペルー', en: 'Peru', ko: '페루', zh: '秘鲁' }, flag: '🇵🇪', region: '💃 南米', lat: -9.1900, lon: -75.0152, zoom: 5 },
+  CO: { names: { ja: 'コロンビア', en: 'Colombia', ko: '콜롬비아', zh: '哥伦比亚' }, flag: '🇨🇴', region: '💃 南米', lat: 4.5709, lon: -74.2973, zoom: 5 },
+  VE: { names: { ja: 'ベネズエラ', en: 'Venezuela', ko: '베네수엘라', zh: '委内瑞拉' }, flag: '🇻🇪', region: '💃 南米', lat: 6.4238, lon: -66.5897, zoom: 5 },
+  EC: { names: { ja: 'エクアドル', en: 'Ecuador', ko: '에콰도르', zh: '厄瓜多尔' }, flag: '🇪🇨', region: '💃 南米', lat: -1.8312, lon: -78.1834, zoom: 6 },
+  BO: { names: { ja: 'ボリビア', en: 'Bolivia', ko: '볼리비아', zh: '玻利维亚' }, flag: '🇧🇴', region: '💃 南米', lat: -16.2902, lon: -63.5887, zoom: 5 },
+  PY: { names: { ja: 'パラグアイ', en: 'Paraguay', ko: '파라과이', zh: '巴拉圭' }, flag: '🇵🇾', region: '💃 南米', lat: -23.4425, lon: -58.4438, zoom: 6 },
+  UY: { names: { ja: 'ウルグアイ', en: 'Uruguay', ko: '우루과이', zh: '乌拉圭' }, flag: '🇺🇾', region: '💃 南米', lat: -32.5228, lon: -55.7658, zoom: 6 },
+  GY: { names: { ja: 'ガイアナ', en: 'Guyana', ko: '가이아나', zh: '圭亚那' }, flag: '🇬🇾', region: '💃 南米', lat: 4.8604, lon: -58.9302, zoom: 6 },
+  SR: { names: { ja: 'スリナム', en: 'Suriname', ko: '수리남', zh: '苏里南' }, flag: '🇸🇷', region: '💃 南米', lat: 3.9193, lon: -56.0278, zoom: 7 },
+
+  // 🦘 オセアニア (14)
   AU: { names: { ja: 'オーストラリア', en: 'Australia', ko: '호주', zh: '澳大利亚' }, flag: '🇦🇺', region: '🦘 オセアニア', lat: -25.2744, lon: 133.7751, zoom: 4 },
   NZ: { names: { ja: 'ニュージーランド', en: 'New Zealand', ko: '뉴질랜드', zh: '新西兰' }, flag: '🇳🇿', region: '🦘 オセアニア', lat: -40.9006, lon: 174.8860, zoom: 5 },
+  FJ: { names: { ja: 'フィジー', en: 'Fiji', ko: '피지', zh: '斐济' }, flag: '🇫🇯', region: '🦘 オセアニア', lat: -17.7134, lon: 178.0650, zoom: 7 },
+  PG: { names: { ja: 'パプアニューギニア', en: 'Papua New Guinea', ko: '파푸아뉴기니', zh: '巴布亚新几内亚' }, flag: '🇵🇬', region: '🦘 オセアニア', lat: -6.3150, lon: 143.9555, zoom: 6 },
+  PW: { names: { ja: 'パラオ', en: 'Palau', ko: '팔라우', zh: '帕劳' }, flag: '🇵🇼', region: '🦘 オセアニア', lat: 7.5150, lon: 134.5825, zoom: 9 },
+  FM: { names: { ja: 'ミクロネシア連邦', en: 'Micronesia', ko: '미크로네시아', zh: '密克罗尼西亚' }, flag: '🇫🇲', region: '🦘 オセアニア', lat: 7.4256, lon: 150.5508, zoom: 7 },
+  MH: { names: { ja: 'マーシャル諸島', en: 'Marshall Islands', ko: '마셜 제도', zh: '马绍尔群岛' }, flag: '🇲🇭', region: '🦘 オセアニア', lat: 7.1315, lon: 171.1845, zoom: 7 },
+  WS: { names: { ja: 'サモア', en: 'Samoa', ko: '사모아', zh: '萨摩亚' }, flag: '🇼🇸', region: '🦘 オセアニア', lat: -13.7590, lon: -172.1046, zoom: 9 },
+  TO: { names: { ja: 'トンガ', en: 'Tonga', ko: '통가', zh: '汤加' }, flag: '🇹🇴', region: '🦘 オセアニア', lat: -21.1790, lon: -175.1982, zoom: 8 },
+  VU: { names: { ja: 'バヌアツ', en: 'Vanuatu', ko: '바누아투', zh: '瓦努阿图' }, flag: '🇻🇺', region: '🦘 オセアニア', lat: -15.3767, lon: 166.9592, zoom: 7 },
+  SB: { names: { ja: 'ソロモン諸島', en: 'Solomon Islands', ko: '솔로몬 제도', zh: '所罗门群岛' }, flag: '🇸🇧', region: '🦘 オセアニア', lat: -9.6457, lon: 160.1562, zoom: 7 },
+  KI: { names: { ja: 'キリバス', en: 'Kiribati', ko: '키리바시', zh: '基里巴斯' }, flag: '🇰🇮', region: '🦘 オセアニア', lat: -3.3704, lon: -168.7340, zoom: 6 },
+  NR: { names: { ja: 'ナウル', en: 'Nauru', ko: '나우루', zh: '瑙鲁' }, flag: '🇳🇷', region: '🦘 オセアニア', lat: -0.5228, lon: 166.9315, zoom: 12 },
+  TV: { names: { ja: 'ツバル', en: 'Tuvalu', ko: '투발루', zh: '图瓦卢' }, flag: '🇹🇻', region: '🦘 オセアニア', lat: -7.1095, lon: 177.6493, zoom: 9 },
+
+  // 🌍 アフリカ (54)
+  EG: { names: { ja: 'エジプト', en: 'Egypt', ko: '이집트', zh: '埃及' }, flag: '🇪🇬', region: '🌍 アフリカ', lat: 26.8206, lon: 30.8025, zoom: 5 },
+  MA: { names: { ja: 'モロッコ', en: 'Morocco', ko: '모로코', zh: '摩洛哥' }, flag: '🇲🇦', region: '🌍 アフリカ', lat: 31.7917, lon: -7.0926, zoom: 6 },
+  TN: { names: { ja: 'チュニジア', en: 'Tunisia', ko: '튀니지', zh: '突尼斯' }, flag: '🇹🇳', region: '🌍 アフリカ', lat: 33.8869, lon: 9.5375, zoom: 6 },
+  DZ: { names: { ja: 'アルジェリア', en: 'Algeria', ko: '알제리', zh: '阿尔及利亚' }, flag: '🇩🇿', region: '🌍 アフリカ', lat: 28.0339, lon: 1.6596, zoom: 5 },
+  LY: { names: { ja: 'リビア', en: 'Libya', ko: '리비아', zh: '利比亚' }, flag: '🇱🇾', region: '🌍 アフリカ', lat: 26.3351, lon: 17.2283, zoom: 5 },
+  ZA: { names: { ja: '南アフリカ', en: 'South Africa', ko: '남아프리카 공화국', zh: '南非' }, flag: '🇿🇦', region: '🌍 アフリカ', lat: -30.5595, lon: 22.9375, zoom: 5 },
+  KE: { names: { ja: 'ケニア', en: 'Kenya', ko: '케냐', zh: '肯尼亚' }, flag: '🇰🇪', region: '🌍 アフリカ', lat: -0.0236, lon: 37.9062, zoom: 6 },
+  TZ: { names: { ja: 'タンザニア', en: 'Tanzania', ko: '탄자니아', zh: '坦桑尼亚' }, flag: '🇹🇿', region: '🌍 アフリカ', lat: -6.3690, lon: 34.8888, zoom: 6 },
+  ET: { names: { ja: 'エチオピア', en: 'Ethiopia', ko: '에티오피아', zh: '埃塞俄比亚' }, flag: '🇪🇹', region: '🌍 アフリカ', lat: 9.1450, lon: 40.4897, zoom: 6 },
+  NG: { names: { ja: 'ナイジェリア', en: 'Nigeria', ko: '나이지리아', zh: '尼日利亚' }, flag: '🇳🇬', region: '🌍 アフリカ', lat: 9.0820, lon: 8.6753, zoom: 6 },
+  GH: { names: { ja: 'ガーナ', en: 'Ghana', ko: '가나', zh: '加纳' }, flag: '🇬🇭', region: '🌍 アフリカ', lat: 7.9465, lon: -1.0232, zoom: 6 },
+  CI: { names: { ja: 'コートジボワール', en: "Cote d'Ivoire", ko: '코트디부아르', zh: '科特迪瓦' }, flag: '🇨🇮', region: '🌍 アフリカ', lat: 7.5400, lon: -5.5471, zoom: 6 },
+  SN: { names: { ja: 'セネガル', en: 'Senegal', ko: '세네갈', zh: '塞内加尔' }, flag: '🇸🇳', region: '🌍 アフリカ', lat: 14.4974, lon: -14.4524, zoom: 7 },
+  NA: { names: { ja: 'ナミビア', en: 'Namibia', ko: '나미비아', zh: '纳米比亚' }, flag: '🇳🇦', region: '🌍 アフリカ', lat: -22.9576, lon: 18.4904, zoom: 5 },
+  BW: { names: { ja: 'ボツワナ', en: 'Botswana', ko: '보츠와나', zh: '博茨瓦纳' }, flag: '🇧🇼', region: '🌍 アフリカ', lat: -22.3285, lon: 24.6849, zoom: 6 },
+  ZW: { names: { ja: 'ジンバブエ', en: 'Zimbabwe', ko: '짐바브웨', zh: '津巴布韦' }, flag: '🇿🇼', region: '🌍 アフリカ', lat: -19.0154, lon: 29.1549, zoom: 6 },
+  ZM: { names: { ja: 'ザンビア', en: 'Zambia', ko: '잠비아', zh: '赞比亚' }, flag: '🇿🇲', region: '🌍 アフリカ', lat: -13.1339, lon: 27.8493, zoom: 6 },
+  UG: { names: { ja: 'ウガンダ', en: 'Uganda', ko: '우간다', zh: '乌干达' }, flag: '🇺🇬', region: '🌍 アフリカ', lat: 1.3733, lon: 32.2903, zoom: 7 },
+  RW: { names: { ja: 'ルワンダ', en: 'Rwanda', ko: '르완다', zh: '卢旺达' }, flag: '🇷🇼', region: '🌍 アフリカ', lat: -1.9403, lon: 29.8739, zoom: 8 },
+  MG: { names: { ja: 'マダガスカル', en: 'Madagascar', ko: '마다가스카르', zh: '马达加斯加' }, flag: '🇲🇬', region: '🌍 アフリカ', lat: -18.7669, lon: 46.8691, zoom: 5 },
+  MU: { names: { ja: 'モーリシャス', en: 'Mauritius', ko: '모리셔스', zh: '毛里求斯' }, flag: '🇲🇺', region: '🌍 アフリカ', lat: -20.3484, lon: 57.5522, zoom: 9 },
+  SC: { names: { ja: 'セーシェル', en: 'Seychelles', ko: '세이셸', zh: '塞舌尔' }, flag: '🇸🇨', region: '🌍 アフリカ', lat: -4.6796, lon: 55.4920, zoom: 9 },
+  AO: { names: { ja: 'アンゴラ', en: 'Angola', ko: '앙골라', zh: '安哥拉' }, flag: '🇦🇴', region: '🌍 アフリカ', lat: -11.2027, lon: 17.8739, zoom: 5 },
+  BJ: { names: { ja: 'ベナン', en: 'Benin', ko: '베냉', zh: '贝宁' }, flag: '🇧🇯', region: '🌍 アフリカ', lat: 9.3077, lon: 2.3158, zoom: 7 },
+  BF: { names: { ja: 'ブルキナファソ', en: 'Burkina Faso', ko: '부르키나파소', zh: '布基纳法索' }, flag: '🇧🇫', region: '🌍 アフリカ', lat: 12.2383, lon: -1.5616, zoom: 6 },
+  BI: { names: { ja: 'ブルンジ', en: 'Burundi', ko: '부룬디', zh: '布隆迪' }, flag: '🇧🇮', region: '🌍 アフリカ', lat: -3.3731, lon: 29.9189, zoom: 8 },
+  CV: { names: { ja: 'カーボベルデ', en: 'Cabo Verde', ko: '카보베르데', zh: '佛得角' }, flag: '🇨🇻', region: '🌍 アフリカ', lat: 16.5388, lon: -23.0418, zoom: 8 },
+  CM: { names: { ja: 'カメルーン', en: 'Cameroon', ko: '카메룬', zh: '喀麦隆' }, flag: '🇨🇲', region: '🌍 アフリカ', lat: 7.3697, lon: 12.3547, zoom: 6 },
+  CF: { names: { ja: '中央アフリカ', en: 'Central African Republic', ko: '중앙아프리카 공화국', zh: '中非' }, flag: '🇨🇫', region: '🌍 アフリカ', lat: 6.6111, lon: 20.9394, zoom: 6 },
+  TD: { names: { ja: 'チャド', en: 'Chad', ko: '차드', zh: '乍得' }, flag: '🇹🇩', region: '🌍 アフリカ', lat: 15.4542, lon: 18.7322, zoom: 5 },
+  KM: { names: { ja: 'コモロ', en: 'Comoros', ko: '코모로', zh: '科摩罗' }, flag: '🇰🇲', region: '🌍 アフリカ', lat: -11.6455, lon: 43.3333, zoom: 9 },
+  CG: { names: { ja: 'コンゴ共和国', en: 'Republic of the Congo', ko: '콩고 공화국', zh: '刚果（布）' }, flag: '🇨🇬', region: '🌍 アフリカ', lat: -0.2280, lon: 15.8277, zoom: 6 },
+  CD: { names: { ja: 'コンゴ民主共和国', en: 'DR Congo', ko: '콩고 민주 공화국', zh: '刚果（金）' }, flag: '🇨🇩', region: '🌍 アフリカ', lat: -4.0383, lon: 21.7587, zoom: 5 },
+  DJ: { names: { ja: 'ジブチ', en: 'Djibouti', ko: '지부티', zh: '吉布提' }, flag: '🇩🇯', region: '🌍 アフリカ', lat: 11.8251, lon: 42.5903, zoom: 8 },
+  GQ: { names: { ja: '赤道ギニア', en: 'Equatorial Guinea', ko: '적도 기니', zh: '赤道几内亚' }, flag: '🇬🇶', region: '🌍 アフリカ', lat: 1.6508, lon: 10.2679, zoom: 8 },
+  ER: { names: { ja: 'エリトリア', en: 'Eritrea', ko: '에리트레아', zh: '厄立特里亚' }, flag: '🇪🇷', region: '🌍 アフリカ', lat: 15.1794, lon: 39.7823, zoom: 6 },
+  SZ: { names: { ja: 'エスワティニ', en: 'Eswatini', ko: '에스와티니', zh: '斯威士兰' }, flag: '🇸🇿', region: '🌍 アフリカ', lat: -26.5225, lon: 31.4659, zoom: 8 },
+  GA: { names: { ja: 'ガボン', en: 'Gabon', ko: '가봉', zh: '加蓬' }, flag: '🇬🇦', region: '🌍 アフリカ', lat: -0.8037, lon: 11.6094, zoom: 7 },
+  GM: { names: { ja: 'ガンビア', en: 'Gambia', ko: '감비아', zh: '冈比亚' }, flag: '🇬🇲', region: '🌍 アフリカ', lat: 13.4432, lon: -15.3101, zoom: 8 },
+  GN: { names: { ja: 'ギニア', en: 'Guinea', ko: '기니', zh: '几内亚' }, flag: '🇬🇳', region: '🌍 アフリカ', lat: 9.9456, lon: -9.6966, zoom: 6 },
+  GW: { names: { ja: 'ギニアビサウ', en: 'Guinea-Bissau', ko: '기니비사우', zh: '几内亚比绍' }, flag: '🇬🇼', region: '🌍 アフリカ', lat: 11.8037, lon: -15.1804, zoom: 8 },
+  LS: { names: { ja: 'レソト', en: 'Lesotho', ko: '레소토', zh: '莱索托' }, flag: '🇱🇸', region: '🌍 アフリカ', lat: -29.6100, lon: 28.2336, zoom: 8 },
+  LR: { names: { ja: 'リベリア', en: 'Liberia', ko: '라이베리아', zh: '利比里亚' }, flag: '🇱🇷', region: '🌍 アフリカ', lat: 6.4281, lon: -9.4295, zoom: 7 },
+  MW: { names: { ja: 'マラウイ', en: 'Malawi', ko: '말라위', zh: '马拉维' }, flag: '🇲🇼', region: '🌍 アフリカ', lat: -13.2543, lon: 34.3015, zoom: 6 },
+  ML: { names: { ja: 'マリ', en: 'Mali', ko: '말리', zh: '马里' }, flag: '🇲🇱', region: '🌍 アフリカ', lat: 17.5707, lon: -3.9962, zoom: 5 },
+  MR: { names: { ja: 'モーリタニア', en: 'Mauritania', ko: '모리타니', zh: '毛里塔尼亚' }, flag: '🇲🇷', region: '🌍 アフリカ', lat: 21.0079, lon: -10.9408, zoom: 5 },
+  MZ: { names: { ja: 'モザンビーク', en: 'Mozambique', ko: '모잠비크', zh: '莫桑比克' }, flag: '🇲🇿', region: '🌍 アフリカ', lat: -18.6657, lon: 35.5296, zoom: 5 },
+  NE: { names: { ja: 'ニジェール', en: 'Niger', ko: '니제르', zh: '尼日尔' }, flag: '🇳🇪', region: '🌍 アフリカ', lat: 17.6078, lon: 8.0817, zoom: 5 },
+  ST: { names: { ja: 'サントメ・プリンシペ', en: 'Sao Tome and Principe', ko: '상투메 프린시페', zh: '圣多美和普林西比' }, flag: '🇸🇹', region: '🌍 アフリカ', lat: 0.1864, lon: 6.6131, zoom: 9 },
+  SL: { names: { ja: 'シエラレオネ', en: 'Sierra Leone', ko: '시에라리온', zh: '塞拉利昂' }, flag: '🇸🇱', region: '🌍 アフリカ', lat: 8.4606, lon: -11.7799, zoom: 7 },
+  SO: { names: { ja: 'ソマリア', en: 'Somalia', ko: '소말리아', zh: '索马里' }, flag: '🇸🇴', region: '🌍 アフリカ', lat: 5.1521, lon: 46.1996, zoom: 5 },
+  SS: { names: { ja: '南スーダン', en: 'South Sudan', ko: '남수단', zh: '南苏丹' }, flag: '🇸🇸', region: '🌍 アフリカ', lat: 6.8770, lon: 31.3070, zoom: 6 },
+  SD: { names: { ja: 'スーダン', en: 'Sudan', ko: '수단', zh: '苏丹' }, flag: '🇸🇩', region: '🌍 アフリカ', lat: 12.8628, lon: 30.2176, zoom: 5 },
+  TG: { names: { ja: 'トーゴ', en: 'Togo', ko: '토고', zh: '多哥' }, flag: '🇹🇬', region: '🌍 アフリカ', lat: 8.6195, lon: 0.8248, zoom: 7 },
 };
 
 const INITIAL_SPOTS: Spot[] = [
@@ -939,7 +1209,8 @@ function generateVideoThumbnail(file: File): Promise<string> {
     try {
       const video = document.createElement('video');
       video.preload = 'metadata';
-      video.src = URL.createObjectURL(file);
+      const objectUrl = URL.createObjectURL(file);
+      video.src = objectUrl;
       video.muted = true;
       video.playsInline = true;
       video.currentTime = 0.5;
@@ -953,16 +1224,23 @@ function generateVideoThumbnail(file: File): Promise<string> {
             const ctx = canvas.getContext('2d');
             if (ctx) {
               ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-              resolve(canvas.toDataURL('image/jpeg', 0.9));
+              const dataUri = canvas.toDataURL('image/jpeg', 0.85);
+              URL.revokeObjectURL(objectUrl);
+              resolve(dataUri);
             } else {
+              URL.revokeObjectURL(objectUrl);
               resolve('');
             }
           } catch {
+            URL.revokeObjectURL(objectUrl);
             resolve('');
           }
         }, 200);
       };
-      video.onerror = () => resolve('');
+      video.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        resolve('');
+      };
     } catch {
       resolve('');
     }
@@ -1013,18 +1291,25 @@ function spotToSupabaseRow(spot: Spot) {
 }
 
 // ==========================================
-// 2. タイムライン動画専用プレイヤー（画面内のみ再生＆ミュート切替対応）
+// 2. タイムライン動画専用プレイヤー（画面内のみ再生＆ミュート切替＋エラー保険）
 // ==========================================
 const TimelineAutoVideo = ({
   src,
+  fallbackThumb,
   isMuted,
   onToggleMute,
 }: {
   src: string;
+  fallbackThumb?: string;
   isMuted: boolean;
   onToggleMute: () => void;
 }) => {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const [videoFailed, setVideoFailed] = useState(false);
+
+  useEffect(() => {
+    setVideoFailed(false);
+  }, [src]);
 
   useEffect(() => {
     const vid = videoRef.current;
@@ -1034,7 +1319,7 @@ const TimelineAutoVideo = ({
 
   useEffect(() => {
     const vid = videoRef.current;
-    if (!vid) return;
+    if (!vid || videoFailed) return;
 
     const observer = new IntersectionObserver(
       (entries) => {
@@ -1054,7 +1339,22 @@ const TimelineAutoVideo = ({
       observer.disconnect();
       vid.pause();
     };
-  }, [src]);
+  }, [src, videoFailed]);
+
+  if (!src || isBlobUrl(src) || videoFailed) {
+    return (
+      <div style={{ width: '100%', height: '100%', position: 'relative' }}>
+        <img
+          src={resolveMediaSrc(fallbackThumb)}
+          alt="video thumbnail"
+          onError={(e) => {
+            (e.currentTarget as HTMLImageElement).src = FALLBACK_IMAGE_URL;
+          }}
+          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+        />
+      </div>
+    );
+  }
 
   return (
     <div style={{ width: '100%', height: '100%', position: 'relative' }}>
@@ -1064,6 +1364,7 @@ const TimelineAutoVideo = ({
         loop
         muted={isMuted}
         playsInline
+        onError={() => setVideoFailed(true)}
         style={{ width: '100%', height: '100%', objectFit: 'cover' }}
       />
       <button
@@ -1187,7 +1488,7 @@ const LeafletMapComponent = ({
         }
       };
       img.onerror = () => {
-        setThumbCache((prev) => (prev[url] ? prev : { ...prev, [url]: url }));
+        setThumbCache((prev) => (prev[url] ? prev : { ...prev, [url]: FALLBACK_IMAGE_URL }));
       };
       img.src = url;
     });
@@ -1390,7 +1691,6 @@ const LeafletMapComponent = ({
     markerGroup.clearLayers();
 
     const activeZoom = currentZoomForCluster || 5;
-    // マップを引いたとき（ズームが低いとき）は合体半径を広げて近くのピンをまとめる
     const clusterRadiusDeg =
       activeZoom <= 4 ? 5.5 :
       activeZoom <= 6 ? 2.4 :
@@ -1538,6 +1838,7 @@ export default function WapApp() {
   const [mapSearchSuggestions, setMapSearchSuggestions] = useState<PlaceSuggestion[]>([]);
 
   const [isTimelineMuted, setIsTimelineMuted] = useState<boolean>(true);
+  const [isDeletingAccount, setIsDeletingAccount] = useState<boolean>(false);
 
   const nowDateObj = useMemo(() => new Date(), []);
   const currentActualYear = nowDateObj.getFullYear();
@@ -1584,7 +1885,6 @@ export default function WapApp() {
     return getTagsForCountryAndSeason(userCountry, postSeasonKey);
   }, [userCountry, postSeasonKey, postShowAllSeasons]);
 
-  // 機種変更・削除時のデータ引き継ぎモーダル
   const [isTransferModalOpen, setIsTransferModalOpen] = useState<boolean>(false);
   const [backupCodeText, setBackupCodeText] = useState<string>('');
   const [restoreCodeInput, setRestoreCodeInput] = useState<string>('');
@@ -1693,7 +1993,7 @@ export default function WapApp() {
   }, [currentUserId]);
 
   const isMyOwnedSpot = (s: Spot) => {
-    return myOwnerIds.has(s.userId);
+    return myOwnerIds.has(s.userId) || (Boolean(userName) && s.userName === userName);
   };
 
   const buildCompactBackupCode = (): string => {
@@ -2192,7 +2492,7 @@ export default function WapApp() {
       await flushPendingSpotsQueue();
       await flushPendingReportsQueue();
       const fetchPromise = supabase.from('spots').select('*').order('created_at', { ascending: false });
-      const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 5000));
+      const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 6000));
       const res: any = await Promise.race([fetchPromise, timeoutPromise]);
 
       if (res && !res.error && Array.isArray(res.data)) {
@@ -2546,7 +2846,7 @@ export default function WapApp() {
       }
       return true;
     });
-  }, [spots, blockedUsers, reportedSpotIds, selectedCategories, filterPetOk, filterParkingOk, selectedSeasonalTagLabels, displayScope, friendsList, mapSearchKeyword, myOwnerIds]);
+  }, [spots, blockedUsers, reportedSpotIds, selectedCategories, filterPetOk, filterParkingOk, selectedSeasonalTagLabels, displayScope, friendsList, mapSearchKeyword, myOwnerIds, userName]);
 
   const timelineSpots = useMemo(() => {
     const validSpots = spots.filter((s) => isSpotVisibleForUser(s));
@@ -2571,14 +2871,13 @@ export default function WapApp() {
       .sort((a, b) => ((b.savedCount || 0) * 3 + (b.viewsCount || 0)) - ((a.savedCount || 0) * 3 + (a.viewsCount || 0)));
   }, [spots, blockedUsers, reportedSpotIds]);
 
-  const mySpots = useMemo(() => spots.filter((s) => isMyOwnedSpot(s)), [spots, myOwnerIds]);
+  const mySpots = useMemo(() => spots.filter((s) => isMyOwnedSpot(s)), [spots, myOwnerIds, userName]);
   const savedSpots = useMemo(() => spots.filter((s) => likedSpotIds.includes(s.id) && isSpotVisibleForUser(s)), [spots, likedSpotIds, blockedUsers, reportedSpotIds]);
   const visitedCountryCount = useMemo(() => new Set(mySpots.map((s) => s.countryCode)).size, [mySpots]);
   const totalMySavedCount = useMemo(() => mySpots.reduce((acc, cur) => acc + (cur.savedCount || 0), 0), [mySpots]);
   const totalMyViewsCount = useMemo(() => mySpots.reduce((acc, cur) => acc + (cur.viewsCount || 0), 0), [mySpots]);
   const userRank = useMemo(() => getUserTitle(mySpots.length, userLangCode), [mySpots.length, userLangCode]);
 
-  // 旅のログ カレンダー月間サマリー（撮影日基準）
   const monthlyLogSummary = useMemo(() => {
     const prefix = `${calendarYear}/${String(calendarMonth).padStart(2, '0')}/`;
     const matched = mySpots.filter((s) => {
@@ -2634,9 +2933,12 @@ export default function WapApp() {
   const handleAvatarFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
       const file = e.target.files[0];
-      const dataUrl = await readFileAsPersistentDataUrl(file);
-      setUserAvatar(dataUrl || URL.createObjectURL(file));
-      showToast('🖼️ プロフィール写真を変更しました！');
+      const compressed = await compressImageToDataUrl(file, 320, 0.85);
+      const dataUrl = compressed || (await readFileAsPersistentDataUrl(file));
+      if (dataUrl) {
+        setUserAvatar(dataUrl);
+        showToast('🖼️ プロフィール写真を変更しました！');
+      }
     }
   };
 
@@ -2699,10 +3001,14 @@ export default function WapApp() {
 
   const handleDeleteMySpot = async (spotId: string) => {
     if (!window.confirm('🗑️ この投稿を削除しますか？（マップと旅のログからも削除されます）')) return;
+    const target = spots.find((s) => s.id === spotId);
     setSpots((prev) => prev.filter((s) => s.id !== spotId));
     setLikedSpotIds((prev) => prev.filter((id) => id !== spotId));
     if (selectedSpot?.id === spotId) {
       setSelectedSpot(null);
+    }
+    if (target) {
+      await deleteStorageMediaForSpots([target]);
     }
     if (supabase) {
       try {
@@ -2710,6 +3016,73 @@ export default function WapApp() {
       } catch {}
     }
     showToast('🗑️ 投稿を削除しました');
+  };
+
+  // 退会（アカウント削除）時に自分の投稿レコードとStorageメディアも完全削除
+  const handleDeleteAccountAndPosts = async () => {
+    if (isDeletingAccount) return;
+    if (!window.confirm('⚠️ 本当にアカウントおよびあなたのすべての投稿データを削除しますか？')) {
+      return;
+    }
+
+    setIsDeletingAccount(true);
+    showToast('🗑️ アカウントと投稿データを削除中...');
+
+    try {
+      const ownSpots = spots.filter((s) => isMyOwnedSpot(s));
+      const ownSpotIds = ownSpots.map((s) => s.id);
+
+      await deleteStorageMediaForSpots(ownSpots);
+
+      if (supabase) {
+        try {
+          if (ownSpotIds.length > 0) {
+            await supabase.from('spots').delete().in('id', ownSpotIds);
+          }
+          if (currentUserId) {
+            await supabase.from('spots').delete().eq('user_id', currentUserId);
+          }
+          if (userName) {
+            await supabase.from('spots').delete().eq('user_name', userName);
+          }
+        } catch (err) {
+          console.log('Supabase account delete error:', err);
+        }
+      }
+
+      setSpots((prev) => prev.filter((s) => !isMyOwnedSpot(s)));
+      localStorage.removeItem('wap_local_spots_v13');
+      localStorage.removeItem('wap_pending_spots_queue_v1');
+      localStorage.removeItem('wap_pending_reports_queue_v1');
+      localStorage.removeItem('wap_friends_v13');
+      localStorage.removeItem('wap_blocked_users_v1');
+      localStorage.removeItem('wap_reported_spots_v1');
+      localStorage.removeItem('wap_reported_comments_v1');
+      localStorage.removeItem('wap_onboarded_v1');
+      localStorage.removeItem('wap_device_user_id_v1');
+
+      const nextDeviceId = `usr_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
+      localStorage.setItem('wap_device_user_id_v1', nextDeviceId);
+      setCurrentUserId(nextDeviceId);
+      setUserName(`traveler_${Math.floor(1000 + Math.random() * 9000)}`);
+      setUserBio('世界中を旅して記録中 🌏✈️');
+      setUserAvatar('');
+      setFriendsList([]);
+      setLikedSpotIds([]);
+      setBlockedUsers([]);
+      setReportedSpotIds([]);
+      setReportedCommentIds([]);
+      setSelectedSpot(null);
+      setIsSettingsOpen(false);
+      setOnboardingStep(1);
+      setEulaChecked(false);
+      setHasScrolledToBottom(false);
+      setIsOnboarding(true);
+
+      showToast('🗑️ アカウントと投稿データを削除しました');
+    } finally {
+      setIsDeletingAccount(false);
+    }
   };
 
   const handleToggleLike = (spotId: string) => {
@@ -2953,8 +3326,8 @@ export default function WapApp() {
 
     for (const file of files) {
       const previewBlobUrl = URL.createObjectURL(file);
-      const persistentDataUrl = !file.type.startsWith('video/') && file.size < 2500000
-        ? await readFileAsPersistentDataUrl(file)
+      const persistentDataUrl = !file.type.startsWith('video/')
+        ? (await compressImageToDataUrl(file, 1280, 0.82)) || (await readFileAsPersistentDataUrl(file))
         : '';
       const usableUrl = persistentDataUrl || previewBlobUrl;
       const isVideo = file.type.startsWith('video/');
@@ -2967,8 +3340,8 @@ export default function WapApp() {
         pendingList.push({
           id: fileId,
           file,
-          fileUrl: usableUrl,
-          thumbUrl: thumbUrl || usableUrl,
+          fileUrl: previewBlobUrl,
+          thumbUrl: thumbUrl || FALLBACK_IMAGE_URL,
           fileType: 'video',
           hasGps: false,
           dateTime: fileModifiedDate,
@@ -3137,37 +3510,75 @@ export default function WapApp() {
     const finalLat = parseFloat(manualLat);
     const finalLon = parseFloat(manualLon);
 
-    let uploadedUrl = current.fileUrl;
-    let finalThumbUrl = current.thumbUrl || current.fileUrl;
+    let uploadedUrl = '';
+    let finalThumbUrl = '';
 
     if (supabase) {
       try {
         const fileExt = current.file.name.split('.').pop() || (current.fileType === 'video' ? 'mp4' : 'jpg');
-        const filePath = `${Date.now()}_${Math.random().toString(36).substring(2, 7)}.${fileExt}`;
-        const uploadPromise = supabase.storage.from('wap-media').upload(filePath, current.file, {
-          cacheControl: '3600',
+        const baseKey = `${currentUserId}/${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+        const filePath = `${baseKey}.${fileExt}`;
+        const uploadPromise = supabase.storage.from(MEDIA_BUCKET).upload(filePath, current.file, {
+          cacheControl: '31536000',
           upsert: false,
         });
-        const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 6000));
+        const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 35000));
         const res: any = await Promise.race([uploadPromise, timeoutPromise]);
 
         if (res && !res.error) {
-          const { data: publicData } = supabase.storage.from('wap-media').getPublicUrl(filePath);
+          const { data: publicData } = supabase.storage.from(MEDIA_BUCKET).getPublicUrl(filePath);
           if (publicData?.publicUrl) {
             uploadedUrl = publicData.publicUrl;
             if (current.fileType === 'image') {
               finalThumbUrl = publicData.publicUrl;
+            } else if (current.thumbUrl && current.thumbUrl.startsWith('data:image/')) {
+              try {
+                const thumbBlob = await (await fetch(current.thumbUrl)).blob();
+                const thumbPath = `${baseKey}_thumb.jpg`;
+                const { error: thumbErr } = await supabase.storage.from(MEDIA_BUCKET).upload(thumbPath, thumbBlob, {
+                  cacheControl: '31536000',
+                  upsert: false,
+                  contentType: 'image/jpeg',
+                });
+                if (!thumbErr) {
+                  const { data: thumbPub } = supabase.storage.from(MEDIA_BUCKET).getPublicUrl(thumbPath);
+                  if (thumbPub?.publicUrl) finalThumbUrl = thumbPub.publicUrl;
+                }
+              } catch {}
             }
           }
         }
       } catch (err) {
-        console.log('Storage upload bypassed, using local/data URL:', err);
+        console.log('Storage upload fallback:', err);
       }
+    }
+
+    // 時間が経っても消える blob: URL をDBやローカルに保存しない
+    if (!uploadedUrl) {
+      if (current.fileType === 'image') {
+        const persistentImg =
+          (!isBlobUrl(current.fileUrl) && current.fileUrl) ||
+          (await compressImageToDataUrl(current.file, 1024, 0.78)) ||
+          (await readFileAsPersistentDataUrl(current.file));
+        uploadedUrl = persistentImg || FALLBACK_IMAGE_URL;
+        finalThumbUrl = uploadedUrl;
+      } else {
+        if (current.thumbUrl && current.thumbUrl.startsWith('data:image/')) {
+          finalThumbUrl = current.thumbUrl;
+          uploadedUrl = current.thumbUrl;
+        } else {
+          setIsSubmitting(false);
+          showWarning('⚠️ 動画のクラウド保存に失敗しました。通信環境やSupabaseのwap-media設定を確認して再試行してください。');
+          return;
+        }
+      }
+    }
+    if (!finalThumbUrl) {
+      finalThumbUrl = uploadedUrl;
     }
 
     const postDateObj = new Date();
     const todayStr = formatZeroPaddedDate(postDateObj);
-    // 旅のログカレンダーは投稿日ではなく「写真を撮った日（EXIF / ファイル撮影日）」を基準にする
     const photoDateStr = current.dateTime ? (normalizeDateKey(current.dateTime) || todayStr) : todayStr;
     const newMediaItem: MediaItem = {
       fileUrl: uploadedUrl,
@@ -3222,7 +3633,7 @@ export default function WapApp() {
       spotToSync = newSpot;
     } else {
       const targetSpot = updatedSpotsList[0];
-      if (targetSpot && myOwnerIds.has(targetSpot.userId)) {
+      if (targetSpot && isMyOwnedSpot(targetSpot)) {
         const updatedMediaList = [...(targetSpot.mediaList || []), newMediaItem];
         const combinedSeasonalTags = Array.from(new Set([...(targetSpot.seasonalTags || []), ...selectedPostSeasonalTags]));
         const combinedTags = Array.from(new Set([...(targetSpot.tags || []), ...extractedTags, ...combinedSeasonalTags]));
@@ -4456,6 +4867,9 @@ export default function WapApp() {
                     <img
                       src={resolveMediaSrc(spot.thumbUrl, spot.fileUrl)}
                       alt={spot.title}
+                      onError={(e) => {
+                        (e.currentTarget as HTMLImageElement).src = FALLBACK_IMAGE_URL;
+                      }}
                       style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                     />
                   </div>
@@ -4503,6 +4917,9 @@ export default function WapApp() {
                         <img
                           src={resolveMediaSrc(s.thumbUrl, s.fileUrl)}
                           alt={s.title}
+                          onError={(e) => {
+                            (e.currentTarget as HTMLImageElement).src = FALLBACK_IMAGE_URL;
+                          }}
                           style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                         />
                       </div>
@@ -4541,7 +4958,7 @@ export default function WapApp() {
                   setTargetZoom(conf.zoom);
                 }
               }}
-              style={{ background: '#f1f5f9', color: '#0f172a', border: 'none', borderRadius: '6px', padding: '3px 4px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer', maxWidth: '120px', textOverflow: 'ellipsis' }}
+              style={{ background: '#f1f5f9', color: '#0f172a', border: 'none', borderRadius: '6px', padding: '3px 4px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer', maxWidth: '140px', textOverflow: 'ellipsis' }}
             >
               {Object.entries(COUNTRIES).map(([code, c]) => (
                 <option key={code} value={code}>
@@ -4781,6 +5198,7 @@ export default function WapApp() {
                         {spot.fileType === 'video' ? (
                           <TimelineAutoVideo
                             src={spot.fileUrl}
+                            fallbackThumb={spot.thumbUrl}
                             isMuted={isTimelineMuted}
                             onToggleMute={() => setIsTimelineMuted((prev) => !prev)}
                           />
@@ -4788,6 +5206,9 @@ export default function WapApp() {
                           <img
                             src={resolveMediaSrc(spot.fileUrl, spot.thumbUrl)}
                             alt={spot.title}
+                            onError={(e) => {
+                              (e.currentTarget as HTMLImageElement).src = FALLBACK_IMAGE_URL;
+                            }}
                             style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                             loading="lazy"
                           />
@@ -4979,15 +5400,14 @@ export default function WapApp() {
                   <div key={s.id} onClick={() => handleOpenSpot(s)} style={{ padding: '12px', borderBottom: '1px solid #e2e8f0', display: 'flex', gap: '12px', alignItems: 'center', cursor: 'pointer' }}>
                     <span style={{ fontSize: '16px', fontWeight: 'bold', width: '24px' }}>#{i + 1}</span>
                     <div style={{ width: '50px', height: '50px', borderRadius: '8px', overflow: 'hidden', background: '#000', flexShrink: 0 }}>
-                      {s.fileType === 'video' ? (
-                        <video src={s.fileUrl} autoPlay loop muted playsInline style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                      ) : (
-                        <img
-                          src={resolveMediaSrc(s.thumbUrl, s.fileUrl)}
-                          alt={s.title}
-                          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                        />
-                      )}
+                      <img
+                        src={resolveMediaSrc(s.thumbUrl, s.fileUrl)}
+                        alt={s.title}
+                        onError={(e) => {
+                          (e.currentTarget as HTMLImageElement).src = FALLBACK_IMAGE_URL;
+                        }}
+                        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                      />
                     </div>
                     <div style={{ flex: 1 }}>
                       <div style={{ fontSize: '14px', fontWeight: 'bold' }}>{s.title}</div>
@@ -5100,16 +5520,15 @@ export default function WapApp() {
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(100px, 1fr))', gap: '6px' }}>
                   {mySpots.map((s) => (
                     <div key={s.id} onClick={() => handleOpenSpot(s)} style={{ height: '100px', borderRadius: '10px', overflow: 'hidden', cursor: 'pointer', background: '#000', position: 'relative' }}>
-                      {s.fileType === 'video' ? (
-                        <video src={s.fileUrl} autoPlay loop muted playsInline style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                      ) : (
-                        <img
-                          src={resolveMediaSrc(s.thumbUrl, s.fileUrl)}
-                          alt={s.title}
-                          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                          loading="lazy"
-                        />
-                      )}
+                      <img
+                        src={resolveMediaSrc(s.thumbUrl, s.fileUrl)}
+                        alt={s.title}
+                        onError={(e) => {
+                          (e.currentTarget as HTMLImageElement).src = FALLBACK_IMAGE_URL;
+                        }}
+                        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                        loading="lazy"
+                      />
                     </div>
                   ))}
                   {mySpots.length === 0 && (
@@ -5260,6 +5679,9 @@ export default function WapApp() {
                                     <img
                                       src={resolveMediaSrc(item.spot.thumbUrl, item.spot.fileUrl)}
                                       alt="thumb"
+                                      onError={(e) => {
+                                        (e.currentTarget as HTMLImageElement).src = FALLBACK_IMAGE_URL;
+                                      }}
                                       style={{ width: '100%', height: '100%', objectFit: 'cover', position: 'absolute', inset: 0 }}
                                     />
                                     <div style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.3)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -5283,16 +5705,15 @@ export default function WapApp() {
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(100px, 1fr))', gap: '6px' }}>
                   {savedSpots.map((s) => (
                     <div key={s.id} onClick={() => handleOpenSpot(s)} style={{ height: '100px', borderRadius: '10px', overflow: 'hidden', cursor: 'pointer', background: '#000', position: 'relative' }}>
-                      {s.fileType === 'video' ? (
-                        <video src={s.fileUrl} autoPlay loop muted playsInline style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                      ) : (
-                        <img
-                          src={resolveMediaSrc(s.thumbUrl, s.fileUrl)}
-                          alt={s.title}
-                          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                          loading="lazy"
-                        />
-                      )}
+                      <img
+                        src={resolveMediaSrc(s.thumbUrl, s.fileUrl)}
+                        alt={s.title}
+                        onError={(e) => {
+                          (e.currentTarget as HTMLImageElement).src = FALLBACK_IMAGE_URL;
+                        }}
+                        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                        loading="lazy"
+                      />
                     </div>
                   ))}
                   {savedSpots.length === 0 && (
@@ -5449,7 +5870,7 @@ export default function WapApp() {
               </div>
 
               <div style={{ marginBottom: '16px' }}>
-                <label style={{ fontSize: '12px', fontWeight: 'bold', color: '#64748b', display: 'block', marginBottom: '4px' }}>{t('baseCountrySetting')}</label>
+                <label style={{ fontSize: '12px', fontWeight: 'bold', color: '#64748b', display: 'block', marginBottom: '4px' }}>{t('baseCountrySetting')}（全{Object.keys(COUNTRIES).length}カ国）</label>
                 <input
                   type="text"
                   placeholder={t('countrySearchPlaceholder')}
@@ -5547,21 +5968,12 @@ export default function WapApp() {
                   {t('supportContactBtn')}
                 </a>
                 <button
-                  onClick={() => {
-                    if (window.confirm('⚠️ 本当にアカウントおよびすべてのデータを削除しますか？')) {
-                      localStorage.clear();
-                      setSpots([]);
-                      setBlockedUsers([]);
-                      setReportedSpotIds([]);
-                      setReportedCommentIds([]);
-                      setIsOnboarding(true);
-                      setIsSettingsOpen(false);
-                      showToast('🗑️ アカウントを削除しました');
-                    }
-                  }}
-                  style={{ padding: '10px', background: '#fef2f2', color: '#ef4444', border: 'none', borderRadius: '8px', fontSize: '12px', fontWeight: 'bold', cursor: 'pointer', textAlign: 'center' }}
+                  type="button"
+                  disabled={isDeletingAccount}
+                  onClick={handleDeleteAccountAndPosts}
+                  style={{ padding: '10px', background: '#fef2f2', color: '#ef4444', border: 'none', borderRadius: '8px', fontSize: '12px', fontWeight: 'bold', cursor: isDeletingAccount ? 'not-allowed' : 'pointer', textAlign: 'center' }}
                 >
-                  {t('deleteAccountBtn')}
+                  {isDeletingAccount ? '削除処理中...' : t('deleteAccountBtn')}
                 </button>
               </div>
 
@@ -5661,13 +6073,36 @@ export default function WapApp() {
                 {(() => {
                   const currentMedia = selectedSpot.mediaList && selectedSpot.mediaList[activeMediaIndex]
                     ? selectedSpot.mediaList[activeMediaIndex]
-                    : { fileUrl: selectedSpot.fileUrl, fileType: selectedSpot.fileType };
+                    : { fileUrl: selectedSpot.fileUrl, thumbUrl: selectedSpot.thumbUrl, fileType: selectedSpot.fileType };
                   return currentMedia.fileType === 'video' ? (
-                    <video src={currentMedia.fileUrl} controls autoPlay loop muted={false} playsInline style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+                    isBlobUrl(currentMedia.fileUrl) ? (
+                      <img
+                        src={resolveMediaSrc(currentMedia.thumbUrl, selectedSpot.thumbUrl)}
+                        alt={selectedSpot.title}
+                        onError={(e) => {
+                          (e.currentTarget as HTMLImageElement).src = FALLBACK_IMAGE_URL;
+                        }}
+                        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                      />
+                    ) : (
+                      <video
+                        src={currentMedia.fileUrl}
+                        poster={resolveMediaSrc(currentMedia.thumbUrl, selectedSpot.thumbUrl)}
+                        controls
+                        autoPlay
+                        loop
+                        muted={false}
+                        playsInline
+                        style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                      />
+                    )
                   ) : (
                     <img
                       src={resolveMediaSrc(currentMedia.fileUrl, selectedSpot.fileUrl)}
                       alt={selectedSpot.title}
+                      onError={(e) => {
+                        (e.currentTarget as HTMLImageElement).src = FALLBACK_IMAGE_URL;
+                      }}
                       style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                     />
                   );
@@ -5781,7 +6216,6 @@ export default function WapApp() {
                 </div>
               )}
 
-              {/* コメント入力バナー下の空きスペースまで広げたコメントエリア */}
               <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: '14px', flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
                 {(() => {
                   const visibleDetailComments = (selectedSpot.comments || []).filter((c) => isCommentVisibleForUser(c));
