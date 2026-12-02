@@ -44,6 +44,14 @@ function normalizeDateKey(raw?: string): string {
   if (!raw) return '';
   const trimmed = raw.trim();
 
+  const exifColonMatch = trimmed.match(/^(\d{4}):(\d{1,2}):(\d{1,2})/);
+  if (exifColonMatch) {
+    const y = Number(exifColonMatch[1]);
+    const m = String(Number(exifColonMatch[2])).padStart(2, '0');
+    const d = String(Number(exifColonMatch[3])).padStart(2, '0');
+    return `${y}/${m}/${d}`;
+  }
+
   const slashOrDashMatch = trimmed.match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})/);
   if (slashOrDashMatch) {
     const y = Number(slashOrDashMatch[1]);
@@ -74,6 +82,16 @@ function normalizeDateKey(raw?: string): string {
   }
 
   return trimmed;
+}
+
+function getSpotPhotoDateKey(spot: Spot): string {
+  const mediaDates = (spot.mediaList || [])
+    .map((m) => normalizeDateKey(m.createdAt))
+    .filter(Boolean);
+  if (mediaDates.length > 0) {
+    return mediaDates[0];
+  }
+  return normalizeDateKey(spot.createdAt) || formatZeroPaddedDate(new Date());
 }
 
 function extractMonthFromDateString(raw: any): number | null {
@@ -174,7 +192,7 @@ function clampPreviewTransform(
   scale: number,
   offset: { x: number; y: number },
   containerWidth = 360,
-  containerHeight = 180
+  containerHeight = 250
 ): { scale: number; offset: { x: number; y: number } } {
   const safeScale = Math.max(1, Math.min(3.5, scale));
   const maxX = Math.max(0, ((safeScale - 1) * containerWidth) / 2);
@@ -335,7 +353,6 @@ const SOUTHERN_HEMISPHERE_COUNTRIES = new Set<string>([
   'ID', 'TL',
 ]);
 
-// 各国で実際に見られる季節・自然現象のタグID（日本にはオーロラを含めない）
 const COUNTRY_SEASON_TAG_IDS: Record<string, Record<SeasonKey, string[]>> = {
   JP: {
     spring: ['sakura', 'flower_field', 'fresh_greenery', 'hotaru'],
@@ -359,13 +376,13 @@ const COUNTRY_SEASON_TAG_IDS: Record<string, Record<SeasonKey, string[]>> = {
     spring: ['fresh_greenery', 'flower_field'],
     summer: ['beach', 'sunset', 'starry_sky'],
     autumn: ['koyo', 'sea_of_clouds', 'aurora'],
-    winter: ['aurora', 'snowboard_ski', 'christmas_market', 'illumination'],
+    winter: ['aurora', 'drift_ice', 'snowboard_ski', 'christmas_market', 'illumination'],
   },
   FI: {
     spring: ['fresh_greenery', 'flower_field'],
     summer: ['beach', 'sunset', 'starry_sky'],
     autumn: ['koyo', 'aurora'],
-    winter: ['aurora', 'snowboard_ski', 'christmas_market', 'yukimi_onsen'],
+    winter: ['aurora', 'drift_ice', 'snowboard_ski', 'christmas_market', 'yukimi_onsen'],
   },
   CA: {
     spring: ['sakura', 'flower_field', 'fresh_greenery'],
@@ -787,15 +804,14 @@ export const DICTIONARIES: Record<string, Record<string, string>> = {
     guideFullText: `📖【wap（ワップ）アップグレード操作ガイド】
 
 1️⃣ **マップの探索・ピン絞り込み・国×季節フィルター**
-- 「ピンを絞り込む」から全6モード（景色・グルメ・雨の日・カフェ・温泉・ショッピング）や「🐕 ペットOK」「🅿️ 駐車場あり」に加え、**選択中の国×撮影日/現在の季節に応じた自然現象タグ**で絞り込めます。
-- 日本で春に撮った写真なら「桜・お花見」「新緑」「蛍（ほたる）」などの候補が表示され、その国で見えない現象は表示されません。
+- マップを引くと近くのピンが「+数字」で合体して見やすくなり、タップで一覧や詳細を開けます。
+- 「ピンを絞り込む」から全6モード（景色・グルメ・雨の日・カフェ・温泉・ショッピング）や「🐕 ペットOK」「🅿️ 駐車場あり」に加え、国×季節に応じた自然現象タグで絞り込めます。
 
 2️⃣ **写真・動画の投稿・編集・削除とログカレンダー**
-- 「📷＋ 写真/動画を追加」から写真や動画を選ぶと、撮影日（EXIF）と国に応じた季節・自然現象タグが自動で選ばれます。
-- 投稿したスポットはマイページの「📅 ログ」カレンダーの日付に反映され、タップするとその日の投稿を確認できます。
+- 「📷＋ 写真/動画を追加」から写真や動画を選ぶと、撮影日（EXIF）が自動反映され、マイページの「📅 ログ」カレンダーでは投稿日ではなく**写真を撮った日**に記録されます。
 
-3️⃣ **機種変更・アプリ削除時のデータ引き継ぎ**
-- 設定メニュー（☰）またはマイページの「データ引き継ぎ（バックアップ・復元）」から、短い引き継ぎコード（WAP1-...）をコピーまたは保存し、新しい端末や再インストール後に貼り付けて復元できます。`
+3️⃣ **タイムライン＆詳細画面のコメント機能**
+- タイムライン画面からもその場でコメントを確認・入力でき、詳細画面では大きな画像の下に広がるスペースでコメントを楽しめます。`
   },
   en: {
     step1Title: 'Step 1: Select Language', step1Desc: 'Choose your preferred language.', step2Title: 'Step 2: Select Base Country', step2Desc: 'Choose your main country for the initial map.', step3Title: 'Step 3: Create Profile', step3TitleEula: 'Step 4: Terms & Location Policy', next: 'Next', back: 'Back', startApp: '🚀 Start wap', eulaAgree: 'I agree to the Terms & Location Policy (Required)', map: 'Map', feed: 'Timeline', ranking: 'Ranking', profile: 'Profile', addPhoto: 'Add Photo / Video', exportMap: 'Save Map', filterBtn: 'Filter Pins', selectedModesLabel: 'Selected Modes', clearModesBtn: 'Clear', view: 'View', gourmet: 'Gourmet', rain: 'Rainy', cafe: 'Cafe', onsen: 'Onsen', shopping: 'Shopping', petOk: 'Pets OK', parkingOk: 'Parking', myMap: 'My Map', friends: 'Friends', world: 'World', openGoogleMaps: '🧭 Navigate with Google Maps', visited: 'Countries', posts: 'Posts', searchPlaceholder: '🔍 Search city, place, #tag', countrySearchPlaceholder: '🔍 Search country name', settings: '⚙️ Settings', langSetting: '🌐 Display Language', mapColorSetting: '🎨 Map Color', mapColorWhite: '⬜ White', mapColorDark: '⬛ Dark', mapColorBase: '🌿 Natural', baseCountrySetting: '📍 Base Country', blockListTitle: '🚫 Blocked Users', eulaTitle: '📜 Terms & Policy (EULA)', guideTitle: '📖 How to Use', translate: '🌐 Translate', close: 'Close', tabPosts: '📸 Posts', tabTimeline: '📅 Log', tabSaved: '❤️ Saved', tabBadges: '🏅 Badges', tabFriends: '👥 Friends', reportSpot: '🚨 Report post', blockUser: '🚫 Block user', supportContactBtn: '✉️ Contact Support (wap.support.official@gmail.com)', scopeWorld: '🌎 World', scopeFriends: '👥 Friends', scopeMy: '📍 My Map', deleteAccountBtn: '⚠️ Delete Account', commentPlaceholder: '💬 Write a comment...', commentSend: 'Send', myQrCode: '📱 My QR Code', scanQrCode: '📷 Scan QR Code', retryBtn: '🔄 Retry', eulaFullText: `[wap Terms of Service & Location Policy]\nZero tolerance for objectionable UGC. Contact: wap.support.official@gmail.com`, guideFullText: `[wap User Guide]`
@@ -1081,7 +1097,7 @@ const TimelineAutoVideo = ({
 };
 
 // ==========================================
-// 3. Leaflet コンポーネント
+// 3. Leaflet コンポーネント（広域ズームアウト時に近接ピンを +数字 で合体）
 // ==========================================
 const LeafletMapComponent = ({
   spots,
@@ -1094,6 +1110,7 @@ const LeafletMapComponent = ({
   isVisibleTab,
   onMoveEnd,
   onSelectSpot,
+  onSelectCluster,
   onDoubleTap,
 }: {
   spots: Spot[];
@@ -1106,6 +1123,7 @@ const LeafletMapComponent = ({
   isVisibleTab?: boolean;
   onMoveEnd: (center: [number, number], zoom: number) => void;
   onSelectSpot: (s: Spot) => void;
+  onSelectCluster: (groupSpots: Spot[]) => void;
   onDoubleTap: (lat: number, lon: number) => void;
 }) => {
   const mapRef = useRef<HTMLDivElement>(null);
@@ -1117,10 +1135,12 @@ const LeafletMapComponent = ({
   const thumbCacheRef = useRef<Record<string, string>>({});
   const onMoveEndRef = useRef(onMoveEnd);
   const onSelectSpotRef = useRef(onSelectSpot);
+  const onSelectClusterRef = useRef(onSelectCluster);
   const onDoubleTapRef = useRef(onDoubleTap);
 
   onMoveEndRef.current = onMoveEnd;
   onSelectSpotRef.current = onSelectSpot;
+  onSelectClusterRef.current = onSelectCluster;
   onDoubleTapRef.current = onDoubleTap;
 
   const [thumbCache, setThumbCache] = useState<Record<string, string>>({});
@@ -1370,27 +1390,51 @@ const LeafletMapComponent = ({
     markerGroup.clearLayers();
 
     const activeZoom = currentZoomForCluster || 5;
-    const precision = activeZoom < 6 ? 1 : activeZoom < 9 ? 2 : 3;
+    // マップを引いたとき（ズームが低いとき）は合体半径を広げて近くのピンをまとめる
+    const clusterRadiusDeg =
+      activeZoom <= 4 ? 5.5 :
+      activeZoom <= 6 ? 2.4 :
+      activeZoom <= 8 ? 0.85 :
+      activeZoom <= 10 ? 0.22 :
+      activeZoom <= 12 ? 0.04 : 0.005;
 
-    const locationMap = new Map<string, Spot[]>();
+    const clusters: { lat: number; lon: number; spots: Spot[] }[] = [];
+
     spots.forEach((spot) => {
-      const key = `${spot.lat.toFixed(precision)},${spot.lon.toFixed(precision)}`;
-      if (!locationMap.has(key)) locationMap.set(key, []);
-      locationMap.get(key)!.push(spot);
+      let matchedCluster: { lat: number; lon: number; spots: Spot[] } | null = null;
+      for (const cl of clusters) {
+        const dLat = Math.abs(cl.lat - spot.lat);
+        const dLon = Math.abs(cl.lon - spot.lon);
+        if (dLat <= clusterRadiusDeg && dLon <= clusterRadiusDeg) {
+          matchedCluster = cl;
+          break;
+        }
+      }
+      if (matchedCluster) {
+        const n = matchedCluster.spots.length;
+        matchedCluster.lat = (matchedCluster.lat * n + spot.lat) / (n + 1);
+        matchedCluster.lon = (matchedCluster.lon * n + spot.lon) / (n + 1);
+        matchedCluster.spots.push(spot);
+      } else {
+        clusters.push({ lat: spot.lat, lon: spot.lon, spots: [spot] });
+      }
     });
 
-    locationMap.forEach((groupSpots) => {
+    clusters.forEach((cl) => {
+      const groupSpots = cl.spots;
       const spot = groupSpots[0];
       const count = groupSpots.length;
       const rawUrl = resolveMediaSrc(spot.thumbUrl, spot.fileUrl);
       const imgUrl = escapeHtmlAttr(thumbCache[rawUrl] || rawUrl);
-      const safeTitle = escapeHtmlAttr(spot.title || '');
+      const safeTitle = escapeHtmlAttr(
+        count > 1 ? `${spot.title}（他${count - 1}件）` : (spot.title || '')
+      );
 
       const badgeSvg =
         count > 1
           ? `
-<circle cx="37" cy="10" r="9.5" fill="#ef4444" stroke="#ffffff" stroke-width="2" />
-<text x="37" y="13.8" fill="#ffffff" font-size="10.5" font-weight="bold" text-anchor="middle">+${count}</text>
+<circle cx="36" cy="10" r="10.5" fill="#ef4444" stroke="#ffffff" stroke-width="2" />
+<text x="36" y="14" fill="#ffffff" font-size="10.5" font-weight="900" text-anchor="middle">+${count - 1}</text>
 `
           : '';
 
@@ -1417,9 +1461,13 @@ const LeafletMapComponent = ({
         iconAnchor: [22, 46],
       });
 
-      const marker = L.marker([spot.lat, spot.lon], { icon });
+      const marker = L.marker([cl.lat, cl.lon], { icon });
       marker.on('click', () => {
-        onSelectSpotRef.current(spot);
+        if (count > 1) {
+          onSelectClusterRef.current(groupSpots);
+        } else {
+          onSelectSpotRef.current(spot);
+        }
       });
       marker.addTo(markerGroup);
     });
@@ -1571,6 +1619,7 @@ export default function WapApp() {
 
   const [replyTargetUser, setReplyTargetUser] = useState<string | null>(null);
   const [openCommentsForSpot, setOpenCommentsForSpot] = useState<Record<string, boolean>>({});
+  const [inlineCommentDrafts, setInlineCommentDrafts] = useState<Record<string, string>>({});
 
   const [reportTargetInfo, setReportTargetInfo] = useState<{
     spotId: string;
@@ -2024,7 +2073,7 @@ export default function WapApp() {
   const applySafePreviewMove = (nextScale: number, rawOffset: { x: number; y: number }) => {
     const rect = previewBoxRef.current?.getBoundingClientRect();
     const w = rect?.width || 360;
-    const h = rect?.height || 180;
+    const h = rect?.height || 250;
     const clamped = clampPreviewTransform(nextScale, rawOffset, w, h);
     setPreviewScale(clamped.scale);
     setPreviewOffset(clamped.offset);
@@ -2419,7 +2468,7 @@ export default function WapApp() {
         setAddressSuggestions(data);
       } catch {
         setAddressSuggestions([]);
-        setNetworkErrorNotice('住所検索の通信に失敗しました。再試行してください。');
+        setNetworkErrorNotice('住所検索の通信に失敗しました。電波の良い場所で再試行してください。');
       }
     }, 300);
     return () => clearTimeout(timer);
@@ -2529,11 +2578,11 @@ export default function WapApp() {
   const totalMyViewsCount = useMemo(() => mySpots.reduce((acc, cur) => acc + (cur.viewsCount || 0), 0), [mySpots]);
   const userRank = useMemo(() => getUserTitle(mySpots.length, userLangCode), [mySpots.length, userLangCode]);
 
-  // 旅のログ カレンダー月間サマリー
+  // 旅のログ カレンダー月間サマリー（撮影日基準）
   const monthlyLogSummary = useMemo(() => {
     const prefix = `${calendarYear}/${String(calendarMonth).padStart(2, '0')}/`;
     const matched = mySpots.filter((s) => {
-      if (normalizeDateKey(s.createdAt).startsWith(prefix)) return true;
+      if (getSpotPhotoDateKey(s).startsWith(prefix)) return true;
       if (s.mediaList?.some((m) => normalizeDateKey(m.createdAt).startsWith(prefix))) return true;
       return false;
     });
@@ -2830,7 +2879,7 @@ export default function WapApp() {
     showToast(`🌐 (${langName}) に翻訳しました！`);
   };
 
-  const handleAddComment = (spotId: string, customText?: string) => {
+  const handleAddComment = (spotId: string, customText?: string, isInlineTimeline = false) => {
     const textToUse = customText !== undefined ? customText : newCommentText;
     const trimmedText = textToUse.trim();
     if (!trimmedText) return;
@@ -2887,7 +2936,11 @@ export default function WapApp() {
     if (updatedTarget) {
       syncSpotToSupabase(updatedTarget);
     }
-    setNewCommentText('');
+    if (isInlineTimeline) {
+      setInlineCommentDrafts((prev) => ({ ...prev, [spotId]: '' }));
+    } else {
+      setNewCommentText('');
+    }
     setReplyTargetUser(null);
     showToast('💬 コメントを投稿しました！');
   };
@@ -2906,6 +2959,8 @@ export default function WapApp() {
       const usableUrl = persistentDataUrl || previewBlobUrl;
       const isVideo = file.type.startsWith('video/');
       const fileId = 'spot-' + Date.now() + '-' + Math.random().toString(36).substring(2, 7);
+      const fileModifiedDate = file.lastModified ? formatZeroPaddedDate(new Date(file.lastModified)) : todayFormatted;
+      const fileModifiedMonth = file.lastModified ? (new Date(file.lastModified).getMonth() + 1) : currentActualMonth;
 
       if (isVideo) {
         const thumbUrl = await generateVideoThumbnail(file);
@@ -2916,8 +2971,8 @@ export default function WapApp() {
           thumbUrl: thumbUrl || usableUrl,
           fileType: 'video',
           hasGps: false,
-          dateTime: todayFormatted,
-          photoMonth: currentActualMonth,
+          dateTime: fileModifiedDate,
+          photoMonth: fileModifiedMonth,
           title: '',
           description: '',
           hasParking: false,
@@ -2934,8 +2989,8 @@ export default function WapApp() {
           const latRef = EXIF.getTag(this, 'GPSLatitudeRef');
           const lonRef = EXIF.getTag(this, 'GPSLongitudeRef');
           const exifDateRaw = EXIF.getTag(this, 'DateTimeOriginal') || EXIF.getTag(this, 'CreateDate') || EXIF.getTag(this, 'DateTime');
-          const parsedMonth = extractMonthFromDateString(exifDateRaw);
-          const formattedExifDate = parsedMonth ? (normalizeDateKey(String(exifDateRaw)) || todayFormatted) : todayFormatted;
+          const parsedMonth = extractMonthFromDateString(exifDateRaw) || fileModifiedMonth;
+          const formattedExifDate = exifDateRaw ? (normalizeDateKey(String(exifDateRaw)) || fileModifiedDate) : fileModifiedDate;
 
           if (lat && lon) {
             const latDecimal = convertDMSToDD(lat, latRef);
@@ -2950,7 +3005,7 @@ export default function WapApp() {
               lon: lonDecimal,
               hasGps: true,
               dateTime: formattedExifDate,
-              photoMonth: parsedMonth || currentActualMonth,
+              photoMonth: parsedMonth,
               title: '',
               description: '',
               hasParking: false,
@@ -2966,7 +3021,7 @@ export default function WapApp() {
               fileType: 'image',
               hasGps: false,
               dateTime: formattedExifDate,
-              photoMonth: parsedMonth || currentActualMonth,
+              photoMonth: parsedMonth,
               title: '',
               description: '',
               hasParking: false,
@@ -3112,7 +3167,8 @@ export default function WapApp() {
 
     const postDateObj = new Date();
     const todayStr = formatZeroPaddedDate(postDateObj);
-    const recordDateStr = current.dateTime ? (normalizeDateKey(current.dateTime) || todayStr) : todayStr;
+    // 旅のログカレンダーは投稿日ではなく「写真を撮った日（EXIF / ファイル撮影日）」を基準にする
+    const photoDateStr = current.dateTime ? (normalizeDateKey(current.dateTime) || todayStr) : todayStr;
     const newMediaItem: MediaItem = {
       fileUrl: uploadedUrl,
       thumbUrl: finalThumbUrl,
@@ -3120,7 +3176,7 @@ export default function WapApp() {
       fileName: current.file.name,
       title: effectiveTitle,
       description: effectiveDescription,
-      createdAt: recordDateStr,
+      createdAt: photoDateStr,
     };
 
     const isNearbyExists = spots.some((s) => Math.abs(s.lat - finalLat) < 0.05 && Math.abs(s.lon - finalLon) < 0.05);
@@ -3160,7 +3216,7 @@ export default function WapApp() {
         season: postSeasonKey,
         comments: [],
         reportCount: 0,
-        createdAt: recordDateStr,
+        createdAt: photoDateStr,
       };
       updatedSpotsList = [newSpot, ...updatedSpotsList];
       spotToSync = newSpot;
@@ -3184,7 +3240,7 @@ export default function WapApp() {
     }
 
     setSpots(updatedSpotsList);
-    const dateParts = recordDateStr.split('/');
+    const dateParts = photoDateStr.split('/');
     if (dateParts.length >= 2 && !isNaN(Number(dateParts[0])) && !isNaN(Number(dateParts[1]))) {
       setCalendarYear(Number(dateParts[0]));
       setCalendarMonth(Number(dateParts[1]));
@@ -3224,10 +3280,8 @@ export default function WapApp() {
       setSelectedPostSeasonalTags([]);
       showToast(
         isSyncedToCloud
-          ? (pendingUploads.length > 1
-            ? `📍 写真・動画をまとめてマップ＆みんなと共有しました！🚀`
-            : `📍 マップにピンを反映＆みんなと共有しました！🚀`)
-          : `📍 ローカルに反映しました（通信復帰時に自動共有されます）`
+          ? `📍 撮影日（${photoDateStr}）のログ＆マップに反映しました！🚀`
+          : `📍 ローカル（撮影日: ${photoDateStr}）に反映しました`
       );
     }
   };
@@ -4295,7 +4349,6 @@ export default function WapApp() {
                 </label>
               </div>
 
-              {/* フレンドコード（ID）手入力追加 */}
               <div style={{ background: 'rgba(255,255,255,0.08)', padding: '10px', borderRadius: '12px', marginBottom: '12px', textAlign: 'left' }}>
                 <div style={{ fontSize: '11px', fontWeight: 'bold', color: '#cbd5e1', marginBottom: '6px' }}>⌨️ フレンドID（ユーザー名）を手入力で追加</div>
                 <div style={{ display: 'flex', gap: '6px' }}>
@@ -4363,7 +4416,7 @@ export default function WapApp() {
               </button>
 
               <div style={{ fontSize: '14px', fontWeight: '900', color: PIN_BLUE_COLOR, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                📍 この場所の投稿 ({sortedAndFilteredMultiPosts.length}件)
+                📍 このエリアの投稿 ({sortedAndFilteredMultiPosts.length}件)
               </div>
 
               <select
@@ -4427,7 +4480,7 @@ export default function WapApp() {
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 8500, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px' }}>
             <div style={{ background: '#ffffff', color: '#0f172a', borderRadius: '24px', maxWidth: '380px', width: '100%', maxHeight: '80vh', padding: '24px', boxShadow: '0 20px 50px rgba(0,0,0,0.3)', display: 'flex', flexDirection: 'column', boxSizing: 'border-box' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-                <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '900', color: PIN_BLUE_COLOR }}>📅 {selectedCalendarDate} の旅のログ</h3>
+                <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '900', color: PIN_BLUE_COLOR }}>📅 {selectedCalendarDate} 撮影の旅のログ</h3>
                 <button onClick={() => setSelectedCalendarDate(null)} style={{ background: 'transparent', border: 'none', fontSize: '16px', cursor: 'pointer' }}>✕</button>
               </div>
 
@@ -4435,13 +4488,13 @@ export default function WapApp() {
                 {(() => {
                   const targetNorm = normalizeDateKey(selectedCalendarDate);
                   const daySpots = mySpots.filter(s => {
-                    if (normalizeDateKey(s.createdAt) === targetNorm) return true;
+                    if (getSpotPhotoDateKey(s) === targetNorm) return true;
                     if (s.mediaList?.some(m => normalizeDateKey(m.createdAt) === targetNorm)) return true;
                     return false;
                   });
 
                   if (daySpots.length === 0) {
-                    return <div style={{ textAlign: 'center', padding: '30px', color: '#64748b', fontSize: '12px' }}>この日の投稿はありません 📭</div>;
+                    return <div style={{ textAlign: 'center', padding: '30px', color: '#64748b', fontSize: '12px' }}>この日に撮影された投稿はありません 📭</div>;
                   }
 
                   return daySpots.map(s => (
@@ -4455,7 +4508,7 @@ export default function WapApp() {
                       </div>
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontSize: '13px', fontWeight: 'bold', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{s.title}</div>
-                        <div style={{ fontSize: '11px', color: '#64748b' }}>📍 {s.cityName}</div>
+                        <div style={{ fontSize: '11px', color: '#64748b' }}>📍 {s.cityName} ・ 撮影: {getSpotPhotoDateKey(s)}</div>
                       </div>
                     </div>
                   ));
@@ -4610,6 +4663,12 @@ export default function WapApp() {
                     handleOpenSpot(spot);
                   }
                 }}
+                onSelectCluster={(groupSpots) => {
+                  setMultiPostsList(groupSpots);
+                  setMultiPostSearchKeyword('');
+                  setMultiPostSortType('newest');
+                  setIsMultiPostsModalOpen(true);
+                }}
                 onDoubleTap={handleMapDoubleTap}
               />
 
@@ -4707,6 +4766,8 @@ export default function WapApp() {
                   const isCommentsOpen = openCommentsForSpot[spot.id] || false;
                   const visibleComments = (spot.comments || []).filter((c) => isCommentVisibleForUser(c));
                   const distBadge = getSpotDistanceBadgeText(spot);
+                  const inlineDraft = inlineCommentDrafts[spot.id] || '';
+                  const latestComments = visibleComments.slice(-2);
 
                   return (
                     <div
@@ -4731,21 +4792,19 @@ export default function WapApp() {
                             loading="lazy"
                           />
                         )}
-                        <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(to top, rgba(0,0,0,0.85) 0%, transparent 50%, rgba(0,0,0,0.3) 100%)', pointerEvents: 'none' }}></div>
+                        <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(to top, rgba(0,0,0,0.9) 0%, transparent 55%, rgba(0,0,0,0.3) 100%)', pointerEvents: 'none' }}></div>
                       </div>
 
-                      <div style={{ position: 'absolute', bottom: '110px', left: '16px', right: '85px', color: '#fff', pointerEvents: 'auto', touchAction: 'manipulation' }} onClick={(e) => e.stopPropagation()}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px', flexWrap: 'wrap' }}>
-                          <div style={{ width: '36px', height: '36px', borderRadius: '50%', background: PIN_BLUE_COLOR, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'bold' }}>
+                      <div style={{ position: 'absolute', bottom: '84px', left: '14px', right: '76px', color: '#fff', pointerEvents: 'auto', touchAction: 'manipulation' }} onClick={(e) => e.stopPropagation()}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px', flexWrap: 'wrap' }}>
+                          <div style={{ width: '34px', height: '34px', borderRadius: '50%', background: PIN_BLUE_COLOR, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'bold' }}>
                             {spot.userName.charAt(0)}
                           </div>
                           <div>
-                            <div style={{ fontSize: '14px', fontWeight: 'bold' }}>{spot.userName}</div>
-                            <div style={{ fontSize: '11px', color: '#94a3b8' }}>
-                              📍 {spot.cityName}
+                            <div style={{ fontSize: '13px', fontWeight: 'bold' }}>{spot.userName}</div>
+                            <div style={{ fontSize: '10px', color: '#cbd5e1' }}>
+                              📍 {spot.cityName} ・ 撮影: {getSpotPhotoDateKey(spot)}
                               {distBadge ? ` (${distBadge})` : ''}
-                              {spot.hasParking ? ' | 🅿️ 駐車場あり' : ''}
-                              {spot.isPetFriendly ? ' | 🐕 ペットOK' : ''}
                             </div>
                           </div>
                           {!isMyOwnedSpot(spot) && (
@@ -4769,20 +4828,47 @@ export default function WapApp() {
                             </div>
                           )}
                         </div>
-                        <h3 style={{ margin: '0 0 4px 0', fontSize: '16px', fontWeight: 'bold' }}>{spot.title}</h3>
-                        <p style={{ margin: '0 0 6px 0', fontSize: '12px', color: '#cbd5e1', lineHeight: '1.4' }}>{spot.description}</p>
-                        {inferSpotSeasonalTags(spot).length > 0 && (
-                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '4px' }}>
-                            {inferSpotSeasonalTags(spot).map((st) => (
-                              <span key={st} style={{ fontSize: '10px', background: 'rgba(2,132,199,0.35)', color: '#e0f2fe', padding: '2px 8px', borderRadius: '10px', fontWeight: 'bold' }}>
-                                🌿 {st}
-                              </span>
-                            ))}
-                          </div>
-                        )}
+                        <h3 style={{ margin: '0 0 3px 0', fontSize: '15px', fontWeight: 'bold' }}>{spot.title}</h3>
+                        <p style={{ margin: '0 0 6px 0', fontSize: '12px', color: '#e2e8f0', lineHeight: '1.35' }}>{spot.description}</p>
+
+                        {/* タイムラインから直接コメントを表示＆入力できるエリア */}
+                        <div style={{ background: 'rgba(255,255,255,0.95)', color: '#0f172a', borderRadius: '14px', padding: '8px 10px', boxShadow: '0 6px 20px rgba(0,0,0,0.35)' }}>
+                          {latestComments.length > 0 && (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', marginBottom: '6px' }}>
+                              {latestComments.map((c) => (
+                                <div key={c.id} style={{ fontSize: '11px', color: '#1e293b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                  <b>{c.userName}:</b> {c.text}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              handleAddComment(spot.id, inlineDraft, true);
+                            }}
+                            style={{ display: 'flex', gap: '6px', alignItems: 'center' }}
+                          >
+                            <input
+                              type="text"
+                              placeholder="💬 タイムラインからコメント..."
+                              value={inlineDraft}
+                              onChange={(e) =>
+                                setInlineCommentDrafts((prev) => ({ ...prev, [spot.id]: e.target.value }))
+                              }
+                              style={{ flex: 1, padding: '7px 11px', borderRadius: '18px', border: '1px solid #cbd5e1', background: '#f8fafc', color: '#0f172a', fontSize: '13px', outline: 'none' }}
+                            />
+                            <button
+                              type="submit"
+                              style={{ padding: '7px 12px', background: PIN_BLUE_COLOR, color: '#fff', border: 'none', borderRadius: '18px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer', flexShrink: 0 }}
+                            >
+                              {t('commentSend')}
+                            </button>
+                          </form>
+                        </div>
                       </div>
 
-                      <div style={{ position: 'absolute', right: '16px', bottom: '140px', display: 'flex', flexDirection: 'column', gap: '16px', alignItems: 'center', color: '#fff', pointerEvents: 'auto', touchAction: 'manipulation' }} onClick={(e) => e.stopPropagation()}>
+                      <div style={{ position: 'absolute', right: '14px', bottom: '150px', display: 'flex', flexDirection: 'column', gap: '14px', alignItems: 'center', color: '#fff', pointerEvents: 'auto', touchAction: 'manipulation' }} onClick={(e) => e.stopPropagation()}>
                         <button
                           onClick={() => handleToggleLike(spot.id)}
                           style={{ background: 'transparent', border: 'none', color: '#fff', fontSize: '26px', cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px', touchAction: 'manipulation' }}
@@ -4802,7 +4888,7 @@ export default function WapApp() {
 
                       {isCommentsOpen && (
                         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 99990, display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', animation: 'fadeIn 0.2s ease', touchAction: 'none' }} onClick={(e) => { e.stopPropagation(); setOpenCommentsForSpot(prev => ({ ...prev, [spot.id]: false })); }}>
-                          <div style={{ background: '#ffffff', color: '#0f172a', width: '100%', maxHeight: '65vh', borderTopLeftRadius: '24px', borderTopRightRadius: '24px', display: 'flex', flexDirection: 'column', boxShadow: '0 -10px 40px rgba(0,0,0,0.3)', padding: '16px', boxSizing: 'border-box', touchAction: 'pan-y' }} onClick={(e) => e.stopPropagation()}>
+                          <div style={{ background: '#ffffff', color: '#0f172a', width: '100%', maxHeight: '72vh', borderTopLeftRadius: '24px', borderTopRightRadius: '24px', display: 'flex', flexDirection: 'column', boxShadow: '0 -10px 40px rgba(0,0,0,0.3)', padding: '16px', paddingBottom: 'calc(20px + env(safe-area-inset-bottom, 0px))', boxSizing: 'border-box', touchAction: 'pan-y' }} onClick={(e) => e.stopPropagation()}>
                             <div style={{ width: '40px', height: '4px', background: '#cbd5e1', borderRadius: '2px', alignSelf: 'center', marginBottom: '12px' }}></div>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
                               <h3 style={{ margin: 0, fontSize: '15px', fontWeight: '900', color: '#0f172a' }}>{visibleComments.length}件のコメント</h3>
@@ -5036,14 +5122,14 @@ export default function WapApp() {
 
               {profileSubTab === 'timeline' && (
                 <div style={{ background: '#f8fafc', borderRadius: '16px', padding: '16px', border: '1px solid #e2e8f0', position: 'relative' }}>
-                  {/* 旅のログ カレンダー月間サマリー */}
+                  {/* 旅のログ カレンダー月間サマリー（撮影日基準） */}
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '8px', marginBottom: '12px' }}>
                     <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '8px 10px', textAlign: 'center' }}>
-                      <div style={{ fontSize: '10px', color: '#64748b', fontWeight: 'bold' }}>📸 {calendarYear}年{calendarMonth}月の投稿数</div>
+                      <div style={{ fontSize: '10px', color: '#64748b', fontWeight: 'bold' }}>📸 {calendarYear}年{calendarMonth}月撮影の記録</div>
                       <div style={{ fontSize: '16px', fontWeight: '900', color: PIN_BLUE_COLOR }}>{monthlyLogSummary.postCount}件</div>
                     </div>
                     <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '8px 10px', textAlign: 'center' }}>
-                      <div style={{ fontSize: '10px', color: '#64748b', fontWeight: 'bold' }}>🌍 記録した国・エリア数</div>
+                      <div style={{ fontSize: '10px', color: '#64748b', fontWeight: 'bold' }}>🌍 撮影した国・エリア数</div>
                       <div style={{ fontSize: '16px', fontWeight: '900', color: '#10b981' }}>{monthlyLogSummary.countryCount}カ国</div>
                     </div>
                   </div>
@@ -5057,7 +5143,7 @@ export default function WapApp() {
                     >
                       ◀
                     </button>
-                    <h3 style={{ margin: 0, fontSize: '14px', fontWeight: 'bold', textAlign: 'center' }}>🗓️ 旅のログ カレンダー</h3>
+                    <h3 style={{ margin: 0, fontSize: '14px', fontWeight: 'bold', textAlign: 'center' }}>🗓️ 旅のログ（撮影日カレンダー）</h3>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
                       {(calendarYear !== currentActualYear || calendarMonth !== currentActualMonth) && (
                         <button
@@ -5115,8 +5201,8 @@ export default function WapApp() {
 
                     const postMap = new Map<string, Spot>();
                     mySpots.forEach(s => {
-                      const normMain = normalizeDateKey(s.createdAt);
-                      if (normMain) postMap.set(normMain, s);
+                      const photoKey = getSpotPhotoDateKey(s);
+                      if (photoKey) postMap.set(photoKey, s);
                       s.mediaList?.forEach(m => {
                         const normMedia = normalizeDateKey(m.createdAt);
                         if (normMedia) postMap.set(normMedia, s);
@@ -5151,7 +5237,7 @@ export default function WapApp() {
                                   if (item.spot) {
                                     setSelectedCalendarDate(item.dateStr);
                                   } else {
-                                    showToast('この日の投稿はありません');
+                                    showToast('この日に撮影された投稿はありません');
                                   }
                                 }}
                                 style={{
@@ -5232,7 +5318,6 @@ export default function WapApp() {
                     </button>
                   </div>
 
-                  {/* フレンドコード（ID）手入力フォーム */}
                   <div style={{ display: 'flex', gap: '6px', background: '#f8fafc', padding: '8px', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
                     <input
                       type="text"
@@ -5518,9 +5603,9 @@ export default function WapApp() {
           </div>
         )}
 
-        {/* 詳細モーダル */}
+        {/* 詳細モーダル（画像表示エリア拡大＋コメント欄下部スペース拡張） */}
         {selectedSpot && (
-          <div className="scrollable-content" style={{ position: 'fixed', inset: 0, background: '#ffffff', color: '#0f172a', zIndex: 2000, display: 'flex', flexDirection: 'column', overflowY: 'auto', boxSizing: 'border-box', touchAction: 'pan-y', paddingBottom: '90px' }}>
+          <div className="scrollable-content" style={{ position: 'fixed', inset: 0, background: '#ffffff', color: '#0f172a', zIndex: 2000, display: 'flex', flexDirection: 'column', overflowY: 'auto', boxSizing: 'border-box', touchAction: 'pan-y', paddingBottom: '24px' }}>
             <div style={{ height: '48px', padding: '0 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #e2e8f0', position: 'sticky', top: 0, background: '#ffffff', zIndex: 10, boxSizing: 'border-box', gap: '6px' }}>
               <button onClick={() => setSelectedSpot(null)} style={{ background: 'transparent', border: 'none', fontSize: '15px', fontWeight: 'bold', cursor: 'pointer', flexShrink: 0 }}>
                 ← 戻る
@@ -5564,14 +5649,14 @@ export default function WapApp() {
               </div>
             </div>
 
-            <div style={{ padding: '16px', maxWidth: '600px', margin: '0 auto', width: '100%', boxSizing: 'border-box' }}>
+            <div style={{ padding: '14px 16px 28px 16px', maxWidth: '640px', margin: '0 auto', width: '100%', flex: 1, display: 'flex', flexDirection: 'column', boxSizing: 'border-box' }}>
               <div
                 onClick={() => {
                   if (selectedSpot.mediaList && selectedSpot.mediaList.length > 1) {
                     setActiveMediaIndex((prev) => (prev + 1) % selectedSpot.mediaList!.length);
                   }
                 }}
-                style={{ width: '100%', height: '280px', background: '#000', borderRadius: '16px', overflow: 'hidden', marginBottom: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative', cursor: selectedSpot.mediaList && selectedSpot.mediaList.length > 1 ? 'pointer' : 'default' }}
+                style={{ width: '100%', height: '360px', minHeight: '320px', background: '#000', borderRadius: '18px', overflow: 'hidden', marginBottom: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative', cursor: selectedSpot.mediaList && selectedSpot.mediaList.length > 1 ? 'pointer' : 'default' }}
               >
                 {(() => {
                   const currentMedia = selectedSpot.mediaList && selectedSpot.mediaList[activeMediaIndex]
@@ -5595,10 +5680,9 @@ export default function WapApp() {
                 )}
               </div>
 
-              {/* 現在地・マップ中心からの距離＆場所バッジ */}
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px', background: '#f8fafc', padding: '8px 12px', borderRadius: '12px', border: '1px solid #e2e8f0', marginBottom: '10px', fontSize: '12px' }}>
                 <span style={{ fontWeight: 'bold', color: '#0f172a' }}>
-                  📍 {selectedSpot.cityName} ・ 投稿者: {selectedSpot.userName}
+                  📍 {selectedSpot.cityName} ・ 撮影: {getSpotPhotoDateKey(selectedSpot)} ・ {selectedSpot.userName}
                 </span>
                 {getSpotDistanceBadgeText(selectedSpot) && (
                   <span style={{ background: '#e0f2fe', color: PIN_BLUE_COLOR, padding: '3px 9px', borderRadius: '10px', fontWeight: '900', fontSize: '11px' }}>
@@ -5618,7 +5702,7 @@ export default function WapApp() {
                     alignItems: 'center',
                     justifyContent: 'center',
                     gap: '6px',
-                    padding: '12px',
+                    padding: '11px',
                     background: '#10b981',
                     color: '#fff',
                     borderRadius: '12px',
@@ -5636,7 +5720,7 @@ export default function WapApp() {
                   onClick={() => handleToggleLike(selectedSpot.id)}
                   style={{
                     flex: 1,
-                    padding: '12px',
+                    padding: '11px',
                     background: likedSpotIds.includes(selectedSpot.id) ? '#f43f5e' : '#f1f5f9',
                     color: likedSpotIds.includes(selectedSpot.id) ? '#fff' : '#0f172a',
                     border: 'none',
@@ -5656,7 +5740,7 @@ export default function WapApp() {
                 </button>
               </div>
 
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '10px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '8px' }}>
                 <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 'bold' }}>
                   {selectedSpot.mediaList && selectedSpot.mediaList[activeMediaIndex]?.title ? selectedSpot.mediaList[activeMediaIndex].title : selectedSpot.title}
                 </h2>
@@ -5668,12 +5752,12 @@ export default function WapApp() {
                 </button>
               </div>
 
-              <p style={{ fontSize: '13px', color: '#334155', lineHeight: '1.6', whiteSpace: 'pre-wrap', marginBottom: '12px' }}>
+              <p style={{ fontSize: '13px', color: '#334155', lineHeight: '1.6', whiteSpace: 'pre-wrap', marginBottom: '10px' }}>
                 {translatedDescriptions[selectedSpot.id] || (selectedSpot.mediaList?.[activeMediaIndex]?.description || selectedSpot.description)}
               </p>
 
               {inferSpotSeasonalTags(selectedSpot).length > 0 && (
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '14px' }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '12px' }}>
                   {inferSpotSeasonalTags(selectedSpot).map((st) => (
                     <span key={st} style={{ fontSize: '11px', background: '#f0f9ff', color: PIN_BLUE_COLOR, border: '1px solid #bae6fd', padding: '4px 10px', borderRadius: '14px', fontWeight: 'bold' }}>
                       🌿 {st}
@@ -5683,7 +5767,7 @@ export default function WapApp() {
               )}
 
               {(selectedSpot.hasParking || selectedSpot.isPetFriendly) && (
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '16px' }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '14px' }}>
                   {selectedSpot.hasParking && (
                     <div style={{ fontSize: '12px', color: '#15803d', background: '#f0fdf4', padding: '8px 12px', borderRadius: '8px', border: '1px solid #bbf7d0', fontWeight: 'bold' }}>
                       🅿️ 駐車場ありスポット
@@ -5697,7 +5781,8 @@ export default function WapApp() {
                 </div>
               )}
 
-              <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: '16px', marginBottom: '20px' }}>
+              {/* コメント入力バナー下の空きスペースまで広げたコメントエリア */}
+              <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: '14px', flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
                 {(() => {
                   const visibleDetailComments = (selectedSpot.comments || []).filter((c) => isCommentVisibleForUser(c));
                   return (
@@ -5711,13 +5796,13 @@ export default function WapApp() {
                         )}
                       </div>
 
-                      <div className="scrollable-content" style={{ maxHeight: '180px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '12px', touchAction: 'pan-y' }}>
+                      <div className="scrollable-content" style={{ flex: 1, minHeight: '190px', maxHeight: '340px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '12px', touchAction: 'pan-y' }}>
                         {visibleDetailComments.map((c) => {
                           const isMyComment = (c.userId && myOwnerIds.has(c.userId)) || c.userName === userName;
                           return (
                             <div
                               key={c.id}
-                              style={{ background: replyTargetUser === c.userName ? '#e0f2fe' : '#f8fafc', padding: '8px 12px', borderRadius: '8px', border: '1px solid #e2e8f0' }}
+                              style={{ background: replyTargetUser === c.userName ? '#e0f2fe' : '#f8fafc', padding: '10px 12px', borderRadius: '10px', border: '1px solid #e2e8f0' }}
                             >
                               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', marginBottom: '2px' }}>
                                 <span
@@ -5755,23 +5840,26 @@ export default function WapApp() {
                           );
                         })}
                         {visibleDetailComments.length === 0 && (
-                          <div style={{ fontSize: '11px', color: '#64748b' }}>コメントはまだありません</div>
+                          <div style={{ fontSize: '12px', color: '#64748b', padding: '24px 12px', textAlign: 'center', background: '#f8fafc', borderRadius: '12px' }}>
+                            コメントはまだありません。下の入力欄から感想を送ってみましょう！
+                          </div>
                         )}
                       </div>
                     </>
                   );
                 })()}
-                <div style={{ display: 'flex', gap: '8px' }}>
+
+                <div style={{ display: 'flex', gap: '8px', paddingBottom: '8px' }}>
                   <input
                     type="text"
                     placeholder={replyTargetUser ? `@${replyTargetUser} への返信...` : t('commentPlaceholder')}
                     value={newCommentText}
                     onChange={(e) => setNewCommentText(e.target.value)}
-                    style={{ flex: 1, padding: '8px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '16px', touchAction: 'manipulation' }}
+                    style={{ flex: 1, padding: '10px 14px', borderRadius: '12px', border: '1px solid #cbd5e1', background: '#ffffff', fontSize: '16px', touchAction: 'manipulation' }}
                   />
                   <button
                     onClick={() => handleAddComment(selectedSpot.id)}
-                    style={{ padding: '8px 16px', background: themeAccent, color: '#fff', border: 'none', borderRadius: '8px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer' }}
+                    style={{ padding: '10px 18px', background: themeAccent, color: '#fff', border: 'none', borderRadius: '12px', fontWeight: 'bold', fontSize: '13px', cursor: 'pointer' }}
                   >
                     {t('commentSend')}
                   </button>
@@ -5781,10 +5869,10 @@ export default function WapApp() {
           </div>
         )}
 
-        {/* 投稿作成モーダル */}
+        {/* 投稿作成モーダル（プレビュー画像表示エリアを拡大） */}
         {pendingUploads.length > 0 && (
-          <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.75)', zIndex: 4000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', touchAction: 'pan-y' }}>
-            <div className="scrollable-content" style={{ background: '#ffffff', color: '#0f172a', padding: '20px', borderRadius: '20px', maxWidth: '420px', width: '100%', maxHeight: '82vh', overflowY: 'auto', touchAction: 'pan-y', WebkitOverflowScrolling: 'touch', boxSizing: 'border-box', marginBottom: '40px' }}>
+          <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.75)', zIndex: 4000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '14px', touchAction: 'pan-y' }}>
+            <div className="scrollable-content" style={{ background: '#ffffff', color: '#0f172a', padding: '18px', borderRadius: '20px', maxWidth: '460px', width: '100%', maxHeight: '86vh', overflowY: 'auto', touchAction: 'pan-y', WebkitOverflowScrolling: 'touch', boxSizing: 'border-box', marginBottom: '20px' }}>
 
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
                 <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 'bold' }}>
@@ -5883,7 +5971,7 @@ export default function WapApp() {
                   initialPinchDistRef.current = null;
                   applySafePreviewMove(previewScale, previewOffset);
                 }}
-                style={{ width: '100%', height: '180px', borderRadius: '12px', overflow: 'hidden', background: '#ffffff', border: '1px solid #e2e8f0', marginBottom: '8px', position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'grab', touchAction: 'none' }}
+                style={{ width: '100%', height: '250px', borderRadius: '14px', overflow: 'hidden', background: '#0f172a', border: '1px solid #cbd5e1', marginBottom: '8px', position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'grab', touchAction: 'none' }}
               >
                 {pendingUploads[currentUploadIndex].fileType === 'image' ? (
                   <img
@@ -5919,7 +6007,9 @@ export default function WapApp() {
               </div>
 
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '12px', background: '#f8fafc', padding: '6px 10px', borderRadius: '8px', border: '1px solid #e2e8f0', touchAction: 'manipulation' }}>
-                <span style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b' }}>🔍 2本指でピンチ＆ドラッグ調整（枠外は自動復帰）</span>
+                <span style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b' }}>
+                  📸 撮影日: {pendingUploads[currentUploadIndex].dateTime || formatZeroPaddedDate(nowDateObj)}（ログ反映日）
+                </span>
                 <button
                   type="button"
                   onClick={resetPreviewToSafeCenter}
