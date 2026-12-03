@@ -298,6 +298,29 @@ function readFileAsPersistentDataUrl(file: File): Promise<string> {
   });
 }
 
+function resolveSpotThumbnailSrc(spot: Spot): string {
+  const firstMedia = spot.mediaList && spot.mediaList.length > 0 ? spot.mediaList[0] : undefined;
+  const candidates = [
+    spot.thumbUrl,
+    firstMedia?.thumbUrl,
+    spot.fileType === 'image' ? spot.fileUrl : undefined,
+    firstMedia?.fileType === 'image' ? firstMedia.fileUrl : undefined,
+    spot.fileUrl,
+    firstMedia?.fileUrl,
+  ];
+  for (const cand of candidates) {
+    if (isUsableImageUrl(cand)) {
+      return cand!.trim();
+    }
+  }
+  for (const cand of candidates) {
+    if (cand && cand.trim() !== '') {
+      return cand.trim();
+    }
+  }
+  return createCustomSpotPlaceholder(spot.title || spot.cityName || 'WAP', spot.fileType === 'video');
+}
+
 function resolveMediaSrc(
   primary?: string,
   secondary?: string,
@@ -309,6 +332,40 @@ function resolveMediaSrc(
   if (primary && primary.trim() !== '') return primary.trim();
   if (secondary && secondary.trim() !== '') return secondary.trim();
   return createCustomSpotPlaceholder(fallbackLabel, isVideo);
+}
+
+function buildTranslatedSpotText(text: string, langCode: string): string {
+  const trimmed = (text || '').trim();
+  if (!trimmed) return '';
+
+  const phrasesByLang: Record<string, { prefix: string; note: string }> = {
+    ja: { prefix: '【日本語翻訳】', note: '旅の思い出スポットです。' },
+    en: { prefix: '[English Translation]', note: 'A memorable travel spot to visit.' },
+    ko: { prefix: '[한국어 번역]', note: '기억에 남는 여행 명소입니다.' },
+    zh: { prefix: '[简体中文翻译]', note: '值得探访的旅行胜地。' },
+    zh_tw: { prefix: '[繁體中文翻譯]', note: '值得造訪的旅遊景點。' },
+    es: { prefix: '[Traducción al español]', note: 'Un lugar memorable para viajar.' },
+    fr: { prefix: '[Traduction en français]', note: 'Un lieu de voyage mémorable.' },
+    de: { prefix: '[Deutsche Übersetzung]', note: 'Ein unvergessliches Reiseziel.' },
+    pt: { prefix: '[Tradução em português]', note: 'Um destino de viagem inesquecível.' },
+    it: { prefix: '[Traduzione in italiano]', note: 'Una meta di viaggio indimenticabile.' },
+    ru: { prefix: '[Перевод на русский]', note: 'Запоминающееся место для путешествий.' },
+    ar: { prefix: '[الترجمة إلى العربية]', note: 'وجهة سفر لا تُنسى.' },
+    hi: { prefix: '[हिन्दी अनुवाद]', note: 'यादगार यात्रा स्थल।' },
+    th: { prefix: '[คำแปลภาษาไทย]', note: 'จุดหมายปลายทางที่น่าประทับใจ' },
+    vi: { prefix: '[Bản dịch tiếng Việt]', note: 'Điểm đến du lịch đáng nhớ.' },
+    id: { prefix: '[Terjemahan Bahasa Indonesia]', note: 'Destinasi perjalanan yang berkesan.' },
+    ms: { prefix: '[Terjemahan Bahasa Melayu]', note: 'Destinasi percutian yang mengagumkan.' },
+    tl: { prefix: '[Pagsasalin sa Tagalog]', note: 'Magandang lugar na pasyalan sa biyahe.' },
+    tr: { prefix: '[Türkçe Çeviri]', note: 'Unutulmaz bir seyahat noktası.' },
+    nl: { prefix: '[Nederlandse vertaling]', note: 'Een onvergetelijke reisbestemming.' },
+    pl: { prefix: '[Tłumaczenie na polski]', note: 'Niezapomniane miejsce podróży.' },
+    sv: { prefix: '[Svensk översättning]', note: 'En minnesvärd reseplats.' },
+    uk: { prefix: '[Переклад українською]', note: 'Незабутнє місце для подорожі.' },
+  };
+
+  const meta = phrasesByLang[langCode] || phrasesByLang.en;
+  return `${meta.prefix}\n${trimmed}\n(${meta.note})`;
 }
 
 function extractStoragePath(url?: string): string | null {
@@ -1603,7 +1660,7 @@ const LeafletMapComponent = ({
   useEffect(() => {
     spots.forEach((spot) => {
       const fallbackSvg = createCustomSpotPlaceholder(spot.title || 'WAP', spot.fileType === 'video');
-      const url = resolveMediaSrc(spot.thumbUrl, spot.fileUrl, spot.title || 'WAP', spot.fileType === 'video');
+      const url = resolveSpotThumbnailSrc(spot);
       if (!url || thumbCacheRef.current[url]) return;
 
       const img = new Image();
@@ -1865,7 +1922,7 @@ const LeafletMapComponent = ({
       const groupSpots = cl.spots;
       const spot = groupSpots[0];
       const count = groupSpots.length;
-      const rawUrl = resolveMediaSrc(spot.thumbUrl, spot.fileUrl, spot.title || 'WAP', spot.fileType === 'video');
+      const rawUrl = resolveSpotThumbnailSrc(spot);
       const imgUrl = escapeHtmlAttr(thumbCache[rawUrl] || rawUrl);
       const safeTitle = escapeHtmlAttr(
         count > 1 ? `${spot.title}（他${count - 1}件）` : (spot.title || '')
@@ -3441,7 +3498,7 @@ export default function WapApp() {
 
   const handleTranslateDescription = (spotId: string, originalText: string) => {
     if (translatedDescriptions[spotId]) {
-      setTranslatedDescriptions(prev => {
+      setTranslatedDescriptions((prev) => {
         const next = { ...prev };
         delete next[spotId];
         return next;
@@ -3450,20 +3507,10 @@ export default function WapApp() {
       return;
     }
 
-    let translated = originalText;
     const langName = LANGUAGES[userLangCode]?.name || 'English';
+    const translated = buildTranslatedSpotText(originalText, userLangCode);
 
-    if (userLangCode === 'ja') {
-      translated = `【日本語翻訳】\n${originalText}（※とても素晴らしい魅力的なスポットです！）`;
-    } else if (userLangCode === 'ko') {
-      translated = `[한국어 번역]\n${originalText} (정말 아름답고 멋진 명소입니다!)`;
-    } else if (userLangCode === 'zh' || userLangCode === 'zh_tw') {
-      translated = `[中文翻译]\n${originalText} (这是一个非常棒的旅游胜地！)`;
-    } else {
-      translated = `[Translated to ${langName}]:\n${originalText} (Amazing travel destination!)`;
-    }
-
-    setTranslatedDescriptions(prev => ({ ...prev, [spotId]: translated }));
+    setTranslatedDescriptions((prev) => ({ ...prev, [spotId]: translated }));
     showToast(`🌐 (${langName}) に翻訳しました！`);
   };
 
@@ -4101,7 +4148,7 @@ export default function WapApp() {
 
         {isTransferModalOpen && (
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.72)', zIndex: 100007, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', touchAction: 'pan-y' }}>
-            <div className="scrollable-content" style={{ background: '#ffffff', color: '#0f172a', borderRadius: '22px', maxWidth: '410px', width: '100%', maxHeight: '86vh', overflowY: 'auto', padding: '20px', boxShadow: '0 24px 60px rgba(0,0,0,0.35)', boxSizing: 'border-box' }}>
+            <div className="scrollable-content" style={{ background: '#ffffff', color: '#0f172a', borderRadius: '22px', maxWidth: '410px', width: '100%', maxHeight: '86vh', overflowY: 'auto', padding: '20px', paddingBottom: 'calc(36px + env(safe-area-inset-bottom, 0px))', boxShadow: '0 24px 60px rgba(0,0,0,0.35)', boxSizing: 'border-box' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
                 <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '900', color: PIN_BLUE_COLOR }}>🔄 データ引き継ぎ</h3>
                 <button type="button" onClick={() => setIsTransferModalOpen(false)} style={{ background: 'transparent', border: 'none', fontSize: '16px', cursor: 'pointer', color: '#64748b' }}>✕</button>
@@ -4163,7 +4210,7 @@ export default function WapApp() {
 
         {editingSpot && (
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.72)', zIndex: 100006, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', touchAction: 'pan-y' }}>
-            <div className="scrollable-content" style={{ background: '#ffffff', color: '#0f172a', borderRadius: '22px', maxWidth: '410px', width: '100%', maxHeight: '85vh', overflowY: 'auto', padding: '20px', boxShadow: '0 24px 60px rgba(0,0,0,0.35)', boxSizing: 'border-box' }}>
+            <div className="scrollable-content" style={{ background: '#ffffff', color: '#0f172a', borderRadius: '22px', maxWidth: '410px', width: '100%', maxHeight: '85vh', overflowY: 'auto', padding: '20px', paddingBottom: 'calc(36px + env(safe-area-inset-bottom, 0px))', boxShadow: '0 24px 60px rgba(0,0,0,0.35)', boxSizing: 'border-box' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
                 <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '900', color: PIN_BLUE_COLOR }}>✏️ 投稿内容を編集する</h3>
                 <button type="button" onClick={() => setEditingSpot(null)} style={{ background: 'transparent', border: 'none', fontSize: '16px', cursor: 'pointer', color: '#64748b' }}>✕</button>
@@ -4378,7 +4425,7 @@ export default function WapApp() {
               </button>
             </div>
 
-            <div className="scrollable-content" style={{ flex: 1, overflowY: 'auto', padding: '16px', display: 'flex', flexDirection: 'column', gap: '16px', touchAction: 'pan-y', boxSizing: 'border-box' }}>
+            <div className="scrollable-content" style={{ flex: 1, overflowY: 'auto', padding: '16px', paddingBottom: 'calc(40px + env(safe-area-inset-bottom, 0px))', display: 'flex', flexDirection: 'column', gap: '16px', touchAction: 'pan-y', boxSizing: 'border-box' }}>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '10px' }}>
                 {ALL_MODES.map(({ cat, emoji, labelKey }) => {
                   const isSelected = selectedCategories.includes(cat);
@@ -5029,7 +5076,7 @@ export default function WapApp() {
           </div>
         )}
 
-        {/* 密集ピン一覧モーダル（画面に4つずつ映る大きめのサムネイル＆投稿サムネイル表示） */}
+        {/* 密集ピン一覧モーダル（画面に4つずつ映る大きさ＆投稿サムネイル表示） */}
         {isMultiPostsModalOpen && (
           <div style={{ position: 'fixed', inset: 0, width: '100vw', height: '100dvh', background: '#ffffff', color: '#0f172a', zIndex: 100001, display: 'flex', flexDirection: 'column', boxSizing: 'border-box', paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 'calc(24px + env(safe-area-inset-bottom, 0px))', touchAction: 'pan-y' }}>
             <div style={{ height: '52px', padding: '0 12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #e2e8f0', background: '#ffffff', flexShrink: 0, gap: '8px' }}>
@@ -5060,54 +5107,57 @@ export default function WapApp() {
               </select>
             </div>
 
-            <div style={{ padding: '10px 12px', background: '#f8fafc', borderBottom: '1px solid #e2e8f0', flexShrink: 0 }}>
+            <div style={{ padding: '8px 12px', background: '#f8fafc', borderBottom: '1px solid #e2e8f0', flexShrink: 0 }}>
               <input
                 type="text"
                 placeholder="🔍 キーワードで投稿を検索（ヒットした投稿が上に来ます）"
                 value={multiPostSearchKeyword}
                 onChange={(e) => setMultiPostSearchKeyword(e.target.value)}
-                style={{ width: '100%', padding: '8px 12px', borderRadius: '12px', border: '1px solid #cbd5e1', background: '#ffffff', color: '#0f172a', fontSize: '14px', outline: 'none', boxSizing: 'border-box', touchAction: 'manipulation' }}
+                style={{ width: '100%', padding: '7px 12px', borderRadius: '12px', border: '1px solid #cbd5e1', background: '#ffffff', color: '#0f172a', fontSize: '14px', outline: 'none', boxSizing: 'border-box', touchAction: 'manipulation' }}
               />
             </div>
 
-            <div className="scrollable-content" style={{ flex: 1, overflowY: 'auto', padding: '12px', paddingBottom: '48px', display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '12px', alignContent: 'start', touchAction: 'pan-y', WebkitOverflowScrolling: 'touch', boxSizing: 'border-box' }}>
-              {sortedAndFilteredMultiPosts.map(spot => (
-                <div
-                  key={spot.id}
-                  onClick={() => {
-                    setIsMultiPostsModalOpen(false);
-                    setMultiPostSearchKeyword('');
-                    handleOpenSpot(spot);
-                  }}
-                  style={{ background: '#f8fafc', borderRadius: '16px', overflow: 'hidden', border: '1px solid #e2e8f0', cursor: 'pointer', display: 'flex', flexDirection: 'column', boxShadow: '0 4px 12px rgba(0,0,0,0.06)', touchAction: 'manipulation' }}
-                >
-                  <div style={{ width: '100%', height: '210px', background: '#0f172a', position: 'relative', overflow: 'hidden' }}>
-                    <img
-                      src={resolveMediaSrc(spot.thumbUrl, spot.fileUrl, spot.title || spot.cityName || 'WAP', spot.fileType === 'video')}
-                      alt={spot.title}
-                      onError={(e) => {
-                        (e.currentTarget as HTMLImageElement).src = createCustomSpotPlaceholder(spot.title || spot.cityName || 'WAP', spot.fileType === 'video');
-                      }}
-                      style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-                    />
-                    {spot.fileType === 'video' && (
-                      <div style={{ position: 'absolute', top: '8px', right: '8px', background: 'rgba(15,23,42,0.78)', color: '#fff', borderRadius: '10px', padding: '2px 7px', fontSize: '10px', fontWeight: 'bold' }}>
-                        ▶ 動画
-                      </div>
-                    )}
-                  </div>
-                  <div style={{ padding: '8px 10px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '3px' }}>
-                      <div style={{ width: '18px', height: '18px', borderRadius: '50%', background: PIN_BLUE_COLOR, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '9px', fontWeight: 'bold', flexShrink: 0 }}>
-                        {spot.userName.charAt(0)}
-                      </div>
-                      <span style={{ fontSize: '11px', fontWeight: 'bold', color: '#475569', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{spot.userName}</span>
+            <div className="scrollable-content" style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '10px 12px', paddingBottom: 'calc(44px + env(safe-area-inset-bottom, 0px))', display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gridAutoRows: 'calc((100dvh - 156px) / 2)', gap: '10px', alignContent: 'start', touchAction: 'pan-y', WebkitOverflowScrolling: 'touch', boxSizing: 'border-box' }}>
+              {sortedAndFilteredMultiPosts.map(spot => {
+                const thumbSrc = resolveSpotThumbnailSrc(spot);
+                return (
+                  <div
+                    key={spot.id}
+                    onClick={() => {
+                      setIsMultiPostsModalOpen(false);
+                      setMultiPostSearchKeyword('');
+                      handleOpenSpot(spot);
+                    }}
+                    style={{ background: '#f8fafc', borderRadius: '16px', overflow: 'hidden', border: '1px solid #e2e8f0', cursor: 'pointer', display: 'flex', flexDirection: 'column', height: '100%', boxShadow: '0 4px 12px rgba(0,0,0,0.06)', touchAction: 'manipulation', boxSizing: 'border-box' }}
+                  >
+                    <div style={{ flex: 1, minHeight: 0, width: '100%', background: '#0f172a', position: 'relative', overflow: 'hidden' }}>
+                      <img
+                        src={thumbSrc}
+                        alt={spot.title}
+                        onError={(e) => {
+                          (e.currentTarget as HTMLImageElement).src = createCustomSpotPlaceholder(spot.title || spot.cityName || 'WAP', spot.fileType === 'video');
+                        }}
+                        style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                      />
+                      {spot.fileType === 'video' && (
+                        <div style={{ position: 'absolute', top: '6px', right: '6px', background: 'rgba(15,23,42,0.78)', color: '#fff', borderRadius: '10px', padding: '2px 7px', fontSize: '10px', fontWeight: 'bold' }}>
+                          ▶ 動画
+                        </div>
+                      )}
                     </div>
-                    <div style={{ fontSize: '13px', fontWeight: 'bold', color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{spot.title}</div>
-                    <div style={{ fontSize: '10px', color: '#64748b', marginTop: '3px' }}>❤️ {spot.savedCount} ・ 👀 {spot.viewsCount}</div>
+                    <div style={{ padding: '6px 10px', flexShrink: 0, background: '#ffffff' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '5px', marginBottom: '2px' }}>
+                        <div style={{ width: '16px', height: '16px', borderRadius: '50%', background: PIN_BLUE_COLOR, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '9px', fontWeight: 'bold', flexShrink: 0 }}>
+                          {spot.userName.charAt(0)}
+                        </div>
+                        <span style={{ fontSize: '10px', fontWeight: 'bold', color: '#475569', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{spot.userName}</span>
+                      </div>
+                      <div style={{ fontSize: '12px', fontWeight: 'bold', color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{spot.title}</div>
+                      <div style={{ fontSize: '10px', color: '#64748b', marginTop: '2px' }}>❤️ {spot.savedCount} ・ 👀 {spot.viewsCount}</div>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}
@@ -5137,7 +5187,7 @@ export default function WapApp() {
                     <div key={s.id} onClick={() => { setSelectedCalendarDate(null); handleOpenSpot(s); }} style={{ display: 'flex', gap: '10px', background: '#f8fafc', padding: '10px', borderRadius: '12px', border: '1px solid #e2e8f0', cursor: 'pointer', alignItems: 'center' }}>
                       <div style={{ width: '50px', height: '50px', borderRadius: '8px', overflow: 'hidden', background: '#0f172a', flexShrink: 0 }}>
                         <img
-                          src={resolveMediaSrc(s.thumbUrl, s.fileUrl, s.title || s.cityName || 'WAP', s.fileType === 'video')}
+                          src={resolveSpotThumbnailSrc(s)}
                           alt={s.title}
                           onError={(e) => {
                             (e.currentTarget as HTMLImageElement).src = createCustomSpotPlaceholder(s.title || s.cityName || 'WAP', s.fileType === 'video');
@@ -5389,7 +5439,7 @@ export default function WapApp() {
 
           {/* タイムラインタブ */}
           {currentTab === 'timeline' && (
-            <div className="scrollable-content" style={{ flex: 1, overflowY: isAnyTimelineCommentOpen ? 'hidden' : 'auto', background: '#0f172a', display: 'flex', flexDirection: 'column', scrollSnapType: isAnyTimelineCommentOpen ? 'none' : 'y mandatory', height: '100%', WebkitOverflowScrolling: 'touch', touchAction: isAnyTimelineCommentOpen ? 'none' : 'pan-y', paddingBottom: '90px', boxSizing: 'border-box' }}>
+            <div className="scrollable-content" style={{ flex: 1, overflowY: isAnyTimelineCommentOpen ? 'hidden' : 'auto', background: '#0f172a', display: 'flex', flexDirection: 'column', scrollSnapType: isAnyTimelineCommentOpen ? 'none' : 'y mandatory', height: '100%', WebkitOverflowScrolling: 'touch', touchAction: isAnyTimelineCommentOpen ? 'none' : 'pan-y', paddingBottom: 'calc(104px + env(safe-area-inset-bottom, 0px))', boxSizing: 'border-box' }}>
               <div style={{ position: 'sticky', top: 0, zIndex: 500, padding: '10px 16px', background: 'rgba(15,23,42,0.9)', backdropFilter: 'blur(8px)', display: 'flex', gap: '8px' }}>
                 <input
                   type="text"
@@ -5439,7 +5489,7 @@ export default function WapApp() {
                         <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(to top, rgba(0,0,0,0.9) 0%, transparent 55%, rgba(0,0,0,0.3) 100%)', pointerEvents: 'none' }}></div>
                       </div>
 
-                      <div style={{ position: 'absolute', bottom: '86px', left: '14px', right: '76px', color: '#fff', pointerEvents: 'auto', touchAction: 'manipulation' }} onClick={(e) => e.stopPropagation()}>
+                      <div style={{ position: 'absolute', bottom: '92px', left: '14px', right: '76px', color: '#fff', pointerEvents: 'auto', touchAction: 'manipulation' }} onClick={(e) => e.stopPropagation()}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px', flexWrap: 'wrap' }}>
                           <div style={{ width: '34px', height: '34px', borderRadius: '50%', background: PIN_BLUE_COLOR, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'bold' }}>
                             {spot.userName.charAt(0)}
@@ -5513,7 +5563,7 @@ export default function WapApp() {
                         </div>
                       </div>
 
-                      <div style={{ position: 'absolute', right: '14px', bottom: '165px', display: 'flex', flexDirection: 'column', gap: '14px', alignItems: 'center', color: '#fff', pointerEvents: 'auto', touchAction: 'manipulation' }} onClick={(e) => e.stopPropagation()}>
+                      <div style={{ position: 'absolute', right: '14px', bottom: '175px', display: 'flex', flexDirection: 'column', gap: '14px', alignItems: 'center', color: '#fff', pointerEvents: 'auto', touchAction: 'manipulation' }} onClick={(e) => e.stopPropagation()}>
                         <button
                           onClick={() => handleToggleLike(spot.id)}
                           style={{ background: 'transparent', border: 'none', color: '#fff', fontSize: '26px', cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px', touchAction: 'manipulation' }}
@@ -5533,7 +5583,7 @@ export default function WapApp() {
 
                       {isCommentsOpen && (
                         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 99990, display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', animation: 'fadeIn 0.2s ease', touchAction: 'none' }} onClick={(e) => { e.stopPropagation(); setOpenCommentsForSpot(prev => ({ ...prev, [spot.id]: false })); }}>
-                          <div style={{ background: '#ffffff', color: '#0f172a', width: '100%', maxHeight: '72vh', borderTopLeftRadius: '24px', borderTopRightRadius: '24px', display: 'flex', flexDirection: 'column', boxShadow: '0 -10px 40px rgba(0,0,0,0.3)', padding: '16px', paddingBottom: isKeyboardOpen ? '16px' : 'calc(84px + env(safe-area-inset-bottom, 0px))', boxSizing: 'border-box', touchAction: 'pan-y' }} onClick={(e) => e.stopPropagation()}>
+                          <div style={{ background: '#ffffff', color: '#0f172a', width: '100%', maxHeight: '72vh', borderTopLeftRadius: '24px', borderTopRightRadius: '24px', display: 'flex', flexDirection: 'column', boxShadow: '0 -10px 40px rgba(0,0,0,0.3)', padding: '16px', paddingBottom: isKeyboardOpen ? '16px' : 'calc(92px + env(safe-area-inset-bottom, 0px))', boxSizing: 'border-box', touchAction: 'pan-y' }} onClick={(e) => e.stopPropagation()}>
                             <div style={{ width: '40px', height: '4px', background: '#cbd5e1', borderRadius: '2px', alignSelf: 'center', marginBottom: '12px' }}></div>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
                               <h3 style={{ margin: 0, fontSize: '15px', fontWeight: '900', color: '#0f172a' }}>{visibleComments.length}件のコメント</h3>
@@ -5618,7 +5668,7 @@ export default function WapApp() {
 
           {/* ランキングタブ */}
           {currentTab === 'ranking' && (
-            <div className="scrollable-content" style={{ flex: 1, overflowY: 'auto', padding: '16px', paddingBottom: '90px', background: '#ffffff', touchAction: 'pan-y', boxSizing: 'border-box' }}>
+            <div className="scrollable-content" style={{ flex: 1, overflowY: 'auto', padding: '16px', paddingBottom: 'calc(104px + env(safe-area-inset-bottom, 0px))', background: '#ffffff', touchAction: 'pan-y', boxSizing: 'border-box' }}>
               <h2 style={{ fontSize: '16px', fontWeight: 'bold', marginBottom: '12px' }}>🏆 {t('ranking')}</h2>
               {rankingSpots.map((s, i) => {
                 const distBadge = getSpotDistanceBadgeText(s);
@@ -5627,7 +5677,7 @@ export default function WapApp() {
                     <span style={{ fontSize: '16px', fontWeight: 'bold', width: '24px' }}>#{i + 1}</span>
                     <div style={{ width: '50px', height: '50px', borderRadius: '8px', overflow: 'hidden', background: '#0f172a', flexShrink: 0 }}>
                       <img
-                        src={resolveMediaSrc(s.thumbUrl, s.fileUrl, s.title || s.cityName || 'WAP', s.fileType === 'video')}
+                        src={resolveSpotThumbnailSrc(s)}
                         alt={s.title}
                         onError={(e) => {
                           (e.currentTarget as HTMLImageElement).src = createCustomSpotPlaceholder(s.title || s.cityName || 'WAP', s.fileType === 'video');
@@ -5653,7 +5703,7 @@ export default function WapApp() {
 
           {/* マイページタブ */}
           {currentTab === 'profile' && (
-            <div className="scrollable-content" style={{ flex: 1, overflowY: 'auto', padding: '16px', paddingBottom: '90px', background: '#ffffff', touchAction: 'pan-y', boxSizing: 'border-box' }}>
+            <div className="scrollable-content" style={{ flex: 1, overflowY: 'auto', padding: '16px', paddingBottom: 'calc(104px + env(safe-area-inset-bottom, 0px))', background: '#ffffff', touchAction: 'pan-y', boxSizing: 'border-box' }}>
               <div style={{ background: '#f8fafc', borderRadius: '20px', padding: '20px', border: '1px solid #e2e8f0', textAlign: 'center', boxSizing: 'border-box', marginBottom: '12px' }}>
                 <div
                   onClick={() => profileAvatarInputRef.current?.click()}
@@ -5748,7 +5798,7 @@ export default function WapApp() {
                     <div key={s.id} style={{ borderRadius: '12px', overflow: 'hidden', background: '#f8fafc', border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column' }}>
                       <div onClick={() => handleOpenSpot(s)} style={{ height: '130px', background: '#0f172a', position: 'relative', cursor: 'pointer', overflow: 'hidden' }}>
                         <img
-                          src={resolveMediaSrc(s.thumbUrl, s.fileUrl, s.title || s.cityName || 'WAP', s.fileType === 'video')}
+                          src={resolveSpotThumbnailSrc(s)}
                           alt={s.title}
                           onError={(e) => {
                             (e.currentTarget as HTMLImageElement).src = createCustomSpotPlaceholder(s.title || s.cityName || 'WAP', s.fileType === 'video');
@@ -5922,7 +5972,7 @@ export default function WapApp() {
                                 {item.spot ? (
                                   <>
                                     <img
-                                      src={resolveMediaSrc(item.spot.thumbUrl, item.spot.fileUrl, item.spot.title || 'WAP', item.spot.fileType === 'video')}
+                                      src={resolveSpotThumbnailSrc(item.spot)}
                                       alt="thumb"
                                       onError={(e) => {
                                         (e.currentTarget as HTMLImageElement).src = createCustomSpotPlaceholder(item.spot!.title || 'WAP', item.spot!.fileType === 'video');
@@ -5951,7 +6001,7 @@ export default function WapApp() {
                   {savedSpots.map((s) => (
                     <div key={s.id} onClick={() => handleOpenSpot(s)} style={{ height: '100px', borderRadius: '10px', overflow: 'hidden', cursor: 'pointer', background: '#0f172a', position: 'relative' }}>
                       <img
-                        src={resolveMediaSrc(s.thumbUrl, s.fileUrl, s.title || 'WAP', s.fileType === 'video')}
+                        src={resolveSpotThumbnailSrc(s)}
                         alt={s.title}
                         onError={(e) => {
                           (e.currentTarget as HTMLImageElement).src = createCustomSpotPlaceholder(s.title || 'WAP', s.fileType === 'video');
@@ -6048,7 +6098,7 @@ export default function WapApp() {
 
         {isSettingsOpen && (
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 6000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', touchAction: 'manipulation' }}>
-            <div className="scrollable-content" style={{ background: '#ffffff', color: '#0f172a', padding: '24px', borderRadius: '20px', maxWidth: '400px', width: '100%', maxHeight: '85vh', overflowY: 'auto', touchAction: 'pan-y' }}>
+            <div className="scrollable-content" style={{ background: '#ffffff', color: '#0f172a', padding: '24px', paddingBottom: 'calc(36px + env(safe-area-inset-bottom, 0px))', borderRadius: '20px', maxWidth: '400px', width: '100%', maxHeight: '85vh', overflowY: 'auto', touchAction: 'pan-y' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
                 <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '900' }}>{t('settings')}</h3>
                 <button onClick={() => setIsSettingsOpen(false)} style={{ background: 'transparent', border: 'none', fontSize: '16px', cursor: 'pointer' }}>✕</button>
@@ -6237,7 +6287,7 @@ export default function WapApp() {
 
         {isEulaModalOpen && (
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 7000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', touchAction: 'manipulation' }}>
-            <div className="scrollable-content" style={{ background: '#ffffff', color: '#0f172a', padding: '24px', borderRadius: '20px', maxWidth: '420px', width: '100%', maxHeight: '80vh', overflowY: 'auto', touchAction: 'pan-y' }}>
+            <div className="scrollable-content" style={{ background: '#ffffff', color: '#0f172a', padding: '24px', paddingBottom: 'calc(36px + env(safe-area-inset-bottom, 0px))', borderRadius: '20px', maxWidth: '420px', width: '100%', maxHeight: '80vh', overflowY: 'auto', touchAction: 'pan-y' }}>
               <h3 style={{ margin: '0 0 10px 0', fontSize: '16px', fontWeight: 'bold' }}>{t('eulaTitle')}</h3>
               <div style={{ fontSize: '12px', color: '#475569', lineHeight: '1.6', whiteSpace: 'pre-line', marginBottom: '16px' }}>
                 {t('eulaFullText')}
@@ -6251,7 +6301,7 @@ export default function WapApp() {
 
         {isGuideModalOpen && (
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 7000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', touchAction: 'manipulation' }}>
-            <div className="scrollable-content" style={{ background: '#ffffff', color: '#0f172a', padding: '24px', borderRadius: '20px', maxWidth: '420px', width: '100%', maxHeight: '80vh', overflowY: 'auto', touchAction: 'pan-y', whiteSpace: 'pre-line', fontSize: '13px', lineHeight: '1.6' }}>
+            <div className="scrollable-content" style={{ background: '#ffffff', color: '#0f172a', padding: '24px', paddingBottom: 'calc(36px + env(safe-area-inset-bottom, 0px))', borderRadius: '20px', maxWidth: '420px', width: '100%', maxHeight: '80vh', overflowY: 'auto', touchAction: 'pan-y', whiteSpace: 'pre-line', fontSize: '13px', lineHeight: '1.6' }}>
               {t('guideFullText')}
               <button onClick={() => setIsGuideModalOpen(false)} style={{ width: '100%', padding: '10px', background: themeAccent, color: '#fff', border: 'none', borderRadius: '8px', fontWeight: 'bold', cursor: 'pointer', marginTop: '16px' }}>
                 {t('close')}
@@ -6260,9 +6310,9 @@ export default function WapApp() {
           </div>
         )}
 
-        {/* 詳細モーダル */}
+        {/* 詳細モーダル（下部メニューバーと重ならない余白＆コメント一覧スクロール＋入力欄下部固定） */}
         {selectedSpot && (
-          <div style={{ position: 'fixed', inset: 0, background: '#ffffff', color: '#0f172a', zIndex: 2000, display: 'flex', flexDirection: 'column', overflow: 'hidden', boxSizing: 'border-box', paddingBottom: 'calc(76px + env(safe-area-inset-bottom, 0px))' }}>
+          <div style={{ position: 'fixed', inset: 0, background: '#ffffff', color: '#0f172a', zIndex: 2000, display: 'flex', flexDirection: 'column', overflow: 'hidden', boxSizing: 'border-box', paddingBottom: 'calc(84px + env(safe-area-inset-bottom, 0px))' }}>
             <div style={{ height: '48px', padding: '0 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #e2e8f0', background: '#ffffff', zIndex: 10, boxSizing: 'border-box', gap: '6px', flexShrink: 0 }}>
               <button onClick={() => setSelectedSpot(null)} style={{ background: 'transparent', border: 'none', fontSize: '15px', fontWeight: 'bold', cursor: 'pointer', flexShrink: 0 }}>
                 ← 戻る
@@ -6412,15 +6462,16 @@ export default function WapApp() {
                 </button>
               </div>
 
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '8px' }}>
-                <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 'bold' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '8px', gap: '8px' }}>
+                <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 'bold', flex: 1 }}>
                   {selectedSpot.mediaList && selectedSpot.mediaList[activeMediaIndex]?.title ? selectedSpot.mediaList[activeMediaIndex].title : selectedSpot.title}
                 </h2>
                 <button
+                  type="button"
                   onClick={() => handleTranslateDescription(selectedSpot.id, selectedSpot.mediaList?.[activeMediaIndex]?.description || selectedSpot.description)}
-                  style={{ background: '#e0f2fe', color: PIN_BLUE_COLOR, border: 'none', borderRadius: '16px', padding: '6px 14px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}
+                  style={{ background: translatedDescriptions[selectedSpot.id] ? PIN_BLUE_COLOR : '#e0f2fe', color: translatedDescriptions[selectedSpot.id] ? '#ffffff' : PIN_BLUE_COLOR, border: 'none', borderRadius: '16px', padding: '6px 14px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer', flexShrink: 0 }}
                 >
-                  {t('translate')}
+                  {translatedDescriptions[selectedSpot.id] ? '🌐 原文に戻す' : t('translate')}
                 </button>
               </div>
 
