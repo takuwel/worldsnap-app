@@ -1,39 +1,3 @@
-ご要望いただいた6点の改善をすべて盛り込み、既存の機能（23言語・196カ国対応、6シーンモード＋駐車場/ペット、国×季節フィルター、撮影日ベースの旅ログカレンダー、フレンドQR/ID追加、EULA・23言語NGワード・通報/ブロック・引き継ぎコード `WAP1-...`、詳細モーダル編集/削除など）を維持した完全コードを作成しました。
-
-### 改善のポイント
-
-1. **退会処理で投稿が確実に消えるように改善**
-* `handleDeleteAccountAndPosts` で自分の投稿（`isMyOwnedSpot`）を `id`・`user_id`・`user_name` 単位で Supabase `public.spots` と `wap-media` ストレージから削除。
-* 削除済みID・ユーザーIDを保持し、`fetchSpots` 時に過去のDBデータから再混入しないようブロック。
-
-
-2. **投稿された動画が固まって見えなくなる問題の改善**
-* `TimelineAutoVideo` に `autoPlay`・`preload="auto"`・再生リトライと、一定時間フレームが進まない場合の安全なサムネイル表示フォールバックを実装。
-* 動画投稿時も複数タイミングでフレーム取得を行い、`thumbUrl` を確実に保持。
-
-
-3. **マップを引いたときのピン合体タイミングの調整**
-* `LeafletMapComponent` の `clusterRadiusDeg` をズームレベルごとに段階調整し、引きすぎたタイミングで自然にまとまるよう設定。
-
-
-4. **ローカル投稿がすべて公式スクランブル交差点ピンになる問題の改善**
-* 各投稿の `thumbUrl` / `fileUrl` / `mediaList` を最優先で保持・復元し、フォールバック時に公式スクランブル交差点画像（`OFFICIAL_SHIBUYA_IMAGE_URL`）へ誤って落ちないよう改善。
-
-
-5. **コメント欄と下部メニューバナーの重なり解消**
-* 詳細モーダルおよびタイムラインのコメントシートに `paddingBottom` と余白を確保し、画面下部のナビゲーションバナーと重ならないレイアウトに調整。
-
-
-6. **複数コメント時の入力バナー下ズレ解消＆コメント一覧の上部スクロール化**
-* 詳細モーダルのコメント領域を「コメント一覧（スクロール領域）」と「コメント入力欄（下部固定）」に分離し、コメントが増えても入力欄が下に押し流されず、一覧側でスクロールして閲覧できるように改善。
-
-
-
----
-
-### 完成コード（`app/page.tsx` 等）
-
-```tsx
 'use client';
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
@@ -1842,7 +1806,6 @@ const LeafletMapComponent = ({
     markerGroup.clearLayers();
 
     const activeZoom = currentZoomForCluster || 5;
-    // 引いたときに早すぎず、十分に引いたタイミングで自然にまとまるよう段階調整
     const clusterRadiusDeg =
       activeZoom <= 3 ? 4.2 :
       activeZoom <= 5 ? 1.8 :
@@ -3208,7 +3171,6 @@ export default function WapApp() {
     showToast('🗑️ 投稿を削除しました');
   };
 
-  // 退会（アカウント削除）時に自分の投稿・ストレージ・再混入防止フラグを完全削除
   const handleDeleteAccountAndPosts = async () => {
     if (isDeletingAccount) return;
     if (!window.confirm('⚠️ 本当にアカウントおよびあなたのすべての投稿データを削除しますか？')) {
@@ -4086,7 +4048,6 @@ export default function WapApp() {
         <input type="file" ref={onboardingAvatarInputRef} accept="image/*" onChange={handleAvatarFileSelect} style={{ display: 'none' }} />
         <input type="file" ref={appendMoreMediaInputRef} accept="image/*,video/*" multiple onChange={handleAppendMoreMedia} style={{ display: 'none' }} />
 
-        {/* 機種変更・アプリ削除時の簡単データ引き継ぎモーダル */}
         {isTransferModalOpen && (
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.72)', zIndex: 100007, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', touchAction: 'pan-y' }}>
             <div className="scrollable-content" style={{ background: '#ffffff', color: '#0f172a', borderRadius: '22px', maxWidth: '410px', width: '100%', maxHeight: '86vh', overflowY: 'auto', padding: '20px', boxShadow: '0 24px 60px rgba(0,0,0,0.35)', boxSizing: 'border-box' }}>
@@ -4149,7 +4110,6 @@ export default function WapApp() {
           </div>
         )}
 
-        {/* 自分の投稿編集モーダル */}
         {editingSpot && (
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.72)', zIndex: 100006, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', touchAction: 'pan-y' }}>
             <div className="scrollable-content" style={{ background: '#ffffff', color: '#0f172a', borderRadius: '22px', maxWidth: '410px', width: '100%', maxHeight: '85vh', overflowY: 'auto', padding: '20px', boxShadow: '0 24px 60px rgba(0,0,0,0.35)', boxSizing: 'border-box' }}>
@@ -4263,7 +4223,6 @@ export default function WapApp() {
           </div>
         )}
 
-        {/* 理由選択式 通報モーダル（投稿・個別コメント共用） */}
         {reportTargetInfo && (
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.68)', zIndex: 100005, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '18px', touchAction: 'manipulation' }}>
             <div style={{ background: '#ffffff', color: '#0f172a', borderRadius: '22px', maxWidth: '390px', width: '100%', padding: '22px', boxShadow: '0 24px 60px rgba(0,0,0,0.35)' }}>
@@ -4343,7 +4302,6 @@ export default function WapApp() {
           </div>
         )}
 
-        {/* ピン絞り込み画面（モード＋🅿️/🐕＋国×季節・自然現象＆「他の季節も見る」切替） */}
         {isModeSelectScreenOpen && (
           <div style={{ position: 'fixed', inset: 0, width: '100vw', height: '100dvh', background: '#ffffff', color: '#0f172a', zIndex: 100002, display: 'flex', flexDirection: 'column', boxSizing: 'border-box', paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 'calc(24px + env(safe-area-inset-bottom, 0px))', touchAction: 'pan-y' }}>
             <div style={{ height: '54px', padding: '0 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #e2e8f0', background: '#ffffff', flexShrink: 0, gap: '8px' }}>
@@ -6222,7 +6180,7 @@ export default function WapApp() {
           </div>
         )}
 
-        {/* 詳細モーダル（画像表示エリア拡大＋下部メニューバナー回避＋コメント一覧スクロール＆入力欄下部固定） */}
+        {/* 詳細モーダル */}
         {selectedSpot && (
           <div style={{ position: 'fixed', inset: 0, background: '#ffffff', color: '#0f172a', zIndex: 2000, display: 'flex', flexDirection: 'column', overflow: 'hidden', boxSizing: 'border-box', paddingBottom: 'calc(76px + env(safe-area-inset-bottom, 0px))' }}>
             <div style={{ height: '48px', padding: '0 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #e2e8f0', background: '#ffffff', zIndex: 10, boxSizing: 'border-box', gap: '6px', flexShrink: 0 }}>
@@ -6268,7 +6226,6 @@ export default function WapApp() {
               </div>
             </div>
 
-            {/* スクロール可能な詳細上部（メディア・情報・コメント一覧） */}
             <div className="scrollable-content" style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '14px 16px 16px 16px', maxWidth: '640px', margin: '0 auto', width: '100%', boxSizing: 'border-box', touchAction: 'pan-y' }}>
               <div
                 onClick={() => {
@@ -6415,7 +6372,6 @@ export default function WapApp() {
                 </div>
               )}
 
-              {/* コメント一覧エリア（複数コメント時はここをスクロールして閲覧） */}
               <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: '14px' }}>
                 {(() => {
                   const visibleDetailComments = (selectedSpot.comments || []).filter((c) => isCommentVisibleForUser(c));
@@ -6485,7 +6441,6 @@ export default function WapApp() {
               </div>
             </div>
 
-            {/* コメント入力欄（コメントが増えても下に流れず常に下部に固定＋下部メニューバナーと重ならない配置） */}
             <div style={{ borderTop: '1px solid #e2e8f0', background: '#ffffff', padding: '8px 16px', flexShrink: 0, boxShadow: '0 -4px 16px rgba(0,0,0,0.06)' }}>
               <div style={{ maxWidth: '640px', margin: '0 auto', display: 'flex', gap: '8px', alignItems: 'center' }}>
                 <input
@@ -6930,5 +6885,3 @@ export default function WapApp() {
     </>
   );
 }
-
-```
