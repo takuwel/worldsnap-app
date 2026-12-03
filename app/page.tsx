@@ -1,3 +1,6 @@
+途中で切れてしまっていたのですね、すみません。これまでの全機能に加え、ご要望の5点（動画投稿後の黒い余白解消、ローカル投稿が「無題のスポット」サムネイルになる問題の解消、位置情報共有時のみの距離表示、距離計算・表示の精度改善、コメント連投制限などの赤い警告バナーの自動消去／タップ消去改善、およびコメント入力時の下部メニューバー固定）をすべて反映した完全コードを最初から最後まで出力します。
+
+```tsx
 'use client';
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
@@ -159,25 +162,50 @@ function decodeCompactTransferCode(input: string): any {
   return JSON.parse(cleaned);
 }
 
+// 緯度・経度から高精度な球面距離（km）を計算
 function calculateDistanceKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const nLat1 = Number(lat1);
+  const nLon1 = Number(lon1);
+  const nLat2 = Number(lat2);
+  const nLon2 = Number(lon2);
+  if (![nLat1, nLon1, nLat2, nLon2].every((v) => Number.isFinite(v))) {
+    return NaN;
+  }
+  if (
+    Math.abs(nLat1) > 90 ||
+    Math.abs(nLat2) > 90 ||
+    Math.abs(nLon1) > 180 ||
+    Math.abs(nLon2) > 180
+  ) {
+    return NaN;
+  }
   const toRad = (deg: number) => (deg * Math.PI) / 180;
-  const R = 6371;
-  const dLat = toRad(lat2 - lat1);
-  const dLon = toRad(lon2 - lon1);
-  const a =
-    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  const R = 6371.0088;
+  const dLat = toRad(nLat2 - nLat1);
+  const dLon = toRad(nLon2 - nLon1);
+  const rLat1 = toRad(nLat1);
+  const rLat2 = toRad(nLat2);
+  const sinDLat = Math.sin(dLat / 2);
+  const sinDLon = Math.sin(dLon / 2);
+  const a = sinDLat * sinDLat + Math.cos(rLat1) * Math.cos(rLat2) * sinDLon * sinDLon;
+  const clampedA = Math.max(0, Math.min(1, a));
+  const c = 2 * Math.atan2(Math.sqrt(clampedA), Math.sqrt(1 - clampedA));
   return R * c;
 }
 
 function formatDistanceLabel(km: number): string {
-  if (!isFinite(km) || km < 0) return '';
+  if (!Number.isFinite(km) || km < 0) return '';
+  if (km < 0.01) {
+    return '10m未満';
+  }
   if (km < 1) {
-    return `${Math.max(10, Math.round(km * 1000))}m`;
+    return `${Math.round(km * 1000)}m`;
   }
   if (km < 10) {
-    return `${km.toFixed(1)}km`;
+    return `${(Math.round(km * 100) / 100).toFixed(2).replace(/\.?0+$/, '')}km`;
+  }
+  if (km < 100) {
+    return `${(Math.round(km * 10) / 10).toFixed(1).replace(/\.0$/, '')}km`;
   }
   return `${Math.round(km).toLocaleString()}km`;
 }
@@ -1439,21 +1467,21 @@ const TimelineAutoVideo = ({
 
   if (!isUsableVideoUrl(src) || videoFailed) {
     return (
-      <div style={{ width: '100%', height: '100%', position: 'relative' }}>
+      <div style={{ width: '100%', height: '100%', position: 'relative', overflow: 'hidden' }}>
         <img
           src={safePoster}
           alt={spotTitle || 'video thumbnail'}
           onError={(e) => {
             (e.currentTarget as HTMLImageElement).src = createCustomSpotPlaceholder(spotTitle || 'VIDEO', true);
           }}
-          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+          style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
         />
       </div>
     );
   }
 
   return (
-    <div style={{ width: '100%', height: '100%', position: 'relative' }}>
+    <div style={{ width: '100%', height: '100%', position: 'relative', overflow: 'hidden' }}>
       <video
         ref={videoRef}
         src={src}
@@ -1477,7 +1505,7 @@ const TimelineAutoVideo = ({
           }
         }}
         onError={() => setVideoFailed(true)}
-        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+        style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
       />
       <button
         type="button"
@@ -1955,6 +1983,7 @@ export default function WapApp() {
 
   const [isTimelineMuted, setIsTimelineMuted] = useState<boolean>(true);
   const [isDeletingAccount, setIsDeletingAccount] = useState<boolean>(false);
+  const [isKeyboardOpen, setIsKeyboardOpen] = useState<boolean>(false);
 
   const nowDateObj = useMemo(() => new Date(), []);
   const currentActualYear = nowDateObj.getFullYear();
@@ -2059,6 +2088,7 @@ export default function WapApp() {
   const lastPostTimestampRef = useRef<number>(0);
   const lastCommentTimestampRef = useRef<number>(0);
   const lastCommentTextRef = useRef<string>('');
+  const warningTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const scannerRef = useRef<HTMLDivElement>(null);
   const html5QrCodeRef = useRef<any>(null);
@@ -2418,17 +2448,33 @@ export default function WapApp() {
     setTimeout(() => setToastMessage(null), 3000);
   };
 
+  // 警告バナーは確実に自動で消え、タップでも即時消去できるようにする
   const showWarning = (msg: string) => {
+    if (warningTimerRef.current) {
+      clearTimeout(warningTimerRef.current);
+      warningTimerRef.current = null;
+    }
     setWarningMessage(msg);
-    setTimeout(() => setWarningMessage(null), 5000);
+    warningTimerRef.current = setTimeout(() => {
+      setWarningMessage(null);
+      warningTimerRef.current = null;
+    }, 3200);
   };
 
+  useEffect(() => {
+    return () => {
+      if (warningTimerRef.current) clearTimeout(warningTimerRef.current);
+    };
+  }, []);
+
+  // 位置情報を共有（GPS取得）した時のみ現在地からの距離を表示
   const getSpotDistanceBadgeText = (spot: Spot): string => {
-    const [refLat, refLon] = userGpsCoords || currentMapCenter;
+    if (!userGpsCoords) return '';
+    const [refLat, refLon] = userGpsCoords;
     const km = calculateDistanceKm(refLat, refLon, spot.lat, spot.lon);
     const distStr = formatDistanceLabel(km);
     if (!distStr) return '';
-    return userGpsCoords ? `現在地から約${distStr}` : `マップ中心から約${distStr}`;
+    return `現在地から約${distStr}`;
   };
 
   const handleAddFriendById = (rawId: string) => {
@@ -3107,8 +3153,9 @@ export default function WapApp() {
 
   const handleSaveEditedSpot = () => {
     if (!editingSpot) return;
-    const trimmedTitle = editTitle.trim() || '無題のスポット';
-    const trimmedDesc = editDescription.trim() || '旅の思い出';
+    const fallbackName = editingSpot.fileName?.replace(/\.[^/.]+$/, '') || editingSpot.cityName || 'スポット記録';
+    const trimmedTitle = editTitle.trim() || fallbackName;
+    const trimmedDesc = editDescription.trim() || `${trimmedTitle} の旅の記録`;
 
     const titleCheck = checkSpamAndInappropriateContent(trimmedTitle);
     const descCheck = checkSpamAndInappropriateContent(trimmedDesc);
@@ -3503,9 +3550,10 @@ export default function WapApp() {
       const fileId = 'spot-' + Date.now() + '-' + Math.random().toString(36).substring(2, 7);
       const fileModifiedDate = file.lastModified ? formatZeroPaddedDate(new Date(file.lastModified)) : todayFormatted;
       const fileModifiedMonth = file.lastModified ? (new Date(file.lastModified).getMonth() + 1) : currentActualMonth;
+      const cleanBaseName = file.name.replace(/\.[^/.]+$/, '').trim() || (isVideo ? '旅の動画' : '旅の写真');
 
       if (isVideo) {
-        const thumbUrl = await generateVideoThumbnail(file, file.name);
+        const thumbUrl = await generateVideoThumbnail(file, cleanBaseName);
         pendingList.push({
           id: fileId,
           file,
@@ -3515,7 +3563,7 @@ export default function WapApp() {
           hasGps: false,
           dateTime: fileModifiedDate,
           photoMonth: fileModifiedMonth,
-          title: '',
+          title: cleanBaseName,
           description: '',
           hasParking: false,
           isPetFriendly: false,
@@ -3527,7 +3575,7 @@ export default function WapApp() {
       const persistentDataUrl =
         (await compressImageToDataUrl(file, 1280, 0.82)) ||
         (await readFileAsPersistentDataUrl(file)) ||
-        createCustomSpotPlaceholder(file.name, false);
+        createCustomSpotPlaceholder(cleanBaseName, false);
 
       await new Promise<void>((resolve) => {
         EXIF.getData(file as any, function (this: any) {
@@ -3553,7 +3601,7 @@ export default function WapApp() {
               hasGps: true,
               dateTime: formattedExifDate,
               photoMonth: parsedMonth,
-              title: '',
+              title: cleanBaseName,
               description: '',
               hasParking: false,
               isPetFriendly: false,
@@ -3569,7 +3617,7 @@ export default function WapApp() {
               hasGps: false,
               dateTime: formattedExifDate,
               photoMonth: parsedMonth,
-              title: '',
+              title: cleanBaseName,
               description: '',
               hasParking: false,
               isPetFriendly: false,
@@ -3660,12 +3708,14 @@ export default function WapApp() {
     }
 
     const firstItem = pendingUploads[0];
+    const placeLabel = addressSearchQuery.replace(/^📍\s*/, '').trim() || getLocalizedLabelText(currentConfig.names, userLangCode);
+    const fileSeedTitle = current.file.name.replace(/\.[^/.]+$/, '').trim() || placeLabel;
     const effectiveTitle = separateCaptionsMode
-      ? (current.title || firstItem?.title || '無題のスポット')
-      : (firstItem?.title || current.title || '無題のスポット');
+      ? ((current.title || '').trim() || fileSeedTitle)
+      : ((firstItem?.title || '').trim() || (current.title || '').trim() || fileSeedTitle);
     const effectiveDescription = separateCaptionsMode
-      ? (current.description || firstItem?.description || '旅の思い出')
-      : (firstItem?.description || current.description || '旅の思い出');
+      ? ((current.description || '').trim() || `${effectiveTitle}（${placeLabel}）`)
+      : ((firstItem?.description || '').trim() || (current.description || '').trim() || `${effectiveTitle}（${placeLabel}）`);
 
     const checkTitle = checkSpamAndInappropriateContent(effectiveTitle);
     const checkDesc = checkSpamAndInappropriateContent(effectiveDescription);
@@ -3787,7 +3837,7 @@ export default function WapApp() {
         lat: finalLat,
         lon: finalLon,
         countryCode: userCountry,
-        cityName: getLocalizedLabelText(currentConfig.names, userLangCode),
+        cityName: placeLabel,
         category: postCategory,
         scopes: selectedScopes,
         hasParking: current.hasParking,
@@ -4017,7 +4067,13 @@ export default function WapApp() {
 
       <div style={{ background: currentBackgroundColor, color: '#0f172a', height: '100dvh', maxHeight: '100dvh', width: '100vw', maxWidth: '100vw', display: 'flex', flexDirection: 'column', overflow: 'hidden', position: 'fixed', inset: 0, fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif', userSelect: 'none', WebkitUserSelect: 'none', touchAction: currentTab === 'map' ? 'auto' : 'pan-y', paddingTop: 'env(safe-area-inset-top, 0px)' }}>
         {warningMessage && (
-          <div style={{ position: 'fixed', top: 0, insetInline: 0, background: '#ef4444', color: '#fff', padding: '12px 16px', zIndex: 999999, fontSize: '13px', fontWeight: 'bold', textAlign: 'center', boxShadow: '0 4px 16px rgba(239,68,68,0.4)' }}>
+          <div
+            onClick={() => {
+              if (warningTimerRef.current) clearTimeout(warningTimerRef.current);
+              setWarningMessage(null);
+            }}
+            style={{ position: 'fixed', top: 0, insetInline: 0, background: '#ef4444', color: '#fff', padding: '12px 16px', zIndex: 999999, fontSize: '13px', fontWeight: 'bold', textAlign: 'center', boxShadow: '0 4px 16px rgba(239,68,68,0.4)', cursor: 'pointer' }}
+          >
             {warningMessage}
           </div>
         )}
@@ -5031,10 +5087,10 @@ export default function WapApp() {
                 >
                   <div style={{ width: '100%', height: '160px', background: PIN_BLUE_COLOR, position: 'relative' }}>
                     <img
-                      src={resolveMediaSrc(spot.thumbUrl, spot.fileUrl, spot.title || 'WAP', spot.fileType === 'video')}
+                      src={resolveMediaSrc(spot.thumbUrl, spot.fileUrl, spot.title || spot.cityName || 'WAP', spot.fileType === 'video')}
                       alt={spot.title}
                       onError={(e) => {
-                        (e.currentTarget as HTMLImageElement).src = createCustomSpotPlaceholder(spot.title || 'WAP', spot.fileType === 'video');
+                        (e.currentTarget as HTMLImageElement).src = createCustomSpotPlaceholder(spot.title || spot.cityName || 'WAP', spot.fileType === 'video');
                       }}
                       style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                     />
@@ -5081,10 +5137,10 @@ export default function WapApp() {
                     <div key={s.id} onClick={() => { setSelectedCalendarDate(null); handleOpenSpot(s); }} style={{ display: 'flex', gap: '10px', background: '#f8fafc', padding: '10px', borderRadius: '12px', border: '1px solid #e2e8f0', cursor: 'pointer', alignItems: 'center' }}>
                       <div style={{ width: '50px', height: '50px', borderRadius: '8px', overflow: 'hidden', background: '#000', flexShrink: 0 }}>
                         <img
-                          src={resolveMediaSrc(s.thumbUrl, s.fileUrl, s.title || 'WAP', s.fileType === 'video')}
+                          src={resolveMediaSrc(s.thumbUrl, s.fileUrl, s.title || s.cityName || 'WAP', s.fileType === 'video')}
                           alt={s.title}
                           onError={(e) => {
-                            (e.currentTarget as HTMLImageElement).src = createCustomSpotPlaceholder(s.title || 'WAP', s.fileType === 'video');
+                            (e.currentTarget as HTMLImageElement).src = createCustomSpotPlaceholder(s.title || s.cityName || 'WAP', s.fileType === 'video');
                           }}
                           style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                         />
@@ -5272,7 +5328,7 @@ export default function WapApp() {
                             setManualLon(lon.toString());
                             setAddressSearchQuery('📍 現在地 (GPS)');
                           }
-                          showToast('🎯 現在地を取得しました');
+                          showToast('🎯 現在地を共有しました');
                         },
                         (err) => {
                           console.error(err);
@@ -5365,16 +5421,16 @@ export default function WapApp() {
                           <TimelineAutoVideo
                             src={spot.fileUrl}
                             fallbackThumb={spot.thumbUrl}
-                            spotTitle={spot.title}
+                            spotTitle={spot.title || spot.cityName}
                             isMuted={isTimelineMuted}
                             onToggleMute={() => setIsTimelineMuted((prev) => !prev)}
                           />
                         ) : (
                           <img
-                            src={resolveMediaSrc(spot.fileUrl, spot.thumbUrl, spot.title || 'WAP', false)}
+                            src={resolveMediaSrc(spot.fileUrl, spot.thumbUrl, spot.title || spot.cityName || 'WAP', false)}
                             alt={spot.title}
                             onError={(e) => {
-                              (e.currentTarget as HTMLImageElement).src = createCustomSpotPlaceholder(spot.title || 'WAP', false);
+                              (e.currentTarget as HTMLImageElement).src = createCustomSpotPlaceholder(spot.title || spot.cityName || 'WAP', false);
                             }}
                             style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                             loading="lazy"
@@ -5440,6 +5496,8 @@ export default function WapApp() {
                               type="text"
                               placeholder="💬 タイムラインからコメント..."
                               value={inlineDraft}
+                              onFocus={() => setIsKeyboardOpen(true)}
+                              onBlur={() => setTimeout(() => setIsKeyboardOpen(false), 120)}
                               onChange={(e) =>
                                 setInlineCommentDrafts((prev) => ({ ...prev, [spot.id]: e.target.value }))
                               }
@@ -5475,7 +5533,7 @@ export default function WapApp() {
 
                       {isCommentsOpen && (
                         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 99990, display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', animation: 'fadeIn 0.2s ease', touchAction: 'none' }} onClick={(e) => { e.stopPropagation(); setOpenCommentsForSpot(prev => ({ ...prev, [spot.id]: false })); }}>
-                          <div style={{ background: '#ffffff', color: '#0f172a', width: '100%', maxHeight: '72vh', borderTopLeftRadius: '24px', borderTopRightRadius: '24px', display: 'flex', flexDirection: 'column', boxShadow: '0 -10px 40px rgba(0,0,0,0.3)', padding: '16px', paddingBottom: 'calc(84px + env(safe-area-inset-bottom, 0px))', boxSizing: 'border-box', touchAction: 'pan-y' }} onClick={(e) => e.stopPropagation()}>
+                          <div style={{ background: '#ffffff', color: '#0f172a', width: '100%', maxHeight: '72vh', borderTopLeftRadius: '24px', borderTopRightRadius: '24px', display: 'flex', flexDirection: 'column', boxShadow: '0 -10px 40px rgba(0,0,0,0.3)', padding: '16px', paddingBottom: isKeyboardOpen ? '16px' : 'calc(84px + env(safe-area-inset-bottom, 0px))', boxSizing: 'border-box', touchAction: 'pan-y' }} onClick={(e) => e.stopPropagation()}>
                             <div style={{ width: '40px', height: '4px', background: '#cbd5e1', borderRadius: '2px', alignSelf: 'center', marginBottom: '12px' }}></div>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
                               <h3 style={{ margin: 0, fontSize: '15px', fontWeight: '900', color: '#0f172a' }}>{visibleComments.length}件のコメント</h3>
@@ -5529,6 +5587,8 @@ export default function WapApp() {
                                 type="text"
                                 placeholder="すてきなコメントを書く..."
                                 value={newCommentText}
+                                onFocus={() => setIsKeyboardOpen(true)}
+                                onBlur={() => setTimeout(() => setIsKeyboardOpen(false), 120)}
                                 onChange={(e) => setNewCommentText(e.target.value)}
                                 style={{ flex: 1, padding: '10px 14px', borderRadius: '24px', border: '1px solid #cbd5e1', background: '#f8fafc', color: '#0f172a', fontSize: '14px', outline: 'none', touchAction: 'manipulation' }}
                               />
@@ -5567,10 +5627,10 @@ export default function WapApp() {
                     <span style={{ fontSize: '16px', fontWeight: 'bold', width: '24px' }}>#{i + 1}</span>
                     <div style={{ width: '50px', height: '50px', borderRadius: '8px', overflow: 'hidden', background: '#000', flexShrink: 0 }}>
                       <img
-                        src={resolveMediaSrc(s.thumbUrl, s.fileUrl, s.title || 'WAP', s.fileType === 'video')}
+                        src={resolveMediaSrc(s.thumbUrl, s.fileUrl, s.title || s.cityName || 'WAP', s.fileType === 'video')}
                         alt={s.title}
                         onError={(e) => {
-                          (e.currentTarget as HTMLImageElement).src = createCustomSpotPlaceholder(s.title || 'WAP', s.fileType === 'video');
+                          (e.currentTarget as HTMLImageElement).src = createCustomSpotPlaceholder(s.title || s.cityName || 'WAP', s.fileType === 'video');
                         }}
                         style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                       />
@@ -5687,10 +5747,10 @@ export default function WapApp() {
                   {mySpots.map((s) => (
                     <div key={s.id} onClick={() => handleOpenSpot(s)} style={{ height: '100px', borderRadius: '10px', overflow: 'hidden', cursor: 'pointer', background: '#000', position: 'relative' }}>
                       <img
-                        src={resolveMediaSrc(s.thumbUrl, s.fileUrl, s.title || 'WAP', s.fileType === 'video')}
+                        src={resolveMediaSrc(s.thumbUrl, s.fileUrl, s.title || s.cityName || 'WAP', s.fileType === 'video')}
                         alt={s.title}
                         onError={(e) => {
-                          (e.currentTarget as HTMLImageElement).src = createCustomSpotPlaceholder(s.title || 'WAP', s.fileType === 'video');
+                          (e.currentTarget as HTMLImageElement).src = createCustomSpotPlaceholder(s.title || s.cityName || 'WAP', s.fileType === 'video');
                         }}
                         style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                         loading="lazy"
@@ -5948,8 +6008,8 @@ export default function WapApp() {
           )}
         </div>
 
-        {/* ボトムナビゲーション */}
-        {!isMultiPostsModalOpen && !isModeSelectScreenOpen && (
+        {/* ボトムナビゲーション（キーボード表示中は隠してキーボードが最前面に出るよう固定） */}
+        {!isMultiPostsModalOpen && !isModeSelectScreenOpen && !isKeyboardOpen && (
           <nav style={{ position: 'fixed', bottom: '12px', left: '16px', right: '16px', maxWidth: '420px', margin: '0 auto', height: '60px', background: 'rgba(255, 255, 255, 0.98)', backdropFilter: 'blur(12px)', border: '1px solid #cbd5e1', borderRadius: '30px', boxShadow: '0 8px 30px rgba(0, 0, 0, 0.2)', display: 'flex', justifyContent: 'space-around', alignItems: 'center', zIndex: 99999, boxSizing: 'border-box', padding: '0 8px', touchAction: 'manipulation' }}>
             <button onClick={() => { setSelectedSpot(null); setCurrentTab('map'); }} style={{ background: 'transparent', border: 'none', cursor: 'pointer', fontSize: '12px', fontWeight: currentTab === 'map' ? 'bold' : 'normal', color: currentTab === 'map' ? themeAccent : '#64748b', padding: '6px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px', flex: 1, touchAction: 'manipulation' }}>
               <span style={{ fontSize: '20px' }}>🗺️</span><span>{t('map')}</span>
@@ -6233,13 +6293,14 @@ export default function WapApp() {
                     setActiveMediaIndex((prev) => (prev + 1) % selectedSpot.mediaList!.length);
                   }
                 }}
-                style={{ width: '100%', height: '360px', minHeight: '320px', background: '#000', borderRadius: '18px', overflow: 'hidden', marginBottom: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative', cursor: selectedSpot.mediaList && selectedSpot.mediaList.length > 1 ? 'pointer' : 'default' }}
+                style={{ width: '100%', height: '360px', minHeight: '320px', background: '#0f172a', borderRadius: '18px', overflow: 'hidden', marginBottom: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative', cursor: selectedSpot.mediaList && selectedSpot.mediaList.length > 1 ? 'pointer' : 'default' }}
               >
                 {(() => {
                   const currentMedia = selectedSpot.mediaList && selectedSpot.mediaList[activeMediaIndex]
                     ? selectedSpot.mediaList[activeMediaIndex]
                     : { fileUrl: selectedSpot.fileUrl, thumbUrl: selectedSpot.thumbUrl, fileType: selectedSpot.fileType };
-                  const safePoster = resolveMediaSrc(currentMedia.thumbUrl, selectedSpot.thumbUrl, selectedSpot.title || 'WAP', currentMedia.fileType === 'video');
+                  const labelSeed = selectedSpot.title || selectedSpot.cityName || 'WAP';
+                  const safePoster = resolveMediaSrc(currentMedia.thumbUrl, selectedSpot.thumbUrl, labelSeed, currentMedia.fileType === 'video');
                   return currentMedia.fileType === 'video' ? (
                     <video
                       src={currentMedia.fileUrl}
@@ -6250,16 +6311,16 @@ export default function WapApp() {
                       muted={false}
                       playsInline
                       preload="auto"
-                      style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                      style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
                     />
                   ) : (
                     <img
-                      src={resolveMediaSrc(currentMedia.fileUrl, selectedSpot.fileUrl, selectedSpot.title || 'WAP', false)}
+                      src={resolveMediaSrc(currentMedia.fileUrl, selectedSpot.fileUrl, labelSeed, false)}
                       alt={selectedSpot.title}
                       onError={(e) => {
-                        (e.currentTarget as HTMLImageElement).src = createCustomSpotPlaceholder(selectedSpot.title || 'WAP', false);
+                        (e.currentTarget as HTMLImageElement).src = createCustomSpotPlaceholder(labelSeed, false);
                       }}
-                      style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                      style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
                     />
                   );
                 })()}
@@ -6885,3 +6946,5 @@ export default function WapApp() {
     </>
   );
 }
+
+```
