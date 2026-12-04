@@ -1,3 +1,22 @@
+QRコード（カメラ読み取り・QR画像読み込み）でフレンド追加できるように改善し、これまでの全機能（専用フレンドコード `WAP-XXXX-XXXX` 入力・双方向Supabase `friends` 同期、23言語・196カ国対応、6シーンモード＋駐車場/ペット、国×季節フィルター、撮影日ログカレンダー、密集ピン4件表示＆サムネイル表示、EULA・23言語NGワード・通報/ブロック・引き継ぎコード `WAP1-...`、退会時の完全削除、詳細モーダルの編集/削除・下部固定コメント欄・メニューバー被り防止など）を維持した完全コードです。
+
+### 今回のQRコード追加機能の改善ポイント
+
+1. **QRコード生成・読み取りの安定化**
+* 「自分のQRコード」では `wap-friend://${myFriendCode}|${userName}|${currentUserId}` をQRコード化しつつ、別端末から読み取った際に `wap-friend://...` だけでなく、そのまま `WAP-XXXX-XXXX` 文字列やURLクエリ（`?code=WAP-...` / `friendCode=...`）が入ったQRコードにも対応できるようパース処理を強化しました。
+
+
+2. **カメラ読み取り＆画像ファイル読み取りからの双方向Supabase登録**
+* カメラでQRコードを検出したとき、および「保存したQR画像ファイルから読み取る」を選んだときのどちらでも `handleAddFriendByCode(decodedText)` を呼び出し、Supabase の `friends` テーブルへ双方向で保存・反映されるようにしました。
+* カメラ起動やスキャナー再オープン時に前回インスタンスが残らないようクリーンアップを確実化し、エラー時もすぐに「QR画像ファイル読み込み」や「フレンドコード手入力」へ切り替えられるようにしています。
+
+
+
+---
+
+### 完成コード（`app/page.tsx`）
+
+```tsx
 'use client';
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
@@ -29,6 +48,36 @@ function normalizeFriendCode(raw: string): string {
     return `WAP-${noHyphen.slice(3, 7)}-${noHyphen.slice(7, 11)}`;
   }
   return cleaned;
+}
+
+function parseFriendQrPayload(decodedText: string): {
+  code: string;
+  name: string;
+  userId: string;
+} {
+  const trimmed = (decodedText || '').trim();
+  let rawCode = trimmed;
+  let name = '';
+  let userId = '';
+
+  if (trimmed.startsWith('wap-friend://')) {
+    const payload = trimmed.replace('wap-friend://', '').trim();
+    const parts = payload.split('|');
+    rawCode = parts[0] || '';
+    name = parts[1] || '';
+    userId = parts[2] || '';
+  } else {
+    const matchInText = trimmed.match(/WAP-[A-Z0-9]{4}-[A-Z0-9]{4}/i);
+    if (matchInText) {
+      rawCode = matchInText[0];
+    }
+  }
+
+  return {
+    code: normalizeFriendCode(rawCode),
+    name: name.trim(),
+    userId: userId.trim(),
+  };
 }
 
 function createCustomSpotPlaceholder(label = 'WAP', isVideo = false): string {
@@ -1140,7 +1189,7 @@ export const COUNTRIES: Record<string, { names: Record<string, string>; flag: st
   SM: { names: { ja: 'サンマリノ', en: 'San Marino', ko: '산마리노', zh: '圣马力诺' }, flag: '🇸🇲', region: '🇪🇺 ヨーロッパ', lat: 43.9424, lon: 12.4578, zoom: 12 },
   VA: { names: { ja: 'バチカン市国', en: 'Vatican City', ko: '바티칸 시국', zh: '梵蒂冈' }, flag: '🇻🇦', region: '🇪🇺 ヨーロッパ', lat: 41.9029, lon: 12.4534, zoom: 14 },
   AD: { names: { ja: 'アンドラ', en: 'Andorra', ko: '안도라', zh: '安道尔' }, flag: '🇦🇩', region: '🇪🇺 ヨーロッパ', lat: 42.5063, lon: 1.5218, zoom: 10 },
-  LI: { names: { ja: 'リヒテンシュタイン', en: 'Liechtenstein', ko: '리히텐슈タ인', zh: '列支敦士登' }, flag: '🇱🇮', region: '🇪🇺 ヨーロッパ', lat: 47.1660, lon: 9.5554, zoom: 11 },
+  LI: { names: { ja: 'リヒテンシュタイン', en: 'Liechtenstein', ko: '리히텐슈타인', zh: '列支敦士登' }, flag: '🇱🇮', region: '🇪🇺 ヨーロッパ', lat: 47.1660, lon: 9.5554, zoom: 11 },
   US: { names: { ja: 'アメリカ', en: 'United States', ko: '미국', zh: '美国' }, flag: '🇺🇸', region: '🗽 北米・中米', lat: 37.0902, lon: -95.7129, zoom: 4 },
   CA: { names: { ja: 'カナダ', en: 'Canada', ko: '캐나다', zh: '加拿大' }, flag: '🇨🇦', region: '🗽 北米・中米', lat: 56.1304, lon: -106.3468, zoom: 3 },
   MX: { names: { ja: 'メキシコ', en: 'Mexico', ko: '멕시코', zh: '墨西哥' }, flag: '🇲🇽', region: '🗽 北米・中米', lat: 23.6345, lon: -102.5528, zoom: 5 },
@@ -2416,7 +2465,7 @@ export default function WapApp() {
             friendCode: row.friend_code || '',
             name: row.friend_name || row.friend_code || 'フレンド',
             avatar: row.friend_avatar || '',
-            bio: row.friend_bio || 'フレンドコードで追加',
+            bio: row.friend_bio || 'QR・フレンドコードで追加',
             postsCount: Number(row.posts_count || 0),
           }));
 
@@ -2644,29 +2693,19 @@ export default function WapApp() {
     return `現在地から約${distStr}`;
   };
 
-  // ユーザー名ではなく専用フレンドコード（WAP-XXXX-XXXX）またはQRペイロードからフレンド追加
+  // QRコードまたはフレンドコード（WAP-XXXX-XXXX）からフレンド追加
   const handleAddFriendByCode = async (rawInput: string) => {
     if (isAddingFriend) return;
-    let rawCode = rawInput.trim();
-    let fallbackNameFromQr = '';
-    let fallbackUidFromQr = '';
+    const parsedQr = parseFriendQrPayload(rawInput);
+    const normalizedCode = parsedQr.code;
 
-    if (rawCode.startsWith('wap-friend://')) {
-      const payload = rawCode.replace('wap-friend://', '').trim();
-      const parts = payload.split('|');
-      rawCode = parts[0] || '';
-      fallbackNameFromQr = parts[1] || '';
-      fallbackUidFromQr = parts[2] || '';
-    }
-
-    const normalizedCode = normalizeFriendCode(rawCode);
     if (!normalizedCode || !/^WAP-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(normalizedCode)) {
-      showWarning('⚠️ フレンドコード（例: WAP-ABCD-1234）を正しく入力してください。');
+      showWarning('⚠️ 有効なQRコードまたはフレンドコード（例: WAP-ABCD-1234）を読み取ってください。');
       return;
     }
 
     if (normalizedCode === myFriendCode) {
-      showWarning('⚠️ 自分自身のフレンドコードは追加できません。');
+      showWarning('⚠️ 自分自身のQRコード・フレンドコードは追加できません。');
       return;
     }
 
@@ -2679,10 +2718,10 @@ export default function WapApp() {
 
     setIsAddingFriend(true);
     try {
-      let targetUserId = fallbackUidFromQr;
-      let targetUserName = fallbackNameFromQr || normalizedCode;
+      let targetUserId = parsedQr.userId;
+      let targetUserName = parsedQr.name || normalizedCode;
       let targetAvatar = '';
-      let targetBio = 'フレンドコードで追加したフレンド';
+      let targetBio = 'QRコード・フレンドコードで追加したフレンド';
       let targetPostsCount = 0;
 
       if (supabase) {
@@ -2710,7 +2749,6 @@ export default function WapApp() {
             }
           }
 
-          // 双方向でSupabaseのfriendsテーブルへ保存（お互いの端末で反映されるようにする）
           await supabase.from('friends').upsert(
             [
               {
@@ -3017,48 +3055,57 @@ export default function WapApp() {
   useEffect(() => {
     if (!isScanQrOpen) {
       if (html5QrCodeRef.current) {
-        html5QrCodeRef.current.stop().catch(() => {});
+        const currentScanner = html5QrCodeRef.current;
         html5QrCodeRef.current = null;
+        Promise.resolve(currentScanner.stop?.()).catch(() => {}).finally(() => {
+          try { currentScanner.clear?.(); } catch {}
+        });
       }
       return;
     }
 
+    setScannerError('');
     let isMounted = true;
-    const loadScanner = async () => {
+    const timer = setTimeout(async () => {
       try {
         const { Html5Qrcode } = await import('html5-qrcode');
-        if (!isMounted) return;
+        if (!isMounted || !scannerRef.current) return;
 
-        const scannerId = 'real-qr-reader-container';
-        if (scannerRef.current) {
-          scannerRef.current.innerHTML = `<div id="${scannerId}" style="width:100%; height:100%;"></div>`;
-        }
+        const scannerId = `real-qr-reader-${Date.now()}`;
+        scannerRef.current.innerHTML = `<div id="${scannerId}" style="width:100%; height:100%;"></div>`;
 
         const html5QrCode = new Html5Qrcode(scannerId);
         html5QrCodeRef.current = html5QrCode;
 
         await html5QrCode.start(
           { facingMode: 'environment' },
-          { fps: 10, qrbox: { width: 200, height: 200 } },
-          (decodedText) => {
-            html5QrCode.stop().catch(() => {});
-            handleAddFriendByCode(decodedText);
+          { fps: 10, qrbox: { width: 180, height: 180 } },
+          async (decodedText) => {
+            if (!isMounted) return;
+            try { await html5QrCode.stop(); } catch {}
+            try { html5QrCode.clear(); } catch {}
+            html5QrCodeRef.current = null;
+            await handleAddFriendByCode(decodedText);
           },
           () => {}
         );
       } catch (err) {
         console.error('Camera scan init error:', err);
-        setScannerError('⚠️ カメラのアクセス権が拒否されているか、ブラウザがサポートしていません。下のファイル読み込み・フレンドコード手入力をご利用ください。');
+        if (isMounted) {
+          setScannerError('⚠️ カメラのアクセス権が拒否されているか、ブラウザがサポートしていません。下のQR画像ファイル読み込み・フレンドコード手入力をご利用ください。');
+        }
       }
-    };
-
-    setTimeout(loadScanner, 300);
+    }, 250);
 
     return () => {
       isMounted = false;
+      clearTimeout(timer);
       if (html5QrCodeRef.current) {
-        html5QrCodeRef.current.stop().catch(() => {});
+        const currentScanner = html5QrCodeRef.current;
         html5QrCodeRef.current = null;
+        Promise.resolve(currentScanner.stop?.()).catch(() => {}).finally(() => {
+          try { currentScanner.clear?.(); } catch {}
+        });
       }
     };
   }, [isScanQrOpen]);
@@ -5191,19 +5238,24 @@ export default function WapApp() {
                     onChange={async (e) => {
                       if (e.target.files && e.target.files[0]) {
                         const file = e.target.files[0];
+                        const tempId = `temp-file-scanner-${Date.now()}`;
+                        const tempDiv = document.createElement('div');
+                        tempDiv.id = tempId;
+                        tempDiv.style.display = 'none';
+                        document.body.appendChild(tempDiv);
                         try {
                           const { Html5Qrcode } = await import('html5-qrcode');
-                          const scannerId = 'temp-file-scanner';
-                          const tempDiv = document.createElement('div');
-                          tempDiv.id = scannerId;
-                          tempDiv.style.display = 'none';
-                          document.body.appendChild(tempDiv);
-                          const html5QrCode = new Html5Qrcode(scannerId);
+                          const html5QrCode = new Html5Qrcode(tempId);
                           const decodedText = await html5QrCode.scanFile(file, true);
-                          document.body.removeChild(tempDiv);
+                          try { html5QrCode.clear(); } catch {}
                           await handleAddFriendByCode(decodedText);
                         } catch {
                           showWarning('⚠️ QRコードを検出できませんでした。別の画像をお試しください。');
+                        } finally {
+                          if (tempDiv.parentNode) {
+                            tempDiv.parentNode.removeChild(tempDiv);
+                          }
+                          e.target.value = '';
                         }
                       }
                     }}
@@ -5908,7 +5960,6 @@ export default function WapApp() {
                 <span style={{ fontSize: '11px', background: userRank.color, color: '#fff', padding: '2px 8px', borderRadius: '10px', fontWeight: 'bold', display: 'inline-block', marginBottom: '6px' }}>{userRank.title}</span>
                 <p style={{ margin: '0 0 10px 0', fontSize: '12px', color: '#64748b' }}>{userBio}</p>
 
-                {/* 専用フレンドコード表示＆コピー */}
                 <div
                   onClick={() => {
                     navigator.clipboard?.writeText(myFriendCode);
