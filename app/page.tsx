@@ -1,22 +1,3 @@
-QRコード（カメラ読み取り・QR画像読み込み）でフレンド追加できるように改善し、これまでの全機能（専用フレンドコード `WAP-XXXX-XXXX` 入力・双方向Supabase `friends` 同期、23言語・196カ国対応、6シーンモード＋駐車場/ペット、国×季節フィルター、撮影日ログカレンダー、密集ピン4件表示＆サムネイル表示、EULA・23言語NGワード・通報/ブロック・引き継ぎコード `WAP1-...`、退会時の完全削除、詳細モーダルの編集/削除・下部固定コメント欄・メニューバー被り防止など）を維持した完全コードです。
-
-### 今回のQRコード追加機能の改善ポイント
-
-1. **QRコード生成・読み取りの安定化**
-* 「自分のQRコード」では `wap-friend://${myFriendCode}|${userName}|${currentUserId}` をQRコード化しつつ、別端末から読み取った際に `wap-friend://...` だけでなく、そのまま `WAP-XXXX-XXXX` 文字列やURLクエリ（`?code=WAP-...` / `friendCode=...`）が入ったQRコードにも対応できるようパース処理を強化しました。
-
-
-2. **カメラ読み取り＆画像ファイル読み取りからの双方向Supabase登録**
-* カメラでQRコードを検出したとき、および「保存したQR画像ファイルから読み取る」を選んだときのどちらでも `handleAddFriendByCode(decodedText)` を呼び出し、Supabase の `friends` テーブルへ双方向で保存・反映されるようにしました。
-* カメラ起動やスキャナー再オープン時に前回インスタンスが残らないようクリーンアップを確実化し、エラー時もすぐに「QR画像ファイル読み込み」や「フレンドコード手入力」へ切り替えられるようにしています。
-
-
-
----
-
-### 完成コード（`app/page.tsx`）
-
-```tsx
 'use client';
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
@@ -2693,7 +2674,6 @@ export default function WapApp() {
     return `現在地から約${distStr}`;
   };
 
-  // QRコードまたはフレンドコード（WAP-XXXX-XXXX）からフレンド追加
   const handleAddFriendByCode = async (rawInput: string) => {
     if (isAddingFriend) return;
     const parsedQr = parseFriendQrPayload(rawInput);
@@ -5165,7 +5145,9 @@ export default function WapApp() {
               <div style={{ width: '200px', height: '200px', margin: '0 auto 14px auto', background: '#ffffff', borderRadius: '16px', border: '2px solid #e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '10px', boxSizing: 'border-box', position: 'relative' }}>
                 <div
                   ref={(node) => {
-                    if (node && (window as any).QRCode) {
+                    if (!node) return;
+                    const renderQr = () => {
+                      if (!(window as any).QRCode) return false;
                       node.innerHTML = '';
                       new (window as any).QRCode(node, {
                         text: `wap-friend://${myFriendCode}|${userName}|${currentUserId}`,
@@ -5175,6 +5157,13 @@ export default function WapApp() {
                         colorLight: '#ffffff',
                         correctLevel: (window as any).QRCode.CorrectLevel.H
                       });
+                      return true;
+                    };
+                    if (!renderQr()) {
+                      const retryTimer = setInterval(() => {
+                        if (renderQr()) clearInterval(retryTimer);
+                      }, 150);
+                      setTimeout(() => clearInterval(retryTimer), 3000);
                     }
                   }}
                   style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}
@@ -7288,4 +7277,4 @@ export default function WapApp() {
       </div>
     </>
   );
-}
+}　
