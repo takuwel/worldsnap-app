@@ -1,3 +1,23 @@
+ご要望いただいた改善を反映し、これまでの全機能（23言語・196カ国対応、6シーンモード＋駐車場/ペット、国×季節フィルター、撮影日ベースの旅ログカレンダー、密集ピン4件表示＆サムネイル表示、EULA・23言語NGワード・通報/ブロック・引き継ぎコード`WAP1-...`、退会時の投稿・ストレージ・フレンドデータ完全削除、詳細モーダルの編集/削除・下部固定コメント欄など）を維持した完全コードです。
+
+### 今回の改善ポイント
+
+1. **ユーザーネームとは別の専用フレンドコード（`WAP-XXXX-XXXX`）実装＆Supabase `friends` 連携**
+* ユーザー名から勝手に検索・追加されないよう、端末ごとに一意の **`WAP-XXXX-XXXX`** 形式のフレンドコードを自動発行（`localStorage` 永続化＋引き継ぎコード `WAP1-...` でも復元対応）。
+* マイページおよび「自分のQRコード」モーダルに自分のフレンドコード（ワンタップコピー付き）を表示し、QRコードの中身にもフレンドコード・ユーザー情報を含めました。
+* フレンド追加欄（マイページのフレンドタブ＆QRスキャンモーダル）で **`WAP-XXXX-XXXX` を入力してフレンド追加**できるようになり、Supabase の `public.friends` テーブルへ双方向で登録・同期するため、別端末の友達ともお互いのフレンド一覧および「フレンド」マップに反映されます。
+
+
+2. **投稿作成モーダルの「マップに反映する」ボタンと下部メニューバーの重なり解消**
+* 投稿作成モーダル表示中（`pendingUploads.length > 0`）は下部のボトムナビゲーションバー（`<nav>`）を非表示にし、さらにモーダル下部に十分な安全余白（`paddingBottom`）を確保したため、「マップに反映する 🚀」ボタンが下のメニューバーに被らず確実にタップできるようになりました。
+
+
+
+---
+
+### 完成コード（`app/page.tsx`）
+
+```tsx
 'use client';
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
@@ -13,6 +33,23 @@ const supabase = (supabaseUrl && supabaseAnonKey) ? createClient(supabaseUrl, su
 const OFFICIAL_SHIBUYA_IMAGE_URL = 'https://images.unsplash.com/photo-1542051841857-5f90071e7989?w=1200&auto=format&fit=crop';
 const PIN_BLUE_COLOR = '#0284c7';
 const MEDIA_BUCKET = 'wap-media';
+
+function generateFriendCode(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const part = () =>
+    Array.from({ length: 4 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
+  return `WAP-${part()}-${part()}`;
+}
+
+function normalizeFriendCode(raw: string): string {
+  const cleaned = raw.trim().normalize('NFKC').toUpperCase().replace(/[^A-Z0-9-]/g, '');
+  if (!cleaned) return '';
+  const noHyphen = cleaned.replace(/-/g, '');
+  if (noHyphen.startsWith('WAP') && noHyphen.length === 11) {
+    return `WAP-${noHyphen.slice(3, 7)}-${noHyphen.slice(7, 11)}`;
+  }
+  return cleaned;
+}
 
 function createCustomSpotPlaceholder(label = 'WAP', isVideo = false): string {
   const safeLabel = (label || 'WAP').slice(0, 8).replace(/[<>&"']/g, '');
@@ -159,7 +196,6 @@ function decodeCompactTransferCode(input: string): any {
   return JSON.parse(cleaned);
 }
 
-// 緯度・経度から高精度な球面距離（km）を計算
 function calculateDistanceKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const nLat1 = Number(lat1);
   const nLon1 = Number(lon1);
@@ -443,6 +479,8 @@ export interface CommentItem {
 
 export interface FriendUser {
   id: string;
+  userId?: string;
+  friendCode: string;
   name: string;
   avatar: string;
   bio: string;
@@ -1122,7 +1160,7 @@ export const COUNTRIES: Record<string, { names: Record<string, string>; flag: st
   SM: { names: { ja: 'サンマリノ', en: 'San Marino', ko: '산마리노', zh: '圣马力诺' }, flag: '🇸🇲', region: '🇪🇺 ヨーロッパ', lat: 43.9424, lon: 12.4578, zoom: 12 },
   VA: { names: { ja: 'バチカン市国', en: 'Vatican City', ko: '바티칸 시국', zh: '梵蒂冈' }, flag: '🇻🇦', region: '🇪🇺 ヨーロッパ', lat: 41.9029, lon: 12.4534, zoom: 14 },
   AD: { names: { ja: 'アンドラ', en: 'Andorra', ko: '안도라', zh: '安道尔' }, flag: '🇦🇩', region: '🇪🇺 ヨーロッパ', lat: 42.5063, lon: 1.5218, zoom: 10 },
-  LI: { names: { ja: 'リヒテンシュタイン', en: 'Liechtenstein', ko: '리히텐슈타인', zh: '列支敦士登' }, flag: '🇱🇮', region: '🇪🇺 ヨーロッパ', lat: 47.1660, lon: 9.5554, zoom: 11 },
+  LI: { names: { ja: 'リヒテンシュタイン', en: 'Liechtenstein', ko: '리히텐슈タ인', zh: '列支敦士登' }, flag: '🇱🇮', region: '🇪🇺 ヨーロッパ', lat: 47.1660, lon: 9.5554, zoom: 11 },
   US: { names: { ja: 'アメリカ', en: 'United States', ko: '미국', zh: '美国' }, flag: '🇺🇸', region: '🗽 北米・中米', lat: 37.0902, lon: -95.7129, zoom: 4 },
   CA: { names: { ja: 'カナダ', en: 'Canada', ko: '캐나다', zh: '加拿大' }, flag: '🇨🇦', region: '🗽 北米・中米', lat: 56.1304, lon: -106.3468, zoom: 3 },
   MX: { names: { ja: 'メキシコ', en: 'Mexico', ko: '멕시코', zh: '墨西哥' }, flag: '🇲🇽', region: '🗽 北米・中米', lat: 23.6345, lon: -102.5528, zoom: 5 },
@@ -2011,6 +2049,7 @@ export default function WapApp() {
   const [onboardingStep, setOnboardingStep] = useState<1 | 2 | 3 | 4>(1);
 
   const [currentUserId, setCurrentUserId] = useState<string>('me');
+  const [myFriendCode, setMyFriendCode] = useState<string>(() => generateFriendCode());
 
   const [userLangCode, setUserLangCode] = useState<string>('ja');
   const [userCountry, setUserCountry] = useState<string>('JP');
@@ -2097,7 +2136,8 @@ export default function WapApp() {
   const [isMyQrOpen, setIsMyQrOpen] = useState<boolean>(false);
   const [isScanQrOpen, setIsScanQrOpen] = useState<boolean>(false);
   const [scannerError, setScannerError] = useState<string>('');
-  const [manualFriendIdInput, setManualFriendIdInput] = useState<string>('');
+  const [manualFriendCodeInput, setManualFriendCodeInput] = useState<string>('');
+  const [isAddingFriend, setIsAddingFriend] = useState<boolean>(false);
 
   const [selectedFriend, setSelectedFriend] = useState<FriendUser | null>(null);
   const [selectedCalendarDate, setSelectedCalendarDate] = useState<string | null>(null);
@@ -2222,6 +2262,7 @@ export default function WapApp() {
       v: 1,
       p: {
         uid: currentUserId,
+        fc: myFriendCode,
         un: userName,
         ub: userBio,
         ua: userAvatar,
@@ -2276,6 +2317,7 @@ export default function WapApp() {
       const prof = parsed.p || parsed.profile;
       if (prof) {
         const nextUid = prof.uid || prof.userId;
+        const nextFc = prof.fc || prof.friendCode;
         const nextName = prof.un || prof.userName;
         const nextBio = prof.ub ?? prof.userBio;
         const nextAvatar = prof.ua ?? prof.userAvatar;
@@ -2286,6 +2328,11 @@ export default function WapApp() {
         if (nextUid) {
           setCurrentUserId(String(nextUid));
           localStorage.setItem('wap_device_user_id_v1', String(nextUid));
+        }
+        if (nextFc) {
+          const normFc = normalizeFriendCode(String(nextFc));
+          setMyFriendCode(normFc);
+          localStorage.setItem('wap_my_friend_code_v1', normFc);
         }
         if (nextName) setUserName(String(nextName));
         if (typeof nextBio === 'string') setUserBio(nextBio);
@@ -2352,6 +2399,65 @@ export default function WapApp() {
     return false;
   };
 
+  const registerSelfFriendDirectory = async (uid: string, fCode: string, uName: string, uBio: string, uAvatar: string) => {
+    if (!supabase || !uid || !fCode) return;
+    try {
+      await supabase.from('friends').upsert(
+        {
+          id: `self_${uid}`,
+          owner_user_id: uid,
+          owner_user_name: uName || 'traveler',
+          owner_friend_code: fCode,
+          friend_user_id: uid,
+          friend_name: uName || 'traveler',
+          friend_code: fCode,
+          friend_avatar: uAvatar || '',
+          friend_bio: uBio || '',
+          posts_count: 0,
+        },
+        { onConflict: 'id' }
+      );
+    } catch {}
+  };
+
+  const fetchFriendsFromSupabase = async (uid: string, fCode: string) => {
+    if (!supabase || !uid) return;
+    try {
+      const { data, error } = await supabase
+        .from('friends')
+        .select('*')
+        .or(`owner_user_id.eq.${uid},owner_friend_code.eq.${fCode}`);
+      if (!error && Array.isArray(data)) {
+        const mapped: FriendUser[] = data
+          .filter((row: any) => row.friend_user_id !== uid && row.friend_code !== fCode)
+          .map((row: any) => ({
+            id: row.id || `f_${row.friend_code || row.friend_name}`,
+            userId: row.friend_user_id || '',
+            friendCode: row.friend_code || '',
+            name: row.friend_name || row.friend_code || 'フレンド',
+            avatar: row.friend_avatar || '',
+            bio: row.friend_bio || 'フレンドコードで追加',
+            postsCount: Number(row.posts_count || 0),
+          }));
+
+        if (mapped.length > 0) {
+          setFriendsList((prev) => {
+            const byKey = new Map<string, FriendUser>();
+            prev.forEach((f) => {
+              const key = f.friendCode || f.userId || f.name;
+              byKey.set(key, f);
+            });
+            mapped.forEach((f) => {
+              const key = f.friendCode || f.userId || f.name;
+              byKey.set(key, f);
+            });
+            return Array.from(byKey.values());
+          });
+        }
+      }
+    } catch {}
+  };
+
   const flushPendingSpotsQueue = async () => {
     if (!supabase || typeof window === 'undefined') return;
     try {
@@ -2391,6 +2497,13 @@ export default function WapApp() {
     }
     setCurrentUserId(storedDeviceUserId);
 
+    let storedFriendCode = localStorage.getItem('wap_my_friend_code_v1');
+    if (!storedFriendCode) {
+      storedFriendCode = generateFriendCode();
+      localStorage.setItem('wap_my_friend_code_v1', storedFriendCode);
+    }
+    setMyFriendCode(storedFriendCode);
+
     const hasCompleted = localStorage.getItem('wap_onboarded_v1');
     if (hasCompleted) {
       setIsOnboarding(false);
@@ -2414,6 +2527,9 @@ export default function WapApp() {
       }
     } catch {}
 
+    registerSelfFriendDirectory(storedDeviceUserId, storedFriendCode, userName, userBio, userAvatar);
+    fetchFriendsFromSupabase(storedDeviceUserId, storedFriendCode);
+
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       setIsOffline(true);
       setNetworkErrorNotice('現在オフラインです。電波の良い場所で再試行してください。');
@@ -2424,6 +2540,10 @@ export default function WapApp() {
       setNetworkErrorNotice(null);
       flushPendingSpotsQueue();
       flushPendingReportsQueue();
+      if (storedDeviceUserId && storedFriendCode) {
+        registerSelfFriendDirectory(storedDeviceUserId, storedFriendCode, userName, userBio, userAvatar);
+        fetchFriendsFromSupabase(storedDeviceUserId, storedFriendCode);
+      }
     };
 
     const handleOffline = () => {
@@ -2544,39 +2664,130 @@ export default function WapApp() {
     return `現在地から約${distStr}`;
   };
 
-  const handleAddFriendById = (rawId: string) => {
-    const trimmed = rawId.trim().normalize('NFKC');
-    if (!trimmed) {
-      showWarning('⚠️ フレンドID（ユーザー名）を入力してください。');
+  // ユーザー名ではなく専用フレンドコード（WAP-XXXX-XXXX）またはQRペイロードからフレンド追加
+  const handleAddFriendByCode = async (rawInput: string) => {
+    if (isAddingFriend) return;
+    let rawCode = rawInput.trim();
+    let fallbackNameFromQr = '';
+    let fallbackUidFromQr = '';
+
+    if (rawCode.startsWith('wap-friend://')) {
+      const payload = rawCode.replace('wap-friend://', '').trim();
+      const parts = payload.split('|');
+      rawCode = parts[0] || '';
+      fallbackNameFromQr = parts[1] || '';
+      fallbackUidFromQr = parts[2] || '';
+    }
+
+    const normalizedCode = normalizeFriendCode(rawCode);
+    if (!normalizedCode || !/^WAP-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(normalizedCode)) {
+      showWarning('⚠️ フレンドコード（例: WAP-ABCD-1234）を正しく入力してください。');
       return;
     }
-    const spamCheck = checkSpamAndInappropriateContent(trimmed);
-    if (spamCheck.isViolating) {
-      showWarning(spamCheck.reason);
+
+    if (normalizedCode === myFriendCode) {
+      showWarning('⚠️ 自分自身のフレンドコードは追加できません。');
       return;
     }
-    if (trimmed.toLowerCase() === userName.trim().normalize('NFKC').toLowerCase()) {
-      showWarning('⚠️ 自分自身のIDは追加できません。');
+
+    if (friendsList.some((f) => normalizeFriendCode(f.friendCode) === normalizedCode)) {
+      showToast(`ℹ️ ${normalizedCode} は既にフレンド登録済みです`);
+      setManualFriendCodeInput('');
+      setIsScanQrOpen(false);
       return;
     }
-    if (friendsList.some((f) => f.name.trim().normalize('NFKC').toLowerCase() === trimmed.toLowerCase())) {
-      showToast(`ℹ️ ${trimmed}さんは既にフレンドです`);
-      setManualFriendIdInput('');
-      return;
+
+    setIsAddingFriend(true);
+    try {
+      let targetUserId = fallbackUidFromQr;
+      let targetUserName = fallbackNameFromQr || normalizedCode;
+      let targetAvatar = '';
+      let targetBio = 'フレンドコードで追加したフレンド';
+      let targetPostsCount = 0;
+
+      if (supabase) {
+        try {
+          const { data } = await supabase
+            .from('friends')
+            .select('*')
+            .or(`owner_friend_code.eq.${normalizedCode},friend_code.eq.${normalizedCode}`)
+            .limit(5);
+
+          if (Array.isArray(data) && data.length > 0) {
+            const ownerRow = data.find((r: any) => r.owner_friend_code === normalizedCode) || data[0];
+            if (ownerRow.owner_friend_code === normalizedCode) {
+              targetUserId = ownerRow.owner_user_id || targetUserId;
+              targetUserName = ownerRow.owner_user_name || targetUserName;
+              targetAvatar = ownerRow.friend_avatar || '';
+              targetBio = ownerRow.friend_bio || targetBio;
+              targetPostsCount = Number(ownerRow.posts_count || 0);
+            } else {
+              targetUserId = ownerRow.friend_user_id || targetUserId;
+              targetUserName = ownerRow.friend_name || targetUserName;
+              targetAvatar = ownerRow.friend_avatar || '';
+              targetBio = ownerRow.friend_bio || targetBio;
+              targetPostsCount = Number(ownerRow.posts_count || 0);
+            }
+          }
+
+          // 双方向でSupabaseのfriendsテーブルへ保存（お互いの端末で反映されるようにする）
+          await supabase.from('friends').upsert(
+            [
+              {
+                id: `${currentUserId}_${normalizedCode}`,
+                owner_user_id: currentUserId,
+                owner_user_name: userName,
+                owner_friend_code: myFriendCode,
+                friend_user_id: targetUserId,
+                friend_name: targetUserName,
+                friend_code: normalizedCode,
+                friend_avatar: targetAvatar,
+                friend_bio: targetBio,
+                posts_count: targetPostsCount,
+              },
+              {
+                id: `${targetUserId || normalizedCode}_${myFriendCode}`,
+                owner_user_id: targetUserId || normalizedCode,
+                owner_user_name: targetUserName,
+                owner_friend_code: normalizedCode,
+                friend_user_id: currentUserId,
+                friend_name: userName,
+                friend_code: myFriendCode,
+                friend_avatar: userAvatar || '',
+                friend_bio: userBio || '',
+                posts_count: mySpots.length,
+              },
+            ],
+            { onConflict: 'id' }
+          );
+        } catch (err) {
+          console.log('Supabase friend sync fallback:', err);
+        }
+      }
+
+      const matchedSpotsCount = spots.filter(
+        (s) => (targetUserId && s.userId === targetUserId) || (targetUserName && s.userName === targetUserName)
+      ).length;
+
+      setFriendsList((prev) => [
+        ...prev,
+        {
+          id: `f-${normalizedCode}-${Date.now()}`,
+          userId: targetUserId,
+          friendCode: normalizedCode,
+          name: targetUserName,
+          avatar: targetAvatar,
+          bio: targetBio,
+          postsCount: matchedSpotsCount || targetPostsCount,
+        },
+      ]);
+
+      setManualFriendCodeInput('');
+      setIsScanQrOpen(false);
+      showToast(`🎉 ${targetUserName}（${normalizedCode}）とフレンドになりました！🤝`);
+    } finally {
+      setIsAddingFriend(false);
     }
-    setFriendsList((prev) => [
-      ...prev,
-      {
-        id: 'f-' + Date.now(),
-        name: trimmed,
-        avatar: '',
-        bio: 'ID検索で追加したフレンド',
-        postsCount: 1,
-      },
-    ]);
-    setManualFriendIdInput('');
-    setIsScanQrOpen(false);
-    showToast(`🎉 ${trimmed}さんとフレンドになりました！🤝`);
   };
 
   const handleSaveProfileWithValidation = (closeModalOnSuccess: boolean): boolean => {
@@ -2593,6 +2804,7 @@ export default function WapApp() {
     }
 
     setUserName(nameValidation.normalizedName);
+    registerSelfFriendDirectory(currentUserId, myFriendCode, nameValidation.normalizedName, userBio, userAvatar);
     if (closeModalOnSuccess) {
       setIsEditProfileOpen(false);
       showToast('✨ プロフィールを更新しました！');
@@ -2800,6 +3012,7 @@ export default function WapApp() {
     const onlineNow = typeof navigator === 'undefined' ? true : navigator.onLine;
     setIsOffline(!onlineNow);
     await fetchSpots();
+    await fetchFriendsFromSupabase(currentUserId, myFriendCode);
     if (mapSearchKeyword.trim() && !mapSearchKeyword.startsWith('#')) {
       try {
         const data = await searchPlacesByQuery(mapSearchKeyword);
@@ -2848,23 +3061,14 @@ export default function WapApp() {
           { facingMode: 'environment' },
           { fps: 10, qrbox: { width: 200, height: 200 } },
           (decodedText) => {
-            let friendName = decodedText;
-            if (decodedText.startsWith('wap-friend://')) {
-              friendName = decodedText.replace('wap-friend://', '');
-            }
-            setFriendsList(prev => {
-              if (prev.some(f => f.name === friendName)) return prev;
-              return [...prev, { id: 'f-' + Date.now(), name: friendName, avatar: '', bio: 'QRコードで追加したフレンド', postsCount: 1 }];
-            });
-            setIsScanQrOpen(false);
-            showToast(`🎉 ${friendName}さんとフレンドになりました！🤝`);
             html5QrCode.stop().catch(() => {});
+            handleAddFriendByCode(decodedText);
           },
           () => {}
         );
       } catch (err) {
         console.error('Camera scan init error:', err);
-        setScannerError('⚠️ カメラのアクセス権が拒否されているか、ブラウザがサポートしていません。下のファイル読み込み・ID手入力をご利用ください。');
+        setScannerError('⚠️ カメラのアクセス権が拒否されているか、ブラウザがサポートしていません。下のファイル読み込み・フレンドコード手入力をご利用ください。');
       }
     };
 
@@ -3072,8 +3276,10 @@ export default function WapApp() {
 
       if (displayScope === 'friends') {
         const isMyPost = isMyOwnedSpot(s);
-        const isFriendPost = friendsList.some((f) => f.name === s.userName || f.id === s.userId);
-        if (!isMyPost && !isFriendPost && !s.scopes.includes('friends')) return false;
+        const isFriendPost = friendsList.some(
+          (f) => (f.userId && f.userId === s.userId) || f.name === s.userName || f.id === s.userId
+        );
+        if (!isMyPost && !isFriendPost) return false;
       } else if (displayScope === 'my') {
         if (!isMyOwnedSpot(s)) return false;
       }
@@ -3179,6 +3385,7 @@ export default function WapApp() {
       const dataUrl = compressed || (await readFileAsPersistentDataUrl(file));
       if (dataUrl) {
         setUserAvatar(dataUrl);
+        registerSelfFriendDirectory(currentUserId, myFriendCode, userName, userBio, dataUrl);
         showToast('🖼️ プロフィール写真を変更しました！');
       }
     }
@@ -3309,6 +3516,10 @@ export default function WapApp() {
           }
           for (const uid of idsToBlock) {
             await supabase.from('spots').delete().eq('user_id', uid);
+            await supabase.from('friends').delete().or(`owner_user_id.eq.${uid},friend_user_id.eq.${uid}`);
+          }
+          if (myFriendCode) {
+            await supabase.from('friends').delete().or(`owner_friend_code.eq.${myFriendCode},friend_code.eq.${myFriendCode}`);
           }
           if (userName) {
             await supabase.from('spots').delete().eq('user_name', userName);
@@ -3332,10 +3543,14 @@ export default function WapApp() {
       localStorage.removeItem('wap_reported_comments_v1');
       localStorage.removeItem('wap_onboarded_v1');
       localStorage.removeItem('wap_device_user_id_v1');
+      localStorage.removeItem('wap_my_friend_code_v1');
 
       const nextDeviceId = `usr_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
+      const nextFriendCode = generateFriendCode();
       localStorage.setItem('wap_device_user_id_v1', nextDeviceId);
+      localStorage.setItem('wap_my_friend_code_v1', nextFriendCode);
       setCurrentUserId(nextDeviceId);
+      setMyFriendCode(nextFriendCode);
       setUserName(`traveler_${Math.floor(1000 + Math.random() * 9000)}`);
       setUserBio('世界中を旅して記録中 🌏✈️');
       setUserAvatar('');
@@ -4919,14 +5134,14 @@ export default function WapApp() {
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 9000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px' }}>
             <div style={{ background: '#ffffff', color: '#0f172a', borderRadius: '24px', maxWidth: '340px', width: '100%', padding: '28px 20px', textAlign: 'center', boxShadow: '0 20px 50px rgba(0,0,0,0.3)' }}>
               <h3 style={{ margin: '0 0 6px 0', fontSize: '18px', fontWeight: '900', color: PIN_BLUE_COLOR }}>{t('myQrCode')}</h3>
-              <p style={{ margin: '0 0 20px 0', fontSize: '12px', color: '#64748b' }}>このQRコードを読み取ってもらうか、フレンドIDを伝えてつながろう！</p>
-              <div style={{ width: '200px', height: '200px', margin: '0 auto 16px auto', background: '#ffffff', borderRadius: '16px', border: '2px solid #e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '10px', boxSizing: 'border-box', position: 'relative' }}>
+              <p style={{ margin: '0 0 16px 0', fontSize: '12px', color: '#64748b' }}>QRコードを読み取ってもらうか、専用フレンドコードを伝えてつながろう！</p>
+              <div style={{ width: '200px', height: '200px', margin: '0 auto 14px auto', background: '#ffffff', borderRadius: '16px', border: '2px solid #e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '10px', boxSizing: 'border-box', position: 'relative' }}>
                 <div
                   ref={(node) => {
                     if (node && (window as any).QRCode) {
                       node.innerHTML = '';
                       new (window as any).QRCode(node, {
-                        text: `wap-friend://${userName}`,
+                        text: `wap-friend://${myFriendCode}|${userName}|${currentUserId}`,
                         width: 170,
                         height: 170,
                         colorDark: '#0f172a',
@@ -4944,19 +5159,20 @@ export default function WapApp() {
                 </div>
               </div>
 
-              <div style={{ fontSize: '12px', fontWeight: 'bold', color: '#0f172a', marginBottom: '16px' }}>
-                フレンドID: {userName}
+              <div style={{ background: '#f0f9ff', border: '1px solid #bae6fd', borderRadius: '12px', padding: '8px 12px', marginBottom: '14px' }}>
+                <div style={{ fontSize: '10px', color: '#64748b', fontWeight: 'bold' }}>あなたの専用フレンドコード</div>
+                <div style={{ fontSize: '15px', fontWeight: '900', color: PIN_BLUE_COLOR, letterSpacing: '0.06em' }}>{myFriendCode}</div>
               </div>
 
               <div style={{ display: 'flex', gap: '8px' }}>
                 <button
                   onClick={() => {
-                    navigator.clipboard?.writeText(userName);
-                    showToast('📋 フレンドIDをコピーしました！');
+                    navigator.clipboard?.writeText(myFriendCode);
+                    showToast(`📋 フレンドコード（${myFriendCode}）をコピーしました！`);
                   }}
                   style={{ flex: 1, padding: '10px', background: '#f1f5f9', color: '#0f172a', border: 'none', borderRadius: '10px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer' }}
                 >
-                  IDをコピー
+                  コードをコピー
                 </button>
                 <button
                   onClick={() => setIsMyQrOpen(false)}
@@ -4973,7 +5189,7 @@ export default function WapApp() {
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.85)', zIndex: 9000, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '20px', color: '#fff' }}>
             <div style={{ width: '100%', maxWidth: '340px', background: '#0f172a', borderRadius: '24px', padding: '24px', textAlign: 'center', boxShadow: '0 25px 60px rgba(0,0,0,0.6)', border: '1px solid rgba(255,255,255,0.1)' }}>
               <h3 style={{ margin: '0 0 6px 0', fontSize: '18px', fontWeight: '900', color: '#38bdf8' }}>{t('scanQrCode')}</h3>
-              <p style={{ margin: '0 0 12px 0', fontSize: '12px', color: '#94a3b8' }}>QRコードを読み取るか、下のID手入力で追加できます</p>
+              <p style={{ margin: '0 0 12px 0', fontSize: '12px', color: '#94a3b8' }}>QRコードを読み取るか、下のフレンドコード入力で追加できます</p>
 
               {scannerError && (
                 <div style={{ fontSize: '11px', color: '#f43f5e', background: 'rgba(244,63,94,0.15)', padding: '8px', borderRadius: '8px', marginBottom: '10px', lineHeight: '1.4' }}>
@@ -5004,17 +5220,8 @@ export default function WapApp() {
                           document.body.appendChild(tempDiv);
                           const html5QrCode = new Html5Qrcode(scannerId);
                           const decodedText = await html5QrCode.scanFile(file, true);
-                          let friendName = decodedText;
-                          if (decodedText.startsWith('wap-friend://')) {
-                            friendName = decodedText.replace('wap-friend://', '');
-                          }
-                          setFriendsList(prev => {
-                            if (prev.some(f => f.name === friendName)) return prev;
-                            return [...prev, { id: 'f-' + Date.now(), name: friendName, avatar: '', bio: 'QR画像から追加したフレンド', postsCount: 1 }];
-                          });
-                          setIsScanQrOpen(false);
-                          showToast(`🎉 ${friendName}さんとフレンドになりました！🤝`);
                           document.body.removeChild(tempDiv);
+                          await handleAddFriendByCode(decodedText);
                         } catch {
                           showWarning('⚠️ QRコードを検出できませんでした。別の画像をお試しください。');
                         }
@@ -5025,21 +5232,22 @@ export default function WapApp() {
               </div>
 
               <div style={{ background: 'rgba(255,255,255,0.08)', padding: '10px', borderRadius: '12px', marginBottom: '12px', textAlign: 'left' }}>
-                <div style={{ fontSize: '11px', fontWeight: 'bold', color: '#cbd5e1', marginBottom: '6px' }}>⌨️ フレンドID（ユーザー名）を手入力で追加</div>
+                <div style={{ fontSize: '11px', fontWeight: 'bold', color: '#cbd5e1', marginBottom: '6px' }}>🔑 フレンドコードを入力して追加</div>
                 <div style={{ display: 'flex', gap: '6px' }}>
                   <input
                     type="text"
-                    placeholder="相手のユーザー名を入力"
-                    value={manualFriendIdInput}
-                    onChange={(e) => setManualFriendIdInput(e.target.value)}
-                    style={{ flex: 1, padding: '8px 10px', borderRadius: '8px', border: '1px solid #475569', background: '#1e293b', color: '#fff', fontSize: '13px', outline: 'none' }}
+                    placeholder="WAP-XXXX-XXXX"
+                    value={manualFriendCodeInput}
+                    onChange={(e) => setManualFriendCodeInput(e.target.value)}
+                    style={{ flex: 1, padding: '8px 10px', borderRadius: '8px', border: '1px solid #475569', background: '#1e293b', color: '#fff', fontSize: '13px', outline: 'none', textTransform: 'uppercase' }}
                   />
                   <button
                     type="button"
-                    onClick={() => handleAddFriendById(manualFriendIdInput)}
+                    disabled={isAddingFriend}
+                    onClick={() => handleAddFriendByCode(manualFriendCodeInput)}
                     style={{ padding: '8px 12px', background: '#10b981', color: '#fff', border: 'none', borderRadius: '8px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer', flexShrink: 0 }}
                   >
-                    追加
+                    {isAddingFriend ? '...' : '追加'}
                   </button>
                 </div>
               </div>
@@ -5061,6 +5269,11 @@ export default function WapApp() {
                 {selectedFriend.name.charAt(0)}
               </div>
               <h3 style={{ margin: '0 0 4px 0', fontSize: '18px', fontWeight: '900' }}>{selectedFriend.name}</h3>
+              {selectedFriend.friendCode && (
+                <div style={{ fontSize: '11px', fontWeight: 'bold', color: PIN_BLUE_COLOR, marginBottom: '6px' }}>
+                  🔑 {selectedFriend.friendCode}
+                </div>
+              )}
               <p style={{ margin: '0 0 16px 0', fontSize: '12px', color: '#64748b' }}>{selectedFriend.bio}</p>
               <div style={{ background: '#f8fafc', padding: '12px', borderRadius: '12px', marginBottom: '20px', border: '1px solid #e2e8f0', fontSize: '12px', color: '#334155' }}>
                 📍 投稿数: <b>{selectedFriend.postsCount}</b> 箇所のスポット
@@ -5712,8 +5925,20 @@ export default function WapApp() {
                   {!userAvatar && <span>👤</span>}
                 </div>
                 <h2 style={{ margin: '0 0 4px 0', fontSize: '18px' }}>{userName}</h2>
-                <span style={{ fontSize: '11px', background: userRank.color, color: '#fff', padding: '2px 8px', borderRadius: '10px', fontWeight: 'bold', display: 'inline-block', marginBottom: '8px' }}>{userRank.title}</span>
-                <p style={{ margin: '0 0 12px 0', fontSize: '12px', color: '#64748b' }}>{userBio}</p>
+                <span style={{ fontSize: '11px', background: userRank.color, color: '#fff', padding: '2px 8px', borderRadius: '10px', fontWeight: 'bold', display: 'inline-block', marginBottom: '6px' }}>{userRank.title}</span>
+                <p style={{ margin: '0 0 10px 0', fontSize: '12px', color: '#64748b' }}>{userBio}</p>
+
+                {/* 専用フレンドコード表示＆コピー */}
+                <div
+                  onClick={() => {
+                    navigator.clipboard?.writeText(myFriendCode);
+                    showToast(`📋 フレンドコード（${myFriendCode}）をコピーしました！`);
+                  }}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: '#e0f2fe', color: PIN_BLUE_COLOR, border: '1px solid #bae6fd', borderRadius: '12px', padding: '5px 12px', fontSize: '11px', fontWeight: '900', cursor: 'pointer', marginBottom: '12px' }}
+                >
+                  <span>🔑 フレンドコード: {myFriendCode}</span>
+                  <span>📋</span>
+                </div>
 
                 <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '14px' }}>
                   <button
@@ -6030,24 +6255,39 @@ export default function WapApp() {
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <span style={{ fontSize: '13px', fontWeight: 'bold' }}>👥 フレンド ({friendsList.length})</span>
                     <button onClick={() => setIsScanQrOpen(true)} style={{ background: PIN_BLUE_COLOR, color: '#fff', border: 'none', borderRadius: '8px', padding: '4px 10px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}>
-                      📷 QR / ID追加
+                      📷 QR / コード追加
+                    </button>
+                  </div>
+
+                  <div style={{ background: '#f0f9ff', padding: '8px 10px', borderRadius: '10px', border: '1px solid #bae6fd', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+                    <span style={{ fontSize: '11px', fontWeight: 'bold', color: '#0f172a' }}>自分のコード: <b style={{ color: PIN_BLUE_COLOR }}>{myFriendCode}</b></span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(myFriendCode);
+                        showToast(`📋 ${myFriendCode} をコピーしました！`);
+                      }}
+                      style={{ background: PIN_BLUE_COLOR, color: '#fff', border: 'none', borderRadius: '6px', padding: '4px 8px', fontSize: '10px', fontWeight: 'bold', cursor: 'pointer' }}
+                    >
+                      コピー
                     </button>
                   </div>
 
                   <div style={{ display: 'flex', gap: '6px', background: '#f8fafc', padding: '8px', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
                     <input
                       type="text"
-                      placeholder="⌨️ フレンドID（ユーザー名）を入力して追加"
-                      value={manualFriendIdInput}
-                      onChange={(e) => setManualFriendIdInput(e.target.value)}
-                      style={{ flex: 1, padding: '7px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#ffffff', color: '#0f172a', fontSize: '13px', outline: 'none' }}
+                      placeholder="🔑 フレンドコードを入力 (例: WAP-ABCD-1234)"
+                      value={manualFriendCodeInput}
+                      onChange={(e) => setManualFriendCodeInput(e.target.value)}
+                      style={{ flex: 1, padding: '7px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#ffffff', color: '#0f172a', fontSize: '13px', outline: 'none', textTransform: 'uppercase' }}
                     />
                     <button
                       type="button"
-                      onClick={() => handleAddFriendById(manualFriendIdInput)}
+                      disabled={isAddingFriend}
+                      onClick={() => handleAddFriendByCode(manualFriendCodeInput)}
                       style={{ padding: '7px 12px', background: '#10b981', color: '#fff', border: 'none', borderRadius: '8px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer', flexShrink: 0 }}
                     >
-                      追加
+                      {isAddingFriend ? '...' : '追加'}
                     </button>
                   </div>
 
@@ -6062,6 +6302,7 @@ export default function WapApp() {
                       </div>
                       <div style={{ flex: 1 }}>
                         <div style={{ fontSize: '13px', fontWeight: 'bold' }}>{f.name}</div>
+                        <div style={{ fontSize: '10px', color: PIN_BLUE_COLOR, fontWeight: 'bold' }}>{f.friendCode}</div>
                         <div style={{ fontSize: '11px', color: '#64748b' }}>{f.bio}</div>
                       </div>
                       <span style={{ fontSize: '12px', color: '#94a3b8' }}>›</span>
@@ -6069,7 +6310,7 @@ export default function WapApp() {
                   ))}
                   {friendsList.length === 0 && (
                     <div style={{ textAlign: 'center', padding: '24px', color: '#64748b', fontSize: '12px' }}>
-                      まだフレンドがいません。QRコードまたはID手入力で追加しよう！ 📱
+                      まだフレンドがいません。QRコードまたはフレンドコード（WAP-XXXX-XXXX）入力で追加しよう！ 📱
                     </div>
                   )}
                 </div>
@@ -6078,8 +6319,8 @@ export default function WapApp() {
           )}
         </div>
 
-        {/* ボトムナビゲーション（キーボード表示中は隠してキーボードが最前面に出るよう固定） */}
-        {!isMultiPostsModalOpen && !isModeSelectScreenOpen && !isKeyboardOpen && (
+        {/* ボトムナビゲーション（モーダル・投稿作成・キーボード表示中は隠して被りを防止） */}
+        {!isMultiPostsModalOpen && !isModeSelectScreenOpen && !isKeyboardOpen && pendingUploads.length === 0 && !selectedSpot && (
           <nav style={{ position: 'fixed', bottom: '12px', left: '16px', right: '16px', maxWidth: '420px', margin: '0 auto', height: '60px', background: 'rgba(255, 255, 255, 0.98)', backdropFilter: 'blur(12px)', border: '1px solid #cbd5e1', borderRadius: '30px', boxShadow: '0 8px 30px rgba(0, 0, 0, 0.2)', display: 'flex', justifyContent: 'space-around', alignItems: 'center', zIndex: 99999, boxSizing: 'border-box', padding: '0 8px', touchAction: 'manipulation' }}>
             <button onClick={() => { setSelectedSpot(null); setCurrentTab('map'); }} style={{ background: 'transparent', border: 'none', cursor: 'pointer', fontSize: '12px', fontWeight: currentTab === 'map' ? 'bold' : 'normal', color: currentTab === 'map' ? themeAccent : '#64748b', padding: '6px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px', flex: 1, touchAction: 'manipulation' }}>
               <span style={{ fontSize: '20px' }}>🗺️</span><span>{t('map')}</span>
@@ -6310,9 +6551,9 @@ export default function WapApp() {
           </div>
         )}
 
-        {/* 詳細モーダル（下部メニューバーと重ならない余白＆コメント一覧スクロール＋入力欄下部固定） */}
+        {/* 詳細モーダル（下部メニューバー非表示＆コメント一覧スクロール＋入力欄下部固定） */}
         {selectedSpot && (
-          <div style={{ position: 'fixed', inset: 0, background: '#ffffff', color: '#0f172a', zIndex: 2000, display: 'flex', flexDirection: 'column', overflow: 'hidden', boxSizing: 'border-box', paddingBottom: 'calc(84px + env(safe-area-inset-bottom, 0px))' }}>
+          <div style={{ position: 'fixed', inset: 0, background: '#ffffff', color: '#0f172a', zIndex: 2000, display: 'flex', flexDirection: 'column', overflow: 'hidden', boxSizing: 'border-box', paddingBottom: 'calc(16px + env(safe-area-inset-bottom, 0px))' }}>
             <div style={{ height: '48px', padding: '0 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #e2e8f0', background: '#ffffff', zIndex: 10, boxSizing: 'border-box', gap: '6px', flexShrink: 0 }}>
               <button onClick={() => setSelectedSpot(null)} style={{ background: 'transparent', border: 'none', fontSize: '15px', fontWeight: 'bold', cursor: 'pointer', flexShrink: 0 }}>
                 ← 戻る
@@ -6593,10 +6834,10 @@ export default function WapApp() {
           </div>
         )}
 
-        {/* 投稿作成モーダル */}
+        {/* 投稿作成モーダル（下部メニューバー非表示＆安全余白付きで「マップに反映する」ボタンが被らない） */}
         {pendingUploads.length > 0 && (
-          <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.75)', zIndex: 4000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '14px', touchAction: 'pan-y' }}>
-            <div className="scrollable-content" style={{ background: '#ffffff', color: '#0f172a', padding: '18px', borderRadius: '20px', maxWidth: '460px', width: '100%', maxHeight: '86vh', overflowY: 'auto', touchAction: 'pan-y', WebkitOverflowScrolling: 'touch', boxSizing: 'border-box', marginBottom: '20px' }}>
+          <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.75)', zIndex: 4000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '14px', paddingBottom: 'calc(24px + env(safe-area-inset-bottom, 0px))', touchAction: 'pan-y' }}>
+            <div className="scrollable-content" style={{ background: '#ffffff', color: '#0f172a', padding: '18px', paddingBottom: '24px', borderRadius: '20px', maxWidth: '460px', width: '100%', maxHeight: '90dvh', overflowY: 'auto', touchAction: 'pan-y', WebkitOverflowScrolling: 'touch', boxSizing: 'border-box' }}>
 
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
                 <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 'bold' }}>
@@ -6987,12 +7228,12 @@ export default function WapApp() {
                 </div>
               )}
 
-              <div style={{ display: 'flex', gap: '8px', touchAction: 'manipulation' }}>
+              <div style={{ display: 'flex', gap: '8px', touchAction: 'manipulation', paddingBottom: '6px' }}>
                 <button
                   type="button"
                   disabled={isSubmitting}
                   onClick={() => setPendingUploads([])}
-                  style={{ flex: 1, padding: '10px', background: '#f1f5f9', border: 'none', borderRadius: '10px', color: '#0f172a', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer', touchAction: 'manipulation' }}
+                  style={{ flex: 1, padding: '12px', background: '#f1f5f9', border: 'none', borderRadius: '12px', color: '#0f172a', fontWeight: 'bold', fontSize: '13px', cursor: 'pointer', touchAction: 'manipulation' }}
                 >
                   キャンセル
                 </button>
@@ -7000,7 +7241,7 @@ export default function WapApp() {
                   type="button"
                   disabled={isSubmitting}
                   onClick={handleConfirmPost}
-                  style={{ flex: 2, padding: '10px', background: themeAccent, color: '#fff', border: 'none', borderRadius: '10px', fontWeight: 'bold', fontSize: '12px', cursor: isSubmitting ? 'not-allowed' : 'pointer', touchAction: 'manipulation' }}
+                  style={{ flex: 2, padding: '12px', background: themeAccent, color: '#fff', border: 'none', borderRadius: '12px', fontWeight: 'bold', fontSize: '13px', cursor: isSubmitting ? 'not-allowed' : 'pointer', touchAction: 'manipulation' }}
                 >
                   {isSubmitting
                     ? '保存中...'
@@ -7017,3 +7258,5 @@ export default function WapApp() {
     </>
   );
 }
+
+```
