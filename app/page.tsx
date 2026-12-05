@@ -380,40 +380,6 @@ function resolveMediaSrc(
   return createCustomSpotPlaceholder(fallbackLabel, isVideo);
 }
 
-function buildTranslatedSpotText(text: string, langCode: string): string {
-  const trimmed = (text || '').trim();
-  if (!trimmed) return '';
-
-  const phrasesByLang: Record<string, { prefix: string; note: string }> = {
-    ja: { prefix: '【日本語翻訳】', note: '旅の思い出スポットです。' },
-    en: { prefix: '[English Translation]', note: 'A memorable travel spot to visit.' },
-    ko: { prefix: '[한국어 번역]', note: '기억에 남는 여행 명소입니다.' },
-    zh: { prefix: '[简体中文翻译]', note: '值得探访的旅行胜地。' },
-    zh_tw: { prefix: '[繁體中文翻譯]', note: '值得造訪的旅遊景點。' },
-    es: { prefix: '[Traducción al español]', note: 'Un lugar memorable para viajar.' },
-    fr: { prefix: '[Traduction en français]', note: 'Un lieu de voyage mémorable.' },
-    de: { prefix: '[Deutsche Übersetzung]', note: 'Ein unvergessliches Reiseziel.' },
-    pt: { prefix: '[Tradução em português]', note: 'Um destino de viagem inesquecível.' },
-    it: { prefix: '[Traduzione in italiano]', note: 'Una meta di viaggio indimenticabile.' },
-    ru: { prefix: '[Перевод на русский]', note: 'Запоминающееся место для путешествий.' },
-    ar: { prefix: '[الترجمة إلى العربية]', note: 'وجهة سفر لا تُنسى.' },
-    hi: { prefix: '[हिन्दी अनुवाद]', note: 'यादगार यात्रा स्थल।' },
-    th: { prefix: '[คำแปลภาษาไทย]', note: 'จุดหมายปลายทางที่น่าประทับใจ' },
-    vi: { prefix: '[Bản dịch tiếng Việt]', note: 'Điểm đến du lịch đáng nhớ.' },
-    id: { prefix: '[Terjemahan Bahasa Indonesia]', note: 'Destinasi perjalanan yang berkesan.' },
-    ms: { prefix: '[Terjemahan Bahasa Melayu]', note: 'Destinasi percutian yang mengagumkan.' },
-    tl: { prefix: '[Pagsasalin sa Tagalog]', note: 'Magandang lugar na pasyalan sa biyahe.' },
-    tr: { prefix: '[Türkçe Çeviri]', note: 'Unutulmaz bir seyahat noktası.' },
-    nl: { prefix: '[Nederlandse vertaling]', note: 'Een onvergetelijke reisbestemming.' },
-    pl: { prefix: '[Tłumaczenie na polski]', note: 'Niezapomniane miejsce podróży.' },
-    sv: { prefix: '[Svensk översättning]', note: 'En minnesvärd reseplats.' },
-    uk: { prefix: '[Переклад українською]', note: 'Незабутнє місце для подорожі.' },
-  };
-
-  const meta = phrasesByLang[langCode] || phrasesByLang.en;
-  return `${meta.prefix}\n${trimmed}\n(${meta.note})`;
-}
-
 function extractStoragePath(url?: string): string | null {
   if (!url) return null;
   const marker = `/storage/v1/object/public/${MEDIA_BUCKET}/`;
@@ -1176,7 +1142,7 @@ export const COUNTRIES: Record<string, { names: Record<string, string>; flag: st
   SM: { names: { ja: 'サンマリノ', en: 'San Marino', ko: '산마리노', zh: '圣马力诺' }, flag: '🇸🇲', region: '🇪🇺 ヨーロッパ', lat: 43.9424, lon: 12.4578, zoom: 12 },
   VA: { names: { ja: 'バチカン市国', en: 'Vatican City', ko: '바티칸 시국', zh: '梵蒂冈' }, flag: '🇻🇦', region: '🇪🇺 ヨーロッパ', lat: 41.9029, lon: 12.4534, zoom: 14 },
   AD: { names: { ja: 'アンドラ', en: 'Andorra', ko: '안도라', zh: '安道尔' }, flag: '🇦🇩', region: '🇪🇺 ヨーロッパ', lat: 42.5063, lon: 1.5218, zoom: 10 },
-  LI: { names: { ja: 'リヒテンシュタイン', en: 'Liechtenstein', ko: '리히텐슈タ인', zh: '列支敦士登' }, flag: '🇱🇮', region: '🇪🇺 ヨーロッパ', lat: 47.1660, lon: 9.5554, zoom: 11 },
+  LI: { names: { ja: 'リヒテンシュタイン', en: 'Liechtenstein', ko: '리히텐슈타인', zh: '列支敦士登' }, flag: '🇱🇮', region: '🇪🇺 ヨーロッパ', lat: 47.1660, lon: 9.5554, zoom: 11 },
   US: { names: { ja: 'アメリカ', en: 'United States', ko: '미국', zh: '美国' }, flag: '🇺🇸', region: '🗽 北米・中米', lat: 37.0902, lon: -95.7129, zoom: 4 },
   CA: { names: { ja: 'カナダ', en: 'Canada', ko: '캐나다', zh: '加拿大' }, flag: '🇨🇦', region: '🗽 北米・中米', lat: 56.1304, lon: -106.3468, zoom: 3 },
   MX: { names: { ja: 'メキシコ', en: 'Mexico', ko: '멕시코', zh: '墨西哥' }, flag: '🇲🇽', region: '🗽 北米・中米', lat: 23.6345, lon: -102.5528, zoom: 5 },
@@ -2738,7 +2704,8 @@ export default function WapApp() {
   const [isGuideModalOpen, setIsGuideModalOpen] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  const [translatedDescriptions, setTranslatedDescriptions] = useState<Record<string, string>>({});
+  const [translatedMap, setTranslatedMap] = useState<Record<string, { title?: string; description: string }>>({});
+  const [isTranslatingSpotId, setIsTranslatingSpotId] = useState<string | null>(null);
 
   const exportRef = useRef<HTMLDivElement>(null);
   const profileAvatarInputRef = useRef<HTMLInputElement>(null);
@@ -3981,22 +3948,55 @@ export default function WapApp() {
     showToast(`🚫 ${targetIdentifier} をブロックしました（投稿・コメントともに即時非表示になります）。`);
   };
 
-  const handleTranslateDescription = (spotId: string, originalText: string) => {
-    if (translatedDescriptions[spotId]) {
-      setTranslatedDescriptions((prev) => {
+  const handleTranslateSpot = async (spotId: string, originalTitle: string, originalDesc: string) => {
+    const cacheKey = `${spotId}_${userLangCode}`;
+    if (translatedMap[cacheKey]) {
+      setTranslatedMap((prev) => {
         const next = { ...prev };
-        delete next[spotId];
+        delete next[cacheKey];
         return next;
       });
       showToast('元の言語に戻しました');
       return;
     }
 
-    const langName = LANGUAGES[userLangCode]?.name || 'English';
-    const translated = buildTranslatedSpotText(originalText, userLangCode);
+    if (!originalTitle.trim() && !originalDesc.trim()) {
+      showToast('翻訳するテキストがありません');
+      return;
+    }
 
-    setTranslatedDescriptions((prev) => ({ ...prev, [spotId]: translated }));
-    showToast(`🌐 (${langName}) に翻訳しました！`);
+    setIsTranslatingSpotId(spotId);
+    try {
+      const res = await fetch('/api/translate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: originalTitle,
+          description: originalDesc,
+          targetLang: userLangCode,
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        showWarning(`⚠️ 翻訳に失敗しました（${data?.error || 'API設定を確認してください'}）`);
+        return;
+      }
+
+      setTranslatedMap((prev) => ({
+        ...prev,
+        [cacheKey]: {
+          title: data.translatedTitle || originalTitle,
+          description: data.translatedDescription ?? originalDesc,
+        },
+      }));
+      const langName = LANGUAGES[userLangCode]?.name || userLangCode;
+      showToast(`🌐 (${langName}) に翻訳しました！`);
+    } catch {
+      showWarning('⚠️ 翻訳通信に失敗しました。電波の良い場所で再試行してください。');
+    } finally {
+      setIsTranslatingSpotId(null);
+    }
   };
 
   const handleAddComment = (spotId: string, customText?: string) => {
@@ -4628,7 +4628,6 @@ export default function WapApp() {
         <input type="file" ref={onboardingAvatarInputRef} accept="image/*" onChange={handleAvatarFileSelect} style={{ display: 'none' }} />
         <input type="file" ref={appendMoreMediaInputRef} accept="image/*,video/*" multiple onChange={handleAppendMoreMedia} style={{ display: 'none' }} />
 
-        {/* フルスクリーン表示モーダル（複数投稿時は横スライド／スワイプ・前後ボタンで切替可能） */}
         {isFullscreenMediaOpen && selectedSpot && (() => {
           const mediaItems = selectedSpot.mediaList && selectedSpot.mediaList.length > 0
             ? selectedSpot.mediaList
@@ -5727,7 +5726,6 @@ export default function WapApp() {
           </div>
         )}
 
-        {/* 密集ピン一覧モーダル */}
         {isMultiPostsModalOpen && (
           <div style={{ position: 'fixed', inset: 0, width: '100vw', height: '100dvh', background: '#ffffff', color: '#0f172a', zIndex: 100001, display: 'flex', flexDirection: 'column', boxSizing: 'border-box', paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 'calc(24px + env(safe-area-inset-bottom, 0px))', touchAction: 'pan-y' }}>
             <div style={{ height: '52px', padding: '0 12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #e2e8f0', background: '#ffffff', flexShrink: 0, gap: '8px' }}>
@@ -5916,7 +5914,6 @@ export default function WapApp() {
 
         <div style={{ flex: 1, minHeight: 0, height: 'calc(100dvh - 48px - env(safe-area-inset-top, 0px))', position: 'relative', overflow: 'hidden', display: 'flex', flexDirection: 'column', background: '#ffffff', padding: 0, margin: 0, boxSizing: 'border-box' }}>
 
-          {/* マップタブ */}
           <div style={{ display: currentTab === 'map' ? 'flex' : 'none', flexDirection: 'column', height: '100%', width: '100%', flex: 1, minHeight: 0, position: 'relative', background: getMapContainerBgColor(mapTheme), border: 'none', boxSizing: 'border-box' }}>
             <div style={{ position: 'absolute', top: '10px', left: '12px', right: '12px', zIndex: 500, display: 'flex', flexDirection: 'column', gap: '6px', pointerEvents: 'none', boxSizing: 'border-box' }}>
               <div style={{ position: 'relative', pointerEvents: 'auto', boxSizing: 'border-box', touchAction: 'auto' }}>
@@ -6099,7 +6096,6 @@ export default function WapApp() {
             </div>
           </div>
 
-          {/* タイムラインタブ */}
           {currentTab === 'timeline' && (
             <div className="scrollable-content" style={{ flex: 1, overflowY: isAnyTimelineCommentOpen ? 'hidden' : 'auto', background: '#0f172a', display: 'flex', flexDirection: 'column', scrollSnapType: isAnyTimelineCommentOpen ? 'none' : 'y mandatory', height: '100%', WebkitOverflowScrolling: 'touch', touchAction: isAnyTimelineCommentOpen ? 'none' : 'pan-y', paddingBottom: 'calc(104px + env(safe-area-inset-bottom, 0px))', boxSizing: 'border-box' }}>
               <div style={{ position: 'sticky', top: 0, zIndex: 500, padding: '10px 16px', background: 'rgba(15,23,42,0.9)', backdropFilter: 'blur(8px)', display: 'flex', gap: '8px' }}>
@@ -6327,7 +6323,6 @@ export default function WapApp() {
             </div>
           )}
 
-          {/* ランキングタブ */}
           {currentTab === 'ranking' && (
             <div className="scrollable-content" style={{ flex: 1, overflowY: 'auto', padding: '16px', paddingBottom: 'calc(104px + env(safe-area-inset-bottom, 0px))', background: '#ffffff', touchAction: 'pan-y', boxSizing: 'border-box' }}>
               <h2 style={{ fontSize: '16px', fontWeight: 'bold', marginBottom: '12px' }}>🏆 {t('ranking')}（❤️ いいね順）</h2>
@@ -6364,7 +6359,6 @@ export default function WapApp() {
             </div>
           )}
 
-          {/* マイページタブ */}
           {currentTab === 'profile' && (
             <div className="scrollable-content" style={{ flex: 1, overflowY: 'auto', padding: '16px', paddingBottom: 'calc(104px + env(safe-area-inset-bottom, 0px))', background: '#ffffff', touchAction: 'pan-y', boxSizing: 'border-box' }}>
               <div style={{ background: '#f8fafc', borderRadius: '20px', padding: '20px', border: '1px solid #e2e8f0', textAlign: 'center', boxSizing: 'border-box', marginBottom: '12px' }}>
@@ -6852,7 +6846,6 @@ export default function WapApp() {
           )}
         </div>
 
-        {/* ボトムナビゲーション */}
         {!isMultiPostsModalOpen && !isModeSelectScreenOpen && !isKeyboardOpen && pendingUploads.length === 0 && !selectedSpot && !isFullscreenMediaOpen && (
           <nav style={{ position: 'fixed', bottom: '12px', left: '16px', right: '16px', maxWidth: '420px', margin: '0 auto', height: '60px', background: 'rgba(255, 255, 255, 0.98)', backdropFilter: 'blur(12px)', border: '1px solid #cbd5e1', borderRadius: '30px', boxShadow: '0 8px 30px rgba(0, 0, 0, 0.2)', display: 'flex', justifyContent: 'space-around', alignItems: 'center', zIndex: 99999, boxSizing: 'border-box', padding: '0 8px', touchAction: 'manipulation' }}>
             <button onClick={() => { setSelectedSpot(null); setCurrentTab('map'); }} style={{ background: 'transparent', border: 'none', cursor: 'pointer', fontSize: '12px', fontWeight: currentTab === 'map' ? 'bold' : 'normal', color: currentTab === 'map' ? themeAccent : '#64748b', padding: '6px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px', flex: 1, touchAction: 'manipulation' }}>
@@ -7088,344 +7081,352 @@ export default function WapApp() {
         )}
 
         {/* 詳細モーダル */}
-        {selectedSpot && (
-          <div style={{ position: 'fixed', inset: 0, background: '#ffffff', color: '#0f172a', zIndex: 2000, display: 'flex', flexDirection: 'column', overflow: 'hidden', boxSizing: 'border-box', paddingBottom: 'calc(16px + env(safe-area-inset-bottom, 0px))' }}>
-            <div style={{ height: '48px', padding: '0 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #e2e8f0', background: '#ffffff', zIndex: 10, boxSizing: 'border-box', gap: '6px', flexShrink: 0 }}>
-              <button onClick={() => { setReplyTargetUser(null); setSelectedSpot(null); }} style={{ background: 'transparent', border: 'none', fontSize: '15px', fontWeight: 'bold', cursor: 'pointer', flexShrink: 0 }}>
-                ← 戻る
-              </button>
-              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                {isMyOwnedSpot(selectedSpot) ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => handleStartEditMySpot(selectedSpot)}
-                      style={{ background: '#e0f2fe', color: PIN_BLUE_COLOR, border: '1px solid #bae6fd', borderRadius: '8px', padding: '4px 10px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}
-                    >
-                      ✏️ 編集
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteMySpot(selectedSpot.id)}
-                      style={{ background: '#fef2f2', color: '#ef4444', border: '1px solid #fecaca', borderRadius: '8px', padding: '4px 10px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}
-                    >
-                      🗑️ 削除
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <button
-                      onClick={() => openReportModalForSpot(selectedSpot)}
-                      style={{ background: '#fef2f2', color: '#ef4444', border: '1px solid #fee2e2', borderRadius: '8px', padding: '4px 8px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}
-                    >
-                      {t('reportSpot')}
-                    </button>
-                    {selectedSpot.userId !== 'user-official' && (
-                      <button
-                        onClick={() => handleBlockUser(selectedSpot.userId)}
-                        style={{ background: '#f1f5f9', color: '#64748b', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '4px 8px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}
-                      >
-                        {t('blockUser')}
-                      </button>
-                    )}
-                  </>
-                )}
-              </div>
-            </div>
+        {selectedSpot && (() => {
+          const activeTranslation = translatedMap[`${selectedSpot.id}_${userLangCode}`];
+          const baseTitle = selectedSpot.mediaList && selectedSpot.mediaList[activeMediaIndex]?.title
+            ? selectedSpot.mediaList[activeMediaIndex].title!
+            : selectedSpot.title;
+          const baseDesc = selectedSpot.mediaList?.[activeMediaIndex]?.description ?? selectedSpot.description;
+          const shownTitle = activeTranslation?.title || baseTitle;
+          const shownDesc = activeTranslation ? activeTranslation.description : baseDesc;
+          const isTranslatingNow = isTranslatingSpotId === selectedSpot.id;
 
-            <div className="scrollable-content" style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '14px 16px 16px 16px', maxWidth: '640px', margin: '0 auto', width: '100%', boxSizing: 'border-box', touchAction: 'pan-y' }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', background: '#f8fafc', padding: '8px 12px', borderRadius: '12px', border: '1px solid #e2e8f0', marginBottom: '10px', fontSize: '12px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  {selectedSpot.userAvatar ? (
-                    <img src={selectedSpot.userAvatar} alt={selectedSpot.userName} draggable={false} style={{ width: '28px', height: '28px', borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} />
+          return (
+            <div style={{ position: 'fixed', inset: 0, background: '#ffffff', color: '#0f172a', zIndex: 2000, display: 'flex', flexDirection: 'column', overflow: 'hidden', boxSizing: 'border-box', paddingBottom: 'calc(16px + env(safe-area-inset-bottom, 0px))' }}>
+              <div style={{ height: '48px', padding: '0 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #e2e8f0', background: '#ffffff', zIndex: 10, boxSizing: 'border-box', gap: '6px', flexShrink: 0 }}>
+                <button onClick={() => { setReplyTargetUser(null); setSelectedSpot(null); }} style={{ background: 'transparent', border: 'none', fontSize: '15px', fontWeight: 'bold', cursor: 'pointer', flexShrink: 0 }}>
+                  ← 戻る
+                </button>
+                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                  {isMyOwnedSpot(selectedSpot) ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleStartEditMySpot(selectedSpot)}
+                        style={{ background: '#e0f2fe', color: PIN_BLUE_COLOR, border: '1px solid #bae6fd', borderRadius: '8px', padding: '4px 10px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}
+                      >
+                        ✏️ 編集
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteMySpot(selectedSpot.id)}
+                        style={{ background: '#fef2f2', color: '#ef4444', border: '1px solid #fecaca', borderRadius: '8px', padding: '4px 10px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}
+                      >
+                        🗑️ 削除
+                      </button>
+                    </>
                   ) : (
-                    <div style={{ width: '28px', height: '28px', borderRadius: '50%', background: PIN_BLUE_COLOR, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '12px', fontWeight: 'bold', flexShrink: 0 }}>
-                      {selectedSpot.userName.charAt(0)}
+                    <>
+                      <button
+                        onClick={() => openReportModalForSpot(selectedSpot)}
+                        style={{ background: '#fef2f2', color: '#ef4444', border: '1px solid #fee2e2', borderRadius: '8px', padding: '4px 8px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}
+                      >
+                        {t('reportSpot')}
+                      </button>
+                      {selectedSpot.userId !== 'user-official' && (
+                        <button
+                          onClick={() => handleBlockUser(selectedSpot.userId)}
+                          style={{ background: '#f1f5f9', color: '#64748b', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '4px 8px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}
+                        >
+                          {t('blockUser')}
+                        </button>
+                      )}
+                    </>
+                  )}
+                </div>
+              </div>
+
+              <div className="scrollable-content" style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '14px 16px 16px 16px', maxWidth: '640px', margin: '0 auto', width: '100%', boxSizing: 'border-box', touchAction: 'pan-y' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', background: '#f8fafc', padding: '8px 12px', borderRadius: '12px', border: '1px solid #e2e8f0', marginBottom: '10px', fontSize: '12px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    {selectedSpot.userAvatar ? (
+                      <img src={selectedSpot.userAvatar} alt={selectedSpot.userName} draggable={false} style={{ width: '28px', height: '28px', borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} />
+                    ) : (
+                      <div style={{ width: '28px', height: '28px', borderRadius: '50%', background: PIN_BLUE_COLOR, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '12px', fontWeight: 'bold', flexShrink: 0 }}>
+                        {selectedSpot.userName.charAt(0)}
+                      </div>
+                    )}
+                    <span style={{ fontWeight: '900', color: '#0f172a', fontSize: '13px' }}>{selectedSpot.userName}</span>
+                  </div>
+                  <span style={{ color: '#64748b', fontSize: '11px' }}>
+                    📍 {selectedSpot.cityName} ・ 撮影: {getSpotPhotoDateKey(selectedSpot)}
+                  </span>
+                  {getSpotDistanceBadgeText(selectedSpot) && (
+                    <span style={{ background: '#e0f2fe', color: PIN_BLUE_COLOR, padding: '3px 9px', borderRadius: '10px', fontWeight: '900', fontSize: '11px' }}>
+                      📏 {getSpotDistanceBadgeText(selectedSpot)}
+                    </span>
+                  )}
+                </div>
+
+                <div
+                  onContextMenu={(e) => e.preventDefault()}
+                  onClick={() => {
+                    if (selectedSpot.mediaList && selectedSpot.mediaList.length > 1) {
+                      setActiveMediaIndex((prev) => (prev + 1) % selectedSpot.mediaList!.length);
+                    }
+                  }}
+                  style={{ width: '100%', height: '360px', minHeight: '320px', background: '#0f172a', borderRadius: '18px', overflow: 'hidden', marginBottom: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative', cursor: selectedSpot.mediaList && selectedSpot.mediaList.length > 1 ? 'pointer' : 'default', WebkitTouchCallout: 'none' }}
+                >
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setIsFullscreenMediaOpen(true);
+                    }}
+                    style={{ position: 'absolute', top: '10px', right: '10px', zIndex: 15, background: 'rgba(15,23,42,0.72)', color: '#ffffff', border: '1px solid rgba(255,255,255,0.35)', borderRadius: '12px', padding: '6px 10px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer', backdropFilter: 'blur(6px)' }}
+                  >
+                    ⛶ フルスクリーン
+                  </button>
+
+                  {(() => {
+                    const currentMedia = selectedSpot.mediaList && selectedSpot.mediaList[activeMediaIndex]
+                      ? selectedSpot.mediaList[activeMediaIndex]
+                      : { fileUrl: selectedSpot.fileUrl, thumbUrl: selectedSpot.thumbUrl, fileType: selectedSpot.fileType };
+                    const labelSeed = selectedSpot.title || selectedSpot.cityName || 'WAP';
+                    const safePoster = resolveMediaSrc(currentMedia.thumbUrl, selectedSpot.thumbUrl, labelSeed, currentMedia.fileType === 'video');
+                    return currentMedia.fileType === 'video' ? (
+                      <video
+                        src={currentMedia.fileUrl}
+                        poster={safePoster}
+                        controls
+                        autoPlay
+                        loop
+                        muted={false}
+                        playsInline
+                        controlsList="nodownload"
+                        disablePictureInPicture
+                        onContextMenu={(e) => e.preventDefault()}
+                        preload="auto"
+                        style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block', WebkitTouchCallout: 'none' }}
+                      />
+                    ) : (
+                      <img
+                        src={resolveMediaSrc(currentMedia.fileUrl, selectedSpot.fileUrl, labelSeed, false)}
+                        alt={selectedSpot.title}
+                        draggable={false}
+                        onContextMenu={(e) => e.preventDefault()}
+                        onError={(e) => {
+                          (e.currentTarget as HTMLImageElement).src = createCustomSpotPlaceholder(labelSeed, false);
+                        }}
+                        style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block', pointerEvents: 'none', WebkitTouchCallout: 'none' }}
+                      />
+                    );
+                  })()}
+
+                  {selectedSpot.mediaList && selectedSpot.mediaList.length > 1 && (
+                    <div style={{ position: 'absolute', bottom: '10px', background: 'rgba(0,0,0,0.6)', color: '#fff', padding: '4px 10px', borderRadius: '12px', fontSize: '11px', fontWeight: 'bold' }}>
+                      📷 {activeMediaIndex + 1} / {selectedSpot.mediaList.length} (タップして次の写真へ)
                     </div>
                   )}
-                  <span style={{ fontWeight: '900', color: '#0f172a', fontSize: '13px' }}>{selectedSpot.userName}</span>
                 </div>
-                <span style={{ color: '#64748b', fontSize: '11px' }}>
-                  📍 {selectedSpot.cityName} ・ 撮影: {getSpotPhotoDateKey(selectedSpot)}
-                </span>
-                {getSpotDistanceBadgeText(selectedSpot) && (
-                  <span style={{ background: '#e0f2fe', color: PIN_BLUE_COLOR, padding: '3px 9px', borderRadius: '10px', fontWeight: '900', fontSize: '11px' }}>
-                    📏 {getSpotDistanceBadgeText(selectedSpot)}
-                  </span>
-                )}
-              </div>
 
-              <div
-                onContextMenu={(e) => e.preventDefault()}
-                onClick={() => {
-                  if (selectedSpot.mediaList && selectedSpot.mediaList.length > 1) {
-                    setActiveMediaIndex((prev) => (prev + 1) % selectedSpot.mediaList!.length);
-                  }
-                }}
-                style={{ width: '100%', height: '360px', minHeight: '320px', background: '#0f172a', borderRadius: '18px', overflow: 'hidden', marginBottom: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative', cursor: selectedSpot.mediaList && selectedSpot.mediaList.length > 1 ? 'pointer' : 'default', WebkitTouchCallout: 'none' }}
-              >
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setIsFullscreenMediaOpen(true);
-                  }}
-                  style={{ position: 'absolute', top: '10px', right: '10px', zIndex: 15, background: 'rgba(15,23,42,0.72)', color: '#ffffff', border: '1px solid rgba(255,255,255,0.35)', borderRadius: '12px', padding: '6px 10px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer', backdropFilter: 'blur(6px)' }}
-                >
-                  ⛶ フルスクリーン
-                </button>
+                <div style={{ display: 'flex', gap: '8px', marginBottom: '12px', boxSizing: 'border-box' }}>
+                  <a
+                    href={`https://www.google.com/maps/search/?api=1&query=${selectedSpot.lat},${selectedSpot.lon}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{
+                      flex: 2,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '6px',
+                      padding: '11px',
+                      background: '#10b981',
+                      color: '#fff',
+                      borderRadius: '12px',
+                      fontWeight: 'bold',
+                      fontSize: '13px',
+                      textDecoration: 'none',
+                      boxSizing: 'border-box'
+                    }}
+                  >
+                    <span>🧭</span>
+                    <span>{t('openGoogleMaps')}</span>
+                  </a>
 
-                {(() => {
-                  const currentMedia = selectedSpot.mediaList && selectedSpot.mediaList[activeMediaIndex]
-                    ? selectedSpot.mediaList[activeMediaIndex]
-                    : { fileUrl: selectedSpot.fileUrl, thumbUrl: selectedSpot.thumbUrl, fileType: selectedSpot.fileType };
-                  const labelSeed = selectedSpot.title || selectedSpot.cityName || 'WAP';
-                  const safePoster = resolveMediaSrc(currentMedia.thumbUrl, selectedSpot.thumbUrl, labelSeed, currentMedia.fileType === 'video');
-                  return currentMedia.fileType === 'video' ? (
-                    <video
-                      src={currentMedia.fileUrl}
-                      poster={safePoster}
-                      controls
-                      autoPlay
-                      loop
-                      muted={false}
-                      playsInline
-                      controlsList="nodownload"
-                      disablePictureInPicture
-                      onContextMenu={(e) => e.preventDefault()}
-                      preload="auto"
-                      style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block', WebkitTouchCallout: 'none' }}
-                    />
-                  ) : (
-                    <img
-                      src={resolveMediaSrc(currentMedia.fileUrl, selectedSpot.fileUrl, labelSeed, false)}
-                      alt={selectedSpot.title}
-                      draggable={false}
-                      onContextMenu={(e) => e.preventDefault()}
-                      onError={(e) => {
-                        (e.currentTarget as HTMLImageElement).src = createCustomSpotPlaceholder(labelSeed, false);
-                      }}
-                      style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block', pointerEvents: 'none', WebkitTouchCallout: 'none' }}
-                    />
-                  );
-                })()}
+                  <button
+                    onClick={() => handleToggleLike(selectedSpot.id)}
+                    style={{
+                      flex: 1,
+                      padding: '11px',
+                      background: likedSpotIds.includes(selectedSpot.id) ? '#f43f5e' : '#f1f5f9',
+                      color: likedSpotIds.includes(selectedSpot.id) ? '#fff' : '#0f172a',
+                      border: 'none',
+                      borderRadius: '12px',
+                      fontWeight: 'bold',
+                      fontSize: '13px',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '4px',
+                      boxSizing: 'border-box'
+                    }}
+                  >
+                    <span>{likedSpotIds.includes(selectedSpot.id) ? '❤️' : '🤍'}</span>
+                    <span>{selectedSpot.savedCount}</span>
+                  </button>
+                </div>
 
-                {selectedSpot.mediaList && selectedSpot.mediaList.length > 1 && (
-                  <div style={{ position: 'absolute', bottom: '10px', background: 'rgba(0,0,0,0.6)', color: '#fff', padding: '4px 10px', borderRadius: '12px', fontSize: '11px', fontWeight: 'bold' }}>
-                    📷 {activeMediaIndex + 1} / {selectedSpot.mediaList.length} (タップして次の写真へ)
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '8px', gap: '8px' }}>
+                  <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 'bold', flex: 1 }}>
+                    {shownTitle}
+                  </h2>
+                  <button
+                    type="button"
+                    disabled={isTranslatingNow}
+                    onClick={() => handleTranslateSpot(selectedSpot.id, baseTitle, baseDesc)}
+                    style={{ background: activeTranslation ? PIN_BLUE_COLOR : '#e0f2fe', color: activeTranslation ? '#ffffff' : PIN_BLUE_COLOR, border: 'none', borderRadius: '16px', padding: '6px 14px', fontSize: '11px', fontWeight: 'bold', cursor: isTranslatingNow ? 'wait' : 'pointer', flexShrink: 0 }}
+                  >
+                    {isTranslatingNow ? '翻訳中...' : activeTranslation ? '🌐 原文に戻す' : t('translate')}
+                  </button>
+                </div>
+
+                {shownDesc ? (
+                  <p style={{ fontSize: '13px', color: '#334155', lineHeight: '1.6', whiteSpace: 'pre-wrap', marginBottom: '10px' }}>
+                    {shownDesc}
+                  </p>
+                ) : null}
+
+                {inferSpotSeasonalTags(selectedSpot).length > 0 && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '12px' }}>
+                    {inferSpotSeasonalTags(selectedSpot).map((st) => (
+                      <span key={st} style={{ fontSize: '11px', background: '#f0f9ff', color: PIN_BLUE_COLOR, border: '1px solid #bae6fd', padding: '4px 10px', borderRadius: '14px', fontWeight: 'bold' }}>
+                        🌿 {st}
+                      </span>
+                    ))}
                   </div>
                 )}
-              </div>
 
-              <div style={{ display: 'flex', gap: '8px', marginBottom: '12px', boxSizing: 'border-box' }}>
-                <a
-                  href={`https://www.google.com/maps/search/?api=1&query=${selectedSpot.lat},${selectedSpot.lon}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={{
-                    flex: 2,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '6px',
-                    padding: '11px',
-                    background: '#10b981',
-                    color: '#fff',
-                    borderRadius: '12px',
-                    fontWeight: 'bold',
-                    fontSize: '13px',
-                    textDecoration: 'none',
-                    boxSizing: 'border-box'
-                  }}
-                >
-                  <span>🧭</span>
-                  <span>{t('openGoogleMaps')}</span>
-                </a>
-
-                <button
-                  onClick={() => handleToggleLike(selectedSpot.id)}
-                  style={{
-                    flex: 1,
-                    padding: '11px',
-                    background: likedSpotIds.includes(selectedSpot.id) ? '#f43f5e' : '#f1f5f9',
-                    color: likedSpotIds.includes(selectedSpot.id) ? '#fff' : '#0f172a',
-                    border: 'none',
-                    borderRadius: '12px',
-                    fontWeight: 'bold',
-                    fontSize: '13px',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '4px',
-                    boxSizing: 'border-box'
-                  }}
-                >
-                  <span>{likedSpotIds.includes(selectedSpot.id) ? '❤️' : '🤍'}</span>
-                  <span>{selectedSpot.savedCount}</span>
-                </button>
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '8px', gap: '8px' }}>
-                <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 'bold', flex: 1 }}>
-                  {selectedSpot.mediaList && selectedSpot.mediaList[activeMediaIndex]?.title ? selectedSpot.mediaList[activeMediaIndex].title : selectedSpot.title}
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => handleTranslateDescription(selectedSpot.id, selectedSpot.mediaList?.[activeMediaIndex]?.description ?? selectedSpot.description)}
-                  style={{ background: translatedDescriptions[selectedSpot.id] ? PIN_BLUE_COLOR : '#e0f2fe', color: translatedDescriptions[selectedSpot.id] ? '#ffffff' : PIN_BLUE_COLOR, border: 'none', borderRadius: '16px', padding: '6px 14px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer', flexShrink: 0 }}
-                >
-                  {translatedDescriptions[selectedSpot.id] ? '🌐 原文に戻す' : t('translate')}
-                </button>
-              </div>
-
-              {(() => {
-                const rawDesc = translatedDescriptions[selectedSpot.id] ?? (selectedSpot.mediaList?.[activeMediaIndex]?.description ?? selectedSpot.description);
-                return rawDesc ? (
-                  <p style={{ fontSize: '13px', color: '#334155', lineHeight: '1.6', whiteSpace: 'pre-wrap', marginBottom: '10px' }}>
-                    {rawDesc}
-                  </p>
-                ) : null;
-              })()}
-
-              {inferSpotSeasonalTags(selectedSpot).length > 0 && (
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '12px' }}>
-                  {inferSpotSeasonalTags(selectedSpot).map((st) => (
-                    <span key={st} style={{ fontSize: '11px', background: '#f0f9ff', color: PIN_BLUE_COLOR, border: '1px solid #bae6fd', padding: '4px 10px', borderRadius: '14px', fontWeight: 'bold' }}>
-                      🌿 {st}
-                    </span>
-                  ))}
-                </div>
-              )}
-
-              {(selectedSpot.hasParking || selectedSpot.isPetFriendly) && (
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '14px' }}>
-                  {selectedSpot.hasParking && (
-                    <div style={{ fontSize: '12px', color: '#15803d', background: '#f0fdf4', padding: '8px 12px', borderRadius: '8px', border: '1px solid #bbf7d0', fontWeight: 'bold' }}>
-                      🅿️ 駐車場ありスポット
-                    </div>
-                  )}
-                  {selectedSpot.isPetFriendly && (
-                    <div style={{ fontSize: '12px', color: '#15803d', background: '#f0fdf4', padding: '8px 12px', borderRadius: '8px', border: '1px solid #bbf7d0', fontWeight: 'bold' }}>
-                      🐕 ペットOKスポット
-                    </div>
-                  )}
-                </div>
-              )}
-
-              <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: '14px' }}>
-                {(() => {
-                  const visibleDetailComments = (selectedSpot.comments || []).filter((c) => isCommentVisibleForUser(c));
-                  return (
-                    <>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-                        <h3 style={{ fontSize: '14px', fontWeight: 'bold', margin: 0 }}>
-                          💬 コメント ({visibleDetailComments.length})
-                        </h3>
-                        {replyTargetUser && (
-                          <span onClick={() => setReplyTargetUser(null)} style={{ color: '#ef4444', fontSize: '11px', cursor: 'pointer', fontWeight: 'bold' }}>返信先: @{replyTargetUser} (解除 ✕)</span>
-                        )}
+                {(selectedSpot.hasParking || selectedSpot.isPetFriendly) && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '14px' }}>
+                    {selectedSpot.hasParking && (
+                      <div style={{ fontSize: '12px', color: '#15803d', background: '#f0fdf4', padding: '8px 12px', borderRadius: '8px', border: '1px solid #bbf7d0', fontWeight: 'bold' }}>
+                        🅿️ 駐車場ありスポット
                       </div>
+                    )}
+                    {selectedSpot.isPetFriendly && (
+                      <div style={{ fontSize: '12px', color: '#15803d', background: '#f0fdf4', padding: '8px 12px', borderRadius: '8px', border: '1px solid #bbf7d0', fontWeight: 'bold' }}>
+                        🐕 ペットOKスポット
+                      </div>
+                    )}
+                  </div>
+                )}
 
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                        {visibleDetailComments.map((c) => {
-                          const isMyComment = (c.userId && myOwnerIds.has(c.userId)) || c.userName === userName;
-                          const displayNick = c.userNickname || c.userName;
-                          return (
-                            <div
-                              key={c.id}
-                              style={{ background: replyTargetUser === displayNick ? '#e0f2fe' : '#f8fafc', padding: '10px 12px', borderRadius: '10px', border: '1px solid #e2e8f0', display: 'flex', gap: '10px', alignItems: 'flex-start' }}
-                            >
-                              {c.userAvatar ? (
-                                <img src={c.userAvatar} alt={displayNick} draggable={false} style={{ width: '30px', height: '30px', borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} />
-                              ) : (
-                                <div style={{ width: '30px', height: '30px', borderRadius: '50%', background: PIN_BLUE_COLOR, color: '#fff', fontSize: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'bold', flexShrink: 0 }}>
-                                  {displayNick.charAt(0)}
-                                </div>
-                              )}
-                              <div style={{ flex: 1, minWidth: 0 }}>
-                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', marginBottom: '2px' }}>
-                                  <span
-                                    onClick={() => triggerMentionReply(displayNick, 'detail')}
-                                    style={{ fontSize: '12px', fontWeight: 'bold', color: PIN_BLUE_COLOR, cursor: 'pointer' }}
-                                  >
-                                    {displayNick}
-                                  </span>
-                                  <div style={{ display: 'flex', gap: '4px' }}>
-                                    <button
-                                      type="button"
+                <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: '14px' }}>
+                  {(() => {
+                    const visibleDetailComments = (selectedSpot.comments || []).filter((c) => isCommentVisibleForUser(c));
+                    return (
+                      <>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+                          <h3 style={{ fontSize: '14px', fontWeight: 'bold', margin: 0 }}>
+                            💬 コメント ({visibleDetailComments.length})
+                          </h3>
+                          {replyTargetUser && (
+                            <span onClick={() => setReplyTargetUser(null)} style={{ color: '#ef4444', fontSize: '11px', cursor: 'pointer', fontWeight: 'bold' }}>返信先: @{replyTargetUser} (解除 ✕)</span>
+                          )}
+                        </div>
+
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                          {visibleDetailComments.map((c) => {
+                            const isMyComment = (c.userId && myOwnerIds.has(c.userId)) || c.userName === userName;
+                            const displayNick = c.userNickname || c.userName;
+                            return (
+                              <div
+                                key={c.id}
+                                style={{ background: replyTargetUser === displayNick ? '#e0f2fe' : '#f8fafc', padding: '10px 12px', borderRadius: '10px', border: '1px solid #e2e8f0', display: 'flex', gap: '10px', alignItems: 'flex-start' }}
+                              >
+                                {c.userAvatar ? (
+                                  <img src={c.userAvatar} alt={displayNick} draggable={false} style={{ width: '30px', height: '30px', borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} />
+                                ) : (
+                                  <div style={{ width: '30px', height: '30px', borderRadius: '50%', background: PIN_BLUE_COLOR, color: '#fff', fontSize: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'bold', flexShrink: 0 }}>
+                                    {displayNick.charAt(0)}
+                                  </div>
+                                )}
+                                <div style={{ flex: 1, minWidth: 0 }}>
+                                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', marginBottom: '2px' }}>
+                                    <span
                                       onClick={() => triggerMentionReply(displayNick, 'detail')}
-                                      style={{ background: '#e0f2fe', color: PIN_BLUE_COLOR, border: '1px solid #bae6fd', borderRadius: '6px', padding: '2px 7px', fontSize: '10px', fontWeight: 'bold', cursor: 'pointer' }}
+                                      style={{ fontSize: '12px', fontWeight: 'bold', color: PIN_BLUE_COLOR, cursor: 'pointer' }}
                                     >
-                                      ↩️ 返信
-                                    </button>
-                                    {!isMyComment && (
-                                      <>
-                                        <button
-                                          type="button"
-                                          onClick={() => openReportModalForComment(selectedSpot.id, c)}
-                                          style={{ background: '#fef2f2', color: '#ef4444', border: '1px solid #fecaca', borderRadius: '6px', padding: '2px 6px', fontSize: '10px', fontWeight: 'bold', cursor: 'pointer' }}
-                                        >
-                                          🚨 通報
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={() => handleBlockUser(c.userId || c.userName)}
-                                          style={{ background: '#f1f5f9', color: '#475569', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '2px 6px', fontSize: '10px', fontWeight: 'bold', cursor: 'pointer' }}
-                                        >
-                                          🚫 ブロック
-                                        </button>
-                                      </>
-                                    )}
+                                      {displayNick}
+                                    </span>
+                                    <div style={{ display: 'flex', gap: '4px' }}>
+                                      <button
+                                        type="button"
+                                        onClick={() => triggerMentionReply(displayNick, 'detail')}
+                                        style={{ background: '#e0f2fe', color: PIN_BLUE_COLOR, border: '1px solid #bae6fd', borderRadius: '6px', padding: '2px 7px', fontSize: '10px', fontWeight: 'bold', cursor: 'pointer' }}
+                                      >
+                                        ↩️ 返信
+                                      </button>
+                                      {!isMyComment && (
+                                        <>
+                                          <button
+                                            type="button"
+                                            onClick={() => openReportModalForComment(selectedSpot.id, c)}
+                                            style={{ background: '#fef2f2', color: '#ef4444', border: '1px solid #fecaca', borderRadius: '6px', padding: '2px 6px', fontSize: '10px', fontWeight: 'bold', cursor: 'pointer' }}
+                                          >
+                                            🚨 通報
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleBlockUser(c.userId || c.userName)}
+                                            style={{ background: '#f1f5f9', color: '#475569', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '2px 6px', fontSize: '10px', fontWeight: 'bold', cursor: 'pointer' }}
+                                          >
+                                            🚫 ブロック
+                                          </button>
+                                        </>
+                                      )}
+                                    </div>
+                                  </div>
+                                  <div style={{ fontSize: '12px', color: '#334155', lineHeight: '1.45', wordBreak: 'break-word' }}>
+                                    {c.text}
                                   </div>
                                 </div>
-                                <div style={{ fontSize: '12px', color: '#334155', lineHeight: '1.45', wordBreak: 'break-word' }}>
-                                  {c.text}
-                                </div>
                               </div>
+                            );
+                          })}
+                          {visibleDetailComments.length === 0 && (
+                            <div style={{ fontSize: '12px', color: '#64748b', padding: '20px 12px', textAlign: 'center', background: '#f8fafc', borderRadius: '12px' }}>
+                              コメントはまだありません。下の入力欄から感想を送ってみましょう！
                             </div>
-                          );
-                        })}
-                        {visibleDetailComments.length === 0 && (
-                          <div style={{ fontSize: '12px', color: '#64748b', padding: '20px 12px', textAlign: 'center', background: '#f8fafc', borderRadius: '12px' }}>
-                            コメントはまだありません。下の入力欄から感想を送ってみましょう！
-                          </div>
-                        )}
-                      </div>
-                    </>
-                  );
-                })()}
-              </div>
-            </div>
-
-            <div style={{ borderTop: '1px solid #e2e8f0', background: '#ffffff', padding: '8px 16px', flexShrink: 0, boxShadow: '0 -4px 16px rgba(0,0,0,0.06)' }}>
-              {replyTargetUser && (
-                <div style={{ maxWidth: '640px', margin: '0 auto 6px auto', display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#f0f9ff', padding: '4px 10px', borderRadius: '8px', fontSize: '11px', color: PIN_BLUE_COLOR, fontWeight: 'bold' }}>
-                  <span>↩️ @{replyTargetUser} にメンション返信中</span>
-                  <button type="button" onClick={() => setReplyTargetUser(null)} style={{ background: 'transparent', border: 'none', color: '#ef4444', fontWeight: 'bold', cursor: 'pointer', fontSize: '11px' }}>解除 ✕</button>
+                          )}
+                        </div>
+                      </>
+                    );
+                  })()}
                 </div>
-              )}
-              <div style={{ maxWidth: '640px', margin: '0 auto', display: 'flex', gap: '8px', alignItems: 'center' }}>
-                <input
-                  ref={detailCommentInputRef}
-                  type="text"
-                  placeholder={replyTargetUser ? `@${replyTargetUser} への返信...` : t('commentPlaceholder')}
-                  value={newCommentText}
-                  onChange={(e) => setNewCommentText(e.target.value)}
-                  style={{ flex: 1, padding: '10px 14px', borderRadius: '20px', border: '1px solid #cbd5e1', background: '#f8fafc', fontSize: '15px', touchAction: 'manipulation', outline: 'none' }}
-                />
-                <button
-                  onClick={() => handleAddComment(selectedSpot.id)}
-                  style={{ padding: '10px 16px', background: themeAccent, color: '#fff', border: 'none', borderRadius: '20px', fontWeight: 'bold', fontSize: '13px', cursor: 'pointer', flexShrink: 0 }}
-                >
-                  {t('commentSend')}
-                </button>
+              </div>
+
+              <div style={{ borderTop: '1px solid #e2e8f0', background: '#ffffff', padding: '8px 16px', flexShrink: 0, boxShadow: '0 -4px 16px rgba(0,0,0,0.06)' }}>
+                {replyTargetUser && (
+                  <div style={{ maxWidth: '640px', margin: '0 auto 6px auto', display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#f0f9ff', padding: '4px 10px', borderRadius: '8px', fontSize: '11px', color: PIN_BLUE_COLOR, fontWeight: 'bold' }}>
+                    <span>↩️ @{replyTargetUser} にメンション返信中</span>
+                    <button type="button" onClick={() => setReplyTargetUser(null)} style={{ background: 'transparent', border: 'none', color: '#ef4444', fontWeight: 'bold', cursor: 'pointer', fontSize: '11px' }}>解除 ✕</button>
+                  </div>
+                )}
+                <div style={{ maxWidth: '640px', margin: '0 auto', display: 'flex', gap: '8px', alignItems: 'center' }}>
+                  <input
+                    ref={detailCommentInputRef}
+                    type="text"
+                    placeholder={replyTargetUser ? `@${replyTargetUser} への返信...` : t('commentPlaceholder')}
+                    value={newCommentText}
+                    onChange={(e) => setNewCommentText(e.target.value)}
+                    style={{ flex: 1, padding: '10px 14px', borderRadius: '20px', border: '1px solid #cbd5e1', background: '#f8fafc', fontSize: '15px', touchAction: 'manipulation', outline: 'none' }}
+                  />
+                  <button
+                    onClick={() => handleAddComment(selectedSpot.id)}
+                    style={{ padding: '10px 16px', background: themeAccent, color: '#fff', border: 'none', borderRadius: '20px', fontWeight: 'bold', fontSize: '13px', cursor: 'pointer', flexShrink: 0 }}
+                  >
+                    {t('commentSend')}
+                  </button>
+                </div>
               </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
-        {/* 投稿作成モーダル */}
         {pendingUploads.length > 0 && (
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.75)', zIndex: 4000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '14px', paddingBottom: 'calc(24px + env(safe-area-inset-bottom, 0px))', touchAction: 'pan-y' }}>
             <div className="scrollable-content" style={{ background: '#ffffff', color: '#0f172a', padding: '18px', paddingBottom: '24px', borderRadius: '20px', maxWidth: '460px', width: '100%', maxHeight: '90dvh', overflowY: 'auto', touchAction: 'pan-y', WebkitOverflowScrolling: 'touch', boxSizing: 'border-box' }}>
