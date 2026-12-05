@@ -1,3 +1,13 @@
+スクリーンショットのエラーログを確認しました！`./app/page.tsx` の **7866行目** にマークダウンの終端記号である **`````** がそのまま貼り付いてしまい、`Unterminated template`（未終了のテンプレートエラー）になってコンパイルが失敗しています。
+
+**対策：**
+GitHubの `app/page.tsx` を開き、ファイルの一番下（7866行目付近）にある **````` を削除**して、一番最後の行が `}` で終わるように保存してください。（先頭にも ```tsx などが入っていないか念のためご確認ください）
+
+### これまでの機能＋最新の改善をすべて網羅した完成コード（`app/page.tsx`）
+
+一番最後の `}` まで（前後の ``` は含めずに）そのままコピー＆ペーストしてご利用ください。
+
+```tsx
 'use client';
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
@@ -1176,7 +1186,7 @@ export const COUNTRIES: Record<string, { names: Record<string, string>; flag: st
   SM: { names: { ja: 'サンマリノ', en: 'San Marino', ko: '산마리노', zh: '圣马力诺' }, flag: '🇸🇲', region: '🇪🇺 ヨーロッパ', lat: 43.9424, lon: 12.4578, zoom: 12 },
   VA: { names: { ja: 'バチカン市国', en: 'Vatican City', ko: '바티칸 시국', zh: '梵蒂冈' }, flag: '🇻🇦', region: '🇪🇺 ヨーロッパ', lat: 41.9029, lon: 12.4534, zoom: 14 },
   AD: { names: { ja: 'アンドラ', en: 'Andorra', ko: '안도라', zh: '安道尔' }, flag: '🇦🇩', region: '🇪🇺 ヨーロッパ', lat: 42.5063, lon: 1.5218, zoom: 10 },
-  LI: { names: { ja: 'リヒテンシュタイン', en: 'Liechtenstein', ko: '리히텐슈タイン', zh: '列支敦士登' }, flag: '🇱🇮', region: '🇪🇺 ヨーロッパ', lat: 47.1660, lon: 9.5554, zoom: 11 },
+  LI: { names: { ja: 'リヒテンシュタイン', en: 'Liechtenstein', ko: '리히텐슈タ인', zh: '列支敦士登' }, flag: '🇱🇮', region: '🇪🇺 ヨーロッパ', lat: 47.1660, lon: 9.5554, zoom: 11 },
   US: { names: { ja: 'アメリカ', en: 'United States', ko: '미국', zh: '美国' }, flag: '🇺🇸', region: '🗽 北米・中米', lat: 37.0902, lon: -95.7129, zoom: 4 },
   CA: { names: { ja: 'カナダ', en: 'Canada', ko: '캐나다', zh: '加拿大' }, flag: '🇨🇦', region: '🗽 北米・中米', lat: 56.1304, lon: -106.3468, zoom: 3 },
   MX: { names: { ja: 'メキシコ', en: 'Mexico', ko: '멕시코', zh: '墨西哥' }, flag: '🇲🇽', region: '🗽 北米・中米', lat: 23.6345, lon: -102.5528, zoom: 5 },
@@ -1227,7 +1237,7 @@ export const COUNTRIES: Record<string, { names: Record<string, string>; flag: st
   NR: { names: { ja: 'ナウル', en: 'Nauru', ko: '나우루', zh: '瑙鲁' }, flag: '🇳🇷', region: '🦘 オセアニア', lat: -0.5228, lon: 166.9315, zoom: 12 },
   TV: { names: { ja: 'ツバル', en: 'Tuvalu', ko: '투발루', zh: '图瓦卢' }, flag: '🇹🇻', region: '🦘 オセアニア', lat: -7.1095, lon: 177.6493, zoom: 9 },
   EG: { names: { ja: 'エジプト', en: 'Egypt', ko: '이집트', zh: '埃及' }, flag: '🇪🇬', region: '🌍 アフリカ', lat: 26.8206, lon: 30.8025, zoom: 5 },
-  MA: { names: { ja: 'モロッコ', en: 'Morocco', ko: '모ロ코', zh: '摩洛哥' }, flag: '🇲🇦', region: '🌍 アフリカ', lat: 31.7917, lon: -7.0926, zoom: 6 },
+  MA: { names: { ja: 'モロッコ', en: 'Morocco', ko: '모로코', zh: '摩洛哥' }, flag: '🇲🇦', region: '🌍 アフリカ', lat: 31.7917, lon: -7.0926, zoom: 6 },
   TN: { names: { ja: 'チュニジア', en: 'Tunisia', ko: '튀니지', zh: '突尼斯' }, flag: '🇹🇳', region: '🌍 アフリカ', lat: 33.8869, lon: 9.5375, zoom: 6 },
   DZ: { names: { ja: 'アルジェリア', en: 'Algeria', ko: '알제리', zh: '阿尔及利亚' }, flag: '🇩🇿', region: '🌍 アフリカ', lat: 28.0339, lon: 1.6596, zoom: 5 },
   LY: { names: { ja: 'リビア', en: 'Libya', ko: '리비아', zh: '利比亚' }, flag: '🇱🇾', region: '🌍 アフリカ', lat: 26.3351, lon: 17.2283, zoom: 5 },
@@ -6099,7 +6109,7 @@ export default function WapApp() {
             </div>
           </div>
 
-          {/* タイムラインタブ（下のインラインコメント入力欄を廃止し、右の💬ボタンからコメント欄を開く） */}
+          {/* タイムラインタブ */}
           {currentTab === 'timeline' && (
             <div className="scrollable-content" style={{ flex: 1, overflowY: isAnyTimelineCommentOpen ? 'hidden' : 'auto', background: '#0f172a', display: 'flex', flexDirection: 'column', scrollSnapType: isAnyTimelineCommentOpen ? 'none' : 'y mandatory', height: '100%', WebkitOverflowScrolling: 'touch', touchAction: isAnyTimelineCommentOpen ? 'none' : 'pan-y', paddingBottom: 'calc(104px + env(safe-area-inset-bottom, 0px))', boxSizing: 'border-box' }}>
               <div style={{ position: 'sticky', top: 0, zIndex: 500, padding: '10px 16px', background: 'rgba(15,23,42,0.9)', backdropFilter: 'blur(8px)', display: 'flex', gap: '8px' }}>
@@ -6152,7 +6162,6 @@ export default function WapApp() {
                       </div>
 
                       <div style={{ position: 'absolute', bottom: '94px', left: '14px', right: '76px', color: '#fff', pointerEvents: 'auto', touchAction: 'manipulation' }} onClick={(e) => e.stopPropagation()}>
-                        {/* 投稿の上部：投稿者のユーザーネームとアイコンを表示 */}
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px', flexWrap: 'wrap' }}>
                           {spot.userAvatar ? (
                             <img src={spot.userAvatar} alt={spot.userName} draggable={false} style={{ width: '34px', height: '34px', borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} />
@@ -7135,7 +7144,6 @@ export default function WapApp() {
             </div>
 
             <div className="scrollable-content" style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '14px 16px 16px 16px', maxWidth: '640px', margin: '0 auto', width: '100%', boxSizing: 'border-box', touchAction: 'pan-y' }}>
-              {/* 投稿の上部：投稿者のユーザーネームとアイコンを表示 */}
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', background: '#f8fafc', padding: '8px 12px', borderRadius: '12px', border: '1px solid #e2e8f0', marginBottom: '10px', fontSize: '12px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                   {selectedSpot.userAvatar ? (
@@ -7157,7 +7165,6 @@ export default function WapApp() {
                 )}
               </div>
 
-              {/* メディア枠（長押し保存防止＋右上にフルスクリーンボタン） */}
               <div
                 onContextMenu={(e) => e.preventDefault()}
                 onClick={() => {
@@ -7316,7 +7323,6 @@ export default function WapApp() {
                 </div>
               )}
 
-              {/* コメント欄：ニックネームとアイコン＋返信ボタン＆名前タップメンション */}
               <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: '14px' }}>
                 {(() => {
                   const visibleDetailComments = (selectedSpot.comments || []).filter((c) => isCommentVisibleForUser(c));
