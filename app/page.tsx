@@ -2718,19 +2718,6 @@ export default function WapApp() {
     }
   };
 
-  const handleHeaderLatestReload = async () => {
-    if (isRefreshingLatest) return;
-    setIsRefreshingLatest(true);
-    try {
-      await fetchSpots();
-      await fetchFriendsFromSupabase(currentUserId, myFriendCode);
-      setSpots((prev) => [...prev]);
-      showToast('🔄 最新情報に更新しました');
-    } finally {
-      setIsRefreshingLatest(false);
-    }
-  };
-
   const getSpotDistanceBadgeText = (spot: Spot): string => {
     if (!userGpsCoords) return '';
     const [refLat, refLon] = userGpsCoords;
@@ -3118,25 +3105,30 @@ export default function WapApp() {
     };
   }, [currentTab]);
 
-  const fetchSpots = async () => {
-    if (!supabase) return;
+  const fetchSpots = async (forceReplaceFromCloud = false): Promise<boolean> => {
+    if (!supabase) return false;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       setIsOffline(true);
       setNetworkErrorNotice('現在オフラインです。電波の良い場所で再試行してください。');
-      return;
+      return false;
     }
     try {
       await flushPendingSpotsQueue();
       await flushPendingReportsQueue();
       const fetchPromise = supabase.from('spots').select('*').order('created_at', { ascending: false });
-      const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 6000));
+      const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 8000));
       const res: any = await Promise.race([fetchPromise, timeoutPromise]);
 
       if (res && !res.error && Array.isArray(res.data)) {
         setIsOffline(false);
         setNetworkErrorNotice(null);
         const dbSpots: Spot[] = res.data
-          .filter((d: any) => !deletedSpotIds.includes(d.id) && !deletedUserIds.includes(d.user_id))
+          .filter(
+            (d: any) =>
+              !deletedSpotIds.includes(d.id) &&
+              !deletedUserIds.includes(d.user_id) &&
+              (d.report_count || 0) < AUTO_HIDE_REPORT_THRESHOLD
+          )
           .map((d: any) => ({
             id: d.id,
             userId: d.user_id,
@@ -3170,21 +3162,40 @@ export default function WapApp() {
             createdAt: d.created_at ? formatZeroPaddedDate(new Date(d.created_at)) : formatZeroPaddedDate(new Date()),
           }));
 
-        if (dbSpots.length > 0) {
-          setSpots((prev) => {
-            const map = new Map<string, Spot>();
-            prev.forEach((s) => {
-              if (!deletedSpotIds.includes(s.id) && !deletedUserIds.includes(s.userId)) {
-                map.set(s.id, s);
-              }
-            });
-            dbSpots.forEach((s) => {
+        setSpots((prev) => {
+          if (forceReplaceFromCloud) {
+            const localOnlySpots = prev.filter(
+              (s) =>
+                isMyOwnedSpot(s) &&
+                !dbSpots.some((dbItem) => dbItem.id === s.id) &&
+                !deletedSpotIds.includes(s.id)
+            );
+            const merged = [...localOnlySpots, ...dbSpots];
+            try {
+              localStorage.setItem('wap_local_spots_v13', JSON.stringify(merged));
+            } catch {}
+            return merged;
+          }
+
+          if (dbSpots.length === 0) return prev;
+          const map = new Map<string, Spot>();
+          prev.forEach((s) => {
+            if (!deletedSpotIds.includes(s.id) && !deletedUserIds.includes(s.userId)) {
               map.set(s.id, s);
-            });
-            return Array.from(map.values());
+            }
           });
-        }
+          dbSpots.forEach((s) => {
+            map.set(s.id, s);
+          });
+          const merged = Array.from(map.values());
+          try {
+            localStorage.setItem('wap_local_spots_v13', JSON.stringify(merged));
+          } catch {}
+          return merged;
+        });
+        return true;
       }
+      return false;
     } catch (err) {
       console.log('Supabase sync fallback used:', err);
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
@@ -3193,6 +3204,23 @@ export default function WapApp() {
       } else {
         setNetworkErrorNotice('通信が不安定です。ローカルデータを表示中ですが、再試行できます。');
       }
+      return false;
+    }
+  };
+
+  const handleHeaderLatestReload = async () => {
+    if (isRefreshingLatest) return;
+    setIsRefreshingLatest(true);
+    try {
+      const synced = await fetchSpots(true);
+      await fetchFriendsFromSupabase(currentUserId, myFriendCode);
+      if (synced) {
+        showToast('🔄 Supabaseから最新情報に更新しました');
+      } else {
+        showWarning('⚠️ 最新データの取得に失敗しました。通信状態を確認してください');
+      }
+    } finally {
+      setIsRefreshingLatest(false);
     }
   };
 
@@ -3200,7 +3228,7 @@ export default function WapApp() {
     setIsRetryingNetwork(true);
     const onlineNow = typeof navigator === 'undefined' ? true : navigator.onLine;
     setIsOffline(!onlineNow);
-    await fetchSpots();
+    await fetchSpots(true);
     await fetchFriendsFromSupabase(currentUserId, myFriendCode);
     if (mapSearchKeyword.trim() && !mapSearchKeyword.startsWith('#')) {
       try {
@@ -5354,7 +5382,16 @@ export default function WapApp() {
                     const renderQr = () => {
                       if (!(window as any).QRCode) return false;
                       node.innerHTML = '';
-                      new (window as any).QRCode(node, {
+                      new (window as any).QRCode(
+
+```
+
+---
+
+### 後半コード（前半の末尾 `new (window as any).QRCode(` のすぐ後ろに繋げて貼り付け）
+
+```tsx
+node, {
                         text: `wap-friend://${myFriendCode}|${userName || 'traveler'}|${currentUserId}`,
                         width: 170,
                         height: 170,
@@ -7594,3 +7631,5 @@ export default function WapApp() {
     </>
   );
 }
+
+```
