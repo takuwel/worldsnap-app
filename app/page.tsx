@@ -5382,15 +5382,7 @@ export default function WapApp() {
                     const renderQr = () => {
                       if (!(window as any).QRCode) return false;
                       node.innerHTML = '';
-                      new (window as any).QRCode(
-
-```
-
----
-
-### 後半コード（前半の末尾 `new (window as any).QRCode(` のすぐ後ろに繋げて貼り付け）
-
-```tsx
+                      new (window as any).QRCode(                      
 node, {
                         text: `wap-friend://${myFriendCode}|${userName || 'traveler'}|${currentUserId}`,
                         width: 170,
