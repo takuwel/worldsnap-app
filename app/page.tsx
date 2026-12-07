@@ -79,6 +79,20 @@ function createCustomSpotPlaceholder(label = 'WAP', isVideo = false): string {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
+function hasRealMediaOrValidSpot(spot: Spot): boolean {
+  if (!spot) return false;
+  const titleLower = (spot.title || '').trim().toLowerCase();
+  if (titleLower === '無題のスポット') return false;
+  const firstMedia = spot.mediaList && spot.mediaList.length > 0 ? spot.mediaList[0] : undefined;
+  const urls = [spot.fileUrl, spot.thumbUrl, firstMedia?.fileUrl, firstMedia?.thumbUrl].filter(
+    (u): u is string => Boolean(u && u.trim())
+  );
+  if (urls.length === 0) return false;
+  const allAreSvgPlaceholder = urls.every((u) => u.startsWith('data:image/svg+xml'));
+  if (allAreSvgPlaceholder) return false;
+  return true;
+}
+
 export const IOS_INFO_PLIST_DESCRIPTIONS = {
   NSLocationWhenInUseUsageDescription:
     '周辺の旅のスポットを検索・表示し、現在地を中心にマップを表示するために位置情報を利用します',
@@ -98,6 +112,15 @@ export const REPORT_REASONS = [
 ] as const;
 
 export type ReportReasonId = (typeof REPORT_REASONS)[number]['id'];
+
+export const BLOCK_REASONS = [
+  { id: 'spam', label: 'スパム・宣伝・外部誘導が多い' },
+  { id: 'harassment', label: '不快なコメント・嫌がらせ・暴言' },
+  { id: 'inappropriate_content', label: '不適切な写真・動画・投稿内容' },
+  { id: 'other', label: 'その他（関わりたくない）' },
+] as const;
+
+export type BlockReasonId = (typeof BLOCK_REASONS)[number]['id'];
 
 function formatZeroPaddedDate(date: Date): string {
   const y = date.getFullYear();
@@ -482,6 +505,7 @@ export interface CommentItem {
   id: string;
   userId?: string;
   userName: string;
+  nickname?: string;
   userAvatar?: string;
   text: string;
   replyTo?: string;
@@ -514,6 +538,8 @@ export interface Spot {
   id: string;
   userId: string;
   userName: string;
+  userHandle?: string;
+  userBadge?: string;
   userAvatar?: string;
   isOfficial?: boolean;
   isFeatured?: boolean;
@@ -1299,6 +1325,8 @@ const INITIAL_SPOTS: Spot[] = [
     id: 'spot-tokyo-1',
     userId: 'user-official',
     userName: 'wap 公式',
+    userHandle: 'wap_official',
+    userBadge: '👑 公式ガイド',
     userAvatar: '',
     isOfficial: true,
     isFeatured: true,
@@ -2069,7 +2097,7 @@ const LeafletMapComponent = ({
 };
 
 // ==========================================
-// 4. メインコンポーネント（TDZ回避のため state → memo → 関数 → effect の順で厳格配置）
+// 4. メインコンポーネント
 // ==========================================
 export default function WapApp() {
   // --- 4-1. すべての useState ---
@@ -2158,6 +2186,15 @@ export default function WapApp() {
   const [selectedReportReason, setSelectedReportReason] = useState<ReportReasonId>('spam_scam');
   const [reportDetailNote, setReportDetailNote] = useState<string>('');
 
+  // 2段階ブロック用ステート（第1段階: 理由選択 / 第2段階: 最終確認）
+  const [blockStageInfo, setBlockStageInfo] = useState<{
+    targetIdentifier: string;
+    targetDisplayName: string;
+    stage: 1 | 2;
+    reason: BlockReasonId;
+    note: string;
+  } | null>(null);
+
   const [editingSpot, setEditingSpot] = useState<Spot | null>(null);
   const [editTitle, setEditTitle] = useState<string>('');
   const [editDescription, setEditDescription] = useState<string>('');
@@ -2205,7 +2242,9 @@ export default function WapApp() {
         const saved = localStorage.getItem('wap_local_spots_v13');
         if (saved) {
           const parsed = JSON.parse(saved);
-          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            return parsed.filter((sp: Spot) => hasRealMediaOrValidSpot(sp));
+          }
         }
       } catch {}
     }
@@ -2272,7 +2311,7 @@ export default function WapApp() {
   const onboardingAvatarInputRef = useRef<HTMLInputElement>(null);
   const appendMoreMediaInputRef = useRef<HTMLInputElement>(null);
 
-  // --- 4-3. すべての useMemo（依存順序に注意して配置） ---
+  // --- 4-3. すべての useMemo ---
   const displayName = useMemo(() => {
     return (nickname || '').trim() || (userName || '').trim() || 'traveler';
   }, [nickname, userName]);
@@ -2361,9 +2400,10 @@ export default function WapApp() {
 
   const filteredSpots = useMemo(() => {
     return spots.filter((s) => {
+      if (!hasRealMediaOrValidSpot(s)) return false;
       if (deletedSpotIds.includes(s.id)) return false;
       if (deletedUserIds.includes(s.userId)) return false;
-      if (blockedUsers.includes(s.userId) || blockedUsers.includes(s.userName)) return false;
+      if (blockedUsers.includes(s.userId) || blockedUsers.includes(s.userName) || (s.userHandle && blockedUsers.includes(s.userHandle))) return false;
       if (reportedSpotIds.includes(s.id)) return false;
       if ((s.reportCount || 0) >= AUTO_HIDE_REPORT_THRESHOLD) return false;
       if (!selectedCategories.includes(s.category)) return false;
@@ -2416,10 +2456,12 @@ export default function WapApp() {
   const timelineSpots = useMemo(() => {
     const validSpots = spots.filter(
       (s) =>
+        hasRealMediaOrValidSpot(s) &&
         !deletedSpotIds.includes(s.id) &&
         !deletedUserIds.includes(s.userId) &&
         !blockedUsers.includes(s.userId) &&
         !blockedUsers.includes(s.userName) &&
+        !(s.userHandle && blockedUsers.includes(s.userHandle)) &&
         !reportedSpotIds.includes(s.id) &&
         (s.reportCount || 0) < AUTO_HIDE_REPORT_THRESHOLD
     );
@@ -2442,10 +2484,12 @@ export default function WapApp() {
     return [...spots]
       .filter(
         (s) =>
+          hasRealMediaOrValidSpot(s) &&
           !deletedSpotIds.includes(s.id) &&
           !deletedUserIds.includes(s.userId) &&
           !blockedUsers.includes(s.userId) &&
           !blockedUsers.includes(s.userName) &&
+          !(s.userHandle && blockedUsers.includes(s.userHandle)) &&
           !reportedSpotIds.includes(s.id) &&
           (s.reportCount || 0) < AUTO_HIDE_REPORT_THRESHOLD
       )
@@ -2455,6 +2499,7 @@ export default function WapApp() {
   const mySpots = useMemo(
     () =>
       spots.filter((s) => {
+        if (!hasRealMediaOrValidSpot(s)) return false;
         if (deletedSpotIds.includes(s.id) || deletedUserIds.includes(s.userId)) return false;
         return (
           myOwnerIds.has(s.userId) ||
@@ -2469,11 +2514,13 @@ export default function WapApp() {
     () =>
       spots.filter(
         (s) =>
+          hasRealMediaOrValidSpot(s) &&
           likedSpotIds.includes(s.id) &&
           !deletedSpotIds.includes(s.id) &&
           !deletedUserIds.includes(s.userId) &&
           !blockedUsers.includes(s.userId) &&
           !blockedUsers.includes(s.userName) &&
+          !(s.userHandle && blockedUsers.includes(s.userHandle)) &&
           !reportedSpotIds.includes(s.id) &&
           (s.reportCount || 0) < AUTO_HIDE_REPORT_THRESHOLD
       ),
@@ -2505,10 +2552,12 @@ export default function WapApp() {
     const baseSorted = [...multiPostsList]
       .filter(
         (s) =>
+          hasRealMediaOrValidSpot(s) &&
           !deletedSpotIds.includes(s.id) &&
           !deletedUserIds.includes(s.userId) &&
           !blockedUsers.includes(s.userId) &&
           !blockedUsers.includes(s.userName) &&
+          !(s.userHandle && blockedUsers.includes(s.userHandle)) &&
           !reportedSpotIds.includes(s.id) &&
           (s.reportCount || 0) < AUTO_HIDE_REPORT_THRESHOLD
       )
@@ -2561,15 +2610,46 @@ export default function WapApp() {
   const isMyOwnedSpot = (s: Spot) => {
     return (
       myOwnerIds.has(s.userId) ||
-      (Boolean(userName) && s.userName === userName) ||
+      (Boolean(userName) && (s.userHandle === userName || s.userName === userName)) ||
       (Boolean(nickname) && s.userName === nickname)
     );
   };
 
+  const getSpotAuthorHandleLabel = (spot: Spot): string => {
+    const rawHandle = (spot.userHandle || '').trim();
+    if (rawHandle) return `@${rawHandle}`;
+    if (isMyOwnedSpot(spot) && userName.trim()) return `@${userName.trim()}`;
+    return `@${(spot.userName || 'traveler').trim()}`;
+  };
+
+  const getSpotAuthorBadgeLabel = (spot: Spot): string => {
+    if (spot.isOfficial) return '👑 公式ガイド';
+    if (spot.userBadge) return spot.userBadge;
+    if (isMyOwnedSpot(spot)) return userRank.title;
+    return '🎒 トラベラー';
+  };
+
+  const getCommentDisplayName = (c: CommentItem, spot: Spot): string => {
+    const isSelf = (c.userId && myOwnerIds.has(c.userId)) || (Boolean(userName) && c.userName === userName) || (Boolean(nickname) && c.userName === nickname);
+    if (isSelf) return displayName;
+    if (c.nickname && c.nickname.trim()) return c.nickname.trim();
+    if (c.userId && c.userId === spot.userId && spot.userName) return spot.userName;
+    return c.userName || 'traveler';
+  };
+
+  const isAuthorOfSpot = (c: CommentItem, spot: Spot): boolean => {
+    if (c.userId && spot.userId && c.userId === spot.userId) return true;
+    if (isMyOwnedSpot(spot) && ((c.userId && myOwnerIds.has(c.userId)) || c.userName === displayName || (Boolean(userName) && c.userName === userName))) {
+      return true;
+    }
+    return false;
+  };
+
   const isSpotVisibleForUser = (s: Spot) => {
+    if (!hasRealMediaOrValidSpot(s)) return false;
     if (deletedSpotIds.includes(s.id)) return false;
     if (deletedUserIds.includes(s.userId)) return false;
-    if (blockedUsers.includes(s.userId) || blockedUsers.includes(s.userName)) return false;
+    if (blockedUsers.includes(s.userId) || blockedUsers.includes(s.userName) || (s.userHandle && blockedUsers.includes(s.userHandle))) return false;
     if (reportedSpotIds.includes(s.id)) return false;
     if ((s.reportCount || 0) >= AUTO_HIDE_REPORT_THRESHOLD) return false;
     return true;
@@ -2579,6 +2659,7 @@ export default function WapApp() {
     if (reportedCommentIds.includes(c.id)) return false;
     if (c.userId && (blockedUsers.includes(c.userId) || deletedUserIds.includes(c.userId))) return false;
     if (c.userName && blockedUsers.includes(c.userName)) return false;
+    if (c.nickname && blockedUsers.includes(c.nickname)) return false;
     return true;
   };
 
@@ -2692,55 +2773,63 @@ export default function WapApp() {
     nick: string,
     uBio: string,
     uAvatar: string
-  ) => {
-    if (!supabase || !uid || !fCode) return;
+  ): Promise<boolean> => {
+    if (!supabase || !uid || !fCode) return false;
     const trimmedUName = (uName || '').trim();
     const trimmedNick = (nick || '').trim() || trimmedUName;
-    if (!trimmedUName && !trimmedNick) return;
+    if (!trimmedUName && !trimmedNick) return false;
+
+    const basicPayload = {
+      id: `self_${uid}`,
+      owner_user_id: uid,
+      owner_user_name: trimmedUName || trimmedNick,
+      owner_friend_code: fCode,
+      friend_user_id: uid,
+      friend_name: trimmedNick || trimmedUName,
+      friend_code: fCode,
+      friend_avatar: uAvatar || '',
+      friend_bio: uBio || '',
+      posts_count: 0,
+      status: 'accepted',
+    };
 
     try {
-      const payloadWithNick: Record<string, any> = {
-        id: `self_${uid}`,
-        owner_user_id: uid,
-        owner_user_name: trimmedUName || trimmedNick,
-        owner_friend_code: fCode,
-        friend_user_id: uid,
-        friend_name: trimmedNick || trimmedUName,
+      const fullPayload: Record<string, any> = {
+        ...basicPayload,
+        owner_nickname: trimmedNick || trimmedUName,
         friend_user_name: trimmedUName || trimmedNick,
         friend_nickname: trimmedNick || trimmedUName,
-        friend_code: fCode,
-        friend_avatar: uAvatar || '',
-        friend_bio: uBio || '',
-        posts_count: 0,
-        status: 'accepted',
       };
+      const { error } = await supabase.from('friends').upsert(fullPayload, { onConflict: 'id' });
+      if (!error) return true;
 
-      const { error } = await supabase.from('friends').upsert(payloadWithNick, { onConflict: 'id' });
-      if (error) {
-        const fallbackPayload = {
-          id: `self_${uid}`,
-          owner_user_id: uid,
-          owner_user_name: trimmedUName || trimmedNick,
-          owner_friend_code: fCode,
-          friend_user_id: uid,
-          friend_name: trimmedNick || trimmedUName,
-          friend_code: fCode,
-          friend_avatar: uAvatar || '',
-          friend_bio: uBio || '',
-          posts_count: 0,
-          status: 'accepted',
-        };
-        await supabase.from('friends').upsert(fallbackPayload, { onConflict: 'id' });
+      const { error: retryErr } = await supabase.from('friends').upsert(basicPayload, { onConflict: 'id' });
+      if (!retryErr) return true;
+
+      showWarning(`⚠️ プロフィール同期エラー: ${retryErr.message || error.message}`);
+      return false;
+    } catch (err: any) {
+      try {
+        const { error: retryErr } = await supabase.from('friends').upsert(basicPayload, { onConflict: 'id' });
+        if (!retryErr) return true;
+        showWarning(`⚠️ プロフィール通信エラー: ${retryErr.message || err?.message || '不明なエラー'}`);
+      } catch {
+        showWarning('⚠️ フレンドディレクトリへの登録通信に失敗しました。');
       }
-    } catch {}
+      return false;
+    }
   };
 
   const fetchFriendsFromSupabase = async (uid: string, fCode: string) => {
     if (!supabase || !uid) return;
     const normMyCode = normalizeFriendCode(fCode);
     try {
-      const { data: allRows, error: allErr } = await supabase.from('friends').select('*').limit(300);
-      if (!allErr && Array.isArray(allRows)) {
+      const { data: allRows, error: allErr } = await supabase.from('friends').select('*').limit(400);
+      if (allErr) {
+        showWarning(`⚠️ フレンド一覧の取得エラー: ${allErr.message}`);
+        return;
+      }
+      if (Array.isArray(allRows)) {
         const takenNames = new Set<string>();
         allRows.forEach((row: any) => {
           const rowOwnerId = String(row.owner_user_id || '');
@@ -2862,7 +2951,9 @@ export default function WapApp() {
           return Array.from(byKey.values());
         });
       }
-    } catch {}
+    } catch (err: any) {
+      showWarning(`⚠️ フレンドデータの同期に失敗しました: ${err?.message || '通信エラー'}`);
+    }
   };
 
   const flushPendingSpotsQueue = async () => {
@@ -2962,10 +3053,11 @@ export default function WapApp() {
 
       const restoredSpots = Array.isArray(parsed.s) ? parsed.s : parsed.spots;
       if (Array.isArray(restoredSpots) && restoredSpots.length > 0) {
-        setSpots(restoredSpots);
-        localStorage.setItem('wap_local_spots_v13', JSON.stringify(restoredSpots));
+        const cleanSpots = restoredSpots.filter((sp: Spot) => hasRealMediaOrValidSpot(sp));
+        setSpots(cleanSpots);
+        localStorage.setItem('wap_local_spots_v13', JSON.stringify(cleanSpots));
         if (supabase) {
-          for (const sp of restoredSpots) {
+          for (const sp of cleanSpots) {
             try {
               await supabase.from('spots').upsert(spotToSupabaseRow(sp), { onConflict: 'id' });
             } catch {}
@@ -3003,6 +3095,27 @@ export default function WapApp() {
     } catch {
       showWarning('⚠️ 引き継ぎコードを読み込めませんでした。コピーしたコードが途切れていないか確認してください。');
     }
+  };
+
+  const upsertFriendRowWithFallback = async (
+    fullRow: Record<string, any>,
+    basicRow: Record<string, any>
+  ): Promise<{ ok: boolean; errorMsg: string }> => {
+    if (!supabase) {
+      return { ok: false, errorMsg: 'Supabaseが未設定です' };
+    }
+    const { error } = await supabase.from('friends').upsert(fullRow, { onConflict: 'id' });
+    if (!error) {
+      return { ok: true, errorMsg: '' };
+    }
+    const { error: retryErr } = await supabase.from('friends').upsert(basicRow, { onConflict: 'id' });
+    if (!retryErr) {
+      return { ok: true, errorMsg: '' };
+    }
+    return {
+      ok: false,
+      errorMsg: retryErr.message || error.message || 'DB書き込みエラー',
+    };
   };
 
   const handleAddFriendByCode = async (rawInput: string) => {
@@ -3045,100 +3158,104 @@ export default function WapApp() {
       let targetPostsCount = 0;
 
       if (supabase) {
-        try {
-          const { data } = await supabase
+        const { data: selfRows, error: lookupErr } = await supabase
+          .from('friends')
+          .select('*')
+          .eq('owner_friend_code', normalizedCode)
+          .limit(10);
+
+        if (lookupErr) {
+          showWarning(`⚠️ フレンド検索エラー: ${lookupErr.message}`);
+          return;
+        }
+
+        if (Array.isArray(selfRows) && selfRows.length > 0) {
+          const selfRow =
+            selfRows.find((r: any) => String(r.id || '').startsWith('self_')) || selfRows[0];
+          targetUserId = String(selfRow.owner_user_id || targetUserId || '');
+          targetUserName = String(
+            selfRow.owner_nickname ||
+              selfRow.friend_name ||
+              selfRow.owner_user_name ||
+              targetUserName
+          );
+          targetAvatar = String(selfRow.friend_avatar || '');
+          targetBio = String(selfRow.friend_bio || targetBio);
+          targetPostsCount = Number(selfRow.posts_count || 0);
+        } else {
+          const { data: fallbackRows } = await supabase
             .from('friends')
             .select('*')
-            .or(`owner_friend_code.eq.${normalizedCode},friend_code.eq.${normalizedCode}`)
+            .eq('friend_code', normalizedCode)
             .limit(10);
-
-          if (Array.isArray(data) && data.length > 0) {
-            const ownerRow = data.find((r: any) => normalizeFriendCode(r.owner_friend_code || '') === normalizedCode) || data[0];
-            if (normalizeFriendCode(ownerRow.owner_friend_code || '') === normalizedCode) {
-              targetUserId = ownerRow.owner_user_id || targetUserId;
-              targetUserName = ownerRow.owner_nickname || ownerRow.owner_user_name || targetUserName;
-              targetAvatar = ownerRow.friend_avatar || '';
-              targetBio = ownerRow.friend_bio || targetBio;
-              targetPostsCount = Number(ownerRow.posts_count || 0);
-            } else {
-              targetUserId = ownerRow.friend_user_id || targetUserId;
-              targetUserName = ownerRow.friend_nickname || ownerRow.friend_name || ownerRow.friend_user_name || targetUserName;
-              targetAvatar = ownerRow.friend_avatar || '';
-              targetBio = ownerRow.friend_bio || targetBio;
-              targetPostsCount = Number(ownerRow.posts_count || 0);
-            }
-          }
-
-          const effectiveNick = displayName;
-          const { error: statusUpsertErr } = await supabase.from('friends').upsert(
-            [
-              {
-                id: `${currentUserId}_${normalizedCode}`,
-                owner_user_id: currentUserId,
-                owner_user_name: userName.trim() || effectiveNick,
-                owner_nickname: effectiveNick,
-                owner_friend_code: myFriendCode,
-                friend_user_id: targetUserId,
-                friend_name: targetUserName,
-                friend_code: normalizedCode,
-                friend_avatar: targetAvatar,
-                friend_bio: targetBio,
-                posts_count: targetPostsCount,
-                status: 'pending_sent',
-              },
-              {
-                id: `${targetUserId || normalizedCode}_${myFriendCode}`,
-                owner_user_id: targetUserId || normalizedCode,
-                owner_user_name: targetUserName,
-                owner_nickname: targetUserName,
-                owner_friend_code: normalizedCode,
-                friend_user_id: currentUserId,
-                friend_name: effectiveNick,
-                friend_user_name: userName.trim() || effectiveNick,
-                friend_nickname: effectiveNick,
-                friend_code: myFriendCode,
-                friend_avatar: userAvatar || '',
-                friend_bio: userBio || '',
-                posts_count: mySpots.length,
-                status: 'pending_received',
-              },
-            ],
-            { onConflict: 'id' }
-          );
-
-          if (statusUpsertErr) {
-            await supabase.from('friends').upsert(
-              [
-                {
-                  id: `${currentUserId}_${normalizedCode}`,
-                  owner_user_id: currentUserId,
-                  owner_user_name: userName.trim() || effectiveNick,
-                  owner_friend_code: myFriendCode,
-                  friend_user_id: targetUserId,
-                  friend_name: targetUserName,
-                  friend_code: normalizedCode,
-                  friend_avatar: targetAvatar,
-                  friend_bio: targetBio,
-                  posts_count: targetPostsCount,
-                },
-                {
-                  id: `${targetUserId || normalizedCode}_${myFriendCode}`,
-                  owner_user_id: targetUserId || normalizedCode,
-                  owner_user_name: targetUserName,
-                  owner_friend_code: normalizedCode,
-                  friend_user_id: currentUserId,
-                  friend_name: effectiveNick,
-                  friend_code: myFriendCode,
-                  friend_avatar: userAvatar || '',
-                  friend_bio: userBio || '',
-                  posts_count: mySpots.length,
-                },
-              ],
-              { onConflict: 'id' }
+          if (Array.isArray(fallbackRows) && fallbackRows.length > 0) {
+            const matchedRow = fallbackRows[0];
+            targetUserId = String(matchedRow.friend_user_id || matchedRow.owner_user_id || targetUserId || '');
+            targetUserName = String(
+              matchedRow.friend_nickname ||
+                matchedRow.friend_name ||
+                matchedRow.owner_user_name ||
+                targetUserName
             );
+            targetAvatar = String(matchedRow.friend_avatar || '');
+            targetBio = String(matchedRow.friend_bio || targetBio);
+            targetPostsCount = Number(matchedRow.posts_count || 0);
           }
-        } catch (err) {
-          console.log('Supabase friend request fallback:', err);
+        }
+
+        const effectiveNick = displayName;
+        const sentId = `${currentUserId}_${normalizedCode}`;
+        const receivedId = `${targetUserId || normalizedCode}_${myFriendCode}`;
+
+        const sentBasic = {
+          id: sentId,
+          owner_user_id: currentUserId,
+          owner_user_name: userName.trim() || effectiveNick,
+          owner_friend_code: myFriendCode,
+          friend_user_id: targetUserId,
+          friend_name: targetUserName,
+          friend_code: normalizedCode,
+          friend_avatar: targetAvatar,
+          friend_bio: targetBio,
+          posts_count: targetPostsCount,
+          status: 'pending_sent',
+        };
+        const sentFull = {
+          ...sentBasic,
+          owner_nickname: effectiveNick,
+          friend_nickname: targetUserName,
+        };
+
+        const sentRes = await upsertFriendRowWithFallback(sentFull, sentBasic);
+        if (!sentRes.ok) {
+          showWarning(`⚠️ フレンド申請の送信に失敗しました: ${sentRes.errorMsg}`);
+          return;
+        }
+
+        const receivedBasic = {
+          id: receivedId,
+          owner_user_id: targetUserId || normalizedCode,
+          owner_user_name: targetUserName,
+          owner_friend_code: normalizedCode,
+          friend_user_id: currentUserId,
+          friend_name: effectiveNick,
+          friend_code: myFriendCode,
+          friend_avatar: userAvatar || '',
+          friend_bio: userBio || '',
+          posts_count: mySpots.length,
+          status: 'pending_received',
+        };
+        const receivedFull = {
+          ...receivedBasic,
+          owner_nickname: targetUserName,
+          friend_user_name: userName.trim() || effectiveNick,
+          friend_nickname: effectiveNick,
+        };
+
+        const receivedRes = await upsertFriendRowWithFallback(receivedFull, receivedBasic);
+        if (!receivedRes.ok) {
+          showWarning(`⚠️ 相手側への申請登録に失敗しました: ${receivedRes.errorMsg}`);
+          return;
         }
       }
 
@@ -3168,8 +3285,58 @@ export default function WapApp() {
     }
   };
 
+  const findMatchingFriendRowIds = async (target: FriendUser): Promise<string[]> => {
+    const ids = new Set<string>();
+    if (target.id) ids.add(target.id);
+    if (!supabase) return Array.from(ids);
+
+    const normTargetCode = normalizeFriendCode(target.friendCode);
+    const normMyCode = normalizeFriendCode(myFriendCode);
+
+    try {
+      const { data, error } = await supabase.from('friends').select('*').limit(400);
+      if (!error && Array.isArray(data)) {
+        data.forEach((row: any) => {
+          const rowId = String(row.id || '');
+          if (!rowId) return;
+          const rOwnerId = String(row.owner_user_id || '');
+          const rFriendId = String(row.friend_user_id || '');
+          const rOwnerCode = normalizeFriendCode(String(row.owner_friend_code || ''));
+          const rFriendCode = normalizeFriendCode(String(row.friend_code || ''));
+
+          const matchesPair =
+            (normTargetCode && (rOwnerCode === normTargetCode || rFriendCode === normTargetCode)) ||
+            (target.userId && (rOwnerId === target.userId || rFriendId === target.userId));
+
+          const involvesMe =
+            rOwnerId === currentUserId ||
+            rFriendId === currentUserId ||
+            (normMyCode && (rOwnerCode === normMyCode || rFriendCode === normMyCode));
+
+          if ((matchesPair && involvesMe) || rowId === target.id) {
+            ids.add(rowId);
+          }
+        });
+      }
+    } catch {}
+
+    return Array.from(ids);
+  };
+
   const handleApproveFriendRequest = async (target: FriendUser) => {
     const normalizedCode = normalizeFriendCode(target.friendCode);
+    const rowIds = await findMatchingFriendRowIds(target);
+
+    if (supabase && rowIds.length > 0) {
+      for (const id of rowIds) {
+        const { error } = await supabase.from('friends').update({ status: 'accepted' }).eq('id', id);
+        if (error) {
+          showWarning(`⚠️ 承認の反映に失敗しました: ${error.message}`);
+          return;
+        }
+      }
+    }
+
     setFriendsList((prev) =>
       prev.map((f) =>
         normalizeFriendCode(f.friendCode) === normalizedCode || f.id === target.id
@@ -3177,17 +3344,6 @@ export default function WapApp() {
           : f
       )
     );
-
-    if (supabase) {
-      try {
-        await supabase
-          .from('friends')
-          .update({ status: 'accepted' })
-          .or(
-            `id.eq.${target.id},and(owner_friend_code.eq.${myFriendCode},friend_code.eq.${normalizedCode}),and(owner_friend_code.eq.${normalizedCode},friend_code.eq.${myFriendCode})`
-          );
-      } catch {}
-    }
 
     showToast(`🎉 ${target.name}さんのフレンド申請を承認しました！🤝`);
   };
@@ -3199,22 +3355,23 @@ export default function WapApp() {
     if (!window.confirm(confirmMsg)) return;
 
     const normalizedCode = normalizeFriendCode(target.friendCode);
+    const rowIds = await findMatchingFriendRowIds(target);
+
+    if (supabase && rowIds.length > 0) {
+      for (const id of rowIds) {
+        const { error } = await supabase.from('friends').delete().eq('id', id);
+        if (error) {
+          showWarning(`⚠️ 申請削除に失敗しました: ${error.message}`);
+          return;
+        }
+      }
+    }
+
     setFriendsList((prev) =>
       prev.filter(
         (f) => f.id !== target.id && normalizeFriendCode(f.friendCode) !== normalizedCode
       )
     );
-
-    if (supabase) {
-      try {
-        await supabase
-          .from('friends')
-          .delete()
-          .or(
-            `id.eq.${target.id},and(owner_friend_code.eq.${myFriendCode},friend_code.eq.${normalizedCode}),and(owner_friend_code.eq.${normalizedCode},friend_code.eq.${myFriendCode})`
-          );
-      } catch {}
-    }
 
     showToast(isSentByMe ? 'フレンド申請を取り消しました' : 'フレンド申請を拒否しました');
   };
@@ -3226,6 +3383,18 @@ export default function WapApp() {
     if (!confirmed) return;
 
     const normalizedCode = normalizeFriendCode(target.friendCode);
+    const rowIds = await findMatchingFriendRowIds(target);
+
+    if (supabase && rowIds.length > 0) {
+      for (const id of rowIds) {
+        const { error } = await supabase.from('friends').delete().eq('id', id);
+        if (error) {
+          showWarning(`⚠️ フレンド消去に失敗しました: ${error.message}`);
+          return;
+        }
+      }
+    }
+
     setFriendsList((prev) =>
       prev.filter(
         (f) => f.id !== target.id && normalizeFriendCode(f.friendCode) !== normalizedCode
@@ -3233,17 +3402,6 @@ export default function WapApp() {
     );
     if (selectedFriend && (selectedFriend.id === target.id || normalizeFriendCode(selectedFriend.friendCode) === normalizedCode)) {
       setSelectedFriend(null);
-    }
-
-    if (supabase) {
-      try {
-        await supabase
-          .from('friends')
-          .delete()
-          .or(
-            `id.eq.${target.id},and(owner_friend_code.eq.${myFriendCode},friend_code.eq.${normalizedCode}),and(owner_friend_code.eq.${normalizedCode},friend_code.eq.${myFriendCode})`
-          );
-      } catch {}
     }
 
     showToast(`🗑️ ${target.name}さんをフレンドから消去しました`);
@@ -3375,11 +3533,13 @@ export default function WapApp() {
             comments: d.comments || [],
             reportCount: d.report_count || 0,
             createdAt: d.created_at ? formatZeroPaddedDate(new Date(d.created_at)) : formatZeroPaddedDate(new Date()),
-          }));
+          }))
+          .filter((sp: Spot) => hasRealMediaOrValidSpot(sp));
 
         setSpots((prev) => {
+          const validPrev = prev.filter((sp) => hasRealMediaOrValidSpot(sp));
           if (forceReplaceFromCloud) {
-            const localOnlySpots = prev.filter(
+            const localOnlySpots = validPrev.filter(
               (s) =>
                 isMyOwnedSpot(s) &&
                 !dbSpots.some((dbItem) => dbItem.id === s.id) &&
@@ -3392,9 +3552,9 @@ export default function WapApp() {
             return merged;
           }
 
-          if (dbSpots.length === 0) return prev;
+          if (dbSpots.length === 0) return validPrev;
           const map = new Map<string, Spot>();
-          prev.forEach((s) => {
+          validPrev.forEach((s) => {
             if (!deletedSpotIds.includes(s.id) && !deletedUserIds.includes(s.userId)) {
               map.set(s.id, s);
             }
@@ -3655,9 +3815,12 @@ export default function WapApp() {
 
   const handleSaveEditedSpot = () => {
     if (!editingSpot) return;
-    const fallbackName = editingSpot.fileName?.replace(/\.[^/.]+$/, '') || editingSpot.cityName || 'スポット記録';
-    const trimmedTitle = editTitle.trim() || fallbackName;
-    const trimmedDesc = editDescription.trim() || `${trimmedTitle} の旅の記録`;
+    const trimmedTitle = editTitle.trim();
+    if (!trimmedTitle) {
+      showWarning('⚠️ スポット名を入力してください。');
+      return;
+    }
+    const trimmedDesc = editDescription.trim();
 
     const titleCheck = checkSpamAndInappropriateContent(trimmedTitle);
     const descCheck = checkSpamAndInappropriateContent(trimmedDesc);
@@ -3863,7 +4026,7 @@ export default function WapApp() {
       spotId,
       commentId: comment.id,
       targetTitle: `コメント: ${comment.text.slice(0, 24)}`,
-      targetUserName: comment.userName,
+      targetUserName: comment.nickname || comment.userName,
     });
     setSelectedReportReason('harassment');
     setReportDetailNote('');
@@ -3946,7 +4109,8 @@ export default function WapApp() {
     );
   };
 
-  const handleBlockUser = (targetIdentifier: string) => {
+  // 2段階ブロック開始（第1段階: 理由選択モーダルを開く）
+  const startTwoStageBlockUser = (targetIdentifier: string, targetDisplayName?: string) => {
     if (
       !targetIdentifier ||
       targetIdentifier === 'user-official' ||
@@ -3958,11 +4122,38 @@ export default function WapApp() {
       showWarning('⚠️ このアカウントはブロックできません。');
       return;
     }
+    setBlockStageInfo({
+      targetIdentifier,
+      targetDisplayName: targetDisplayName || targetIdentifier,
+      stage: 1,
+      reason: 'spam',
+      note: '',
+    });
+  };
+
+  // 第2段階（最終確認）を実行してブロック確定
+  const finalizeTwoStageBlockUser = () => {
+    if (!blockStageInfo) return;
+    const { targetIdentifier, targetDisplayName, reason, note } = blockStageInfo;
+    if (note.trim()) {
+      const checkNote = checkSpamAndInappropriateContent(note);
+      if (checkNote.isViolating) {
+        showWarning(checkNote.reason);
+        return;
+      }
+    }
+    const reasonLabel = BLOCK_REASONS.find((r) => r.id === reason)?.label || reason;
     setBlockedUsers((prev) => (prev.includes(targetIdentifier) ? prev : [...prev, targetIdentifier]));
-    if (selectedSpot && (selectedSpot.userId === targetIdentifier || selectedSpot.userName === targetIdentifier)) {
+    if (
+      selectedSpot &&
+      (selectedSpot.userId === targetIdentifier ||
+        selectedSpot.userName === targetIdentifier ||
+        selectedSpot.userHandle === targetIdentifier)
+    ) {
       setSelectedSpot(null);
     }
-    showToast(`🚫 ${targetIdentifier} をブロックしました（投稿・コメントともに即時非表示になります）。`);
+    setBlockStageInfo(null);
+    showToast(`🚫 ${targetDisplayName} をブロックしました（理由: ${reasonLabel}）`);
   };
 
   const handleTranslateDescription = (spotId: string, originalText: string) => {
@@ -4013,6 +4204,7 @@ export default function WapApp() {
       id: 'com-' + nowMs,
       userId: currentUserId,
       userName: displayName,
+      nickname: displayName,
       userAvatar: userAvatar || '',
       text: commentTextFinal,
       replyTo: replyTargetUser || undefined,
@@ -4061,10 +4253,10 @@ export default function WapApp() {
       const fileId = 'spot-' + Date.now() + '-' + Math.random().toString(36).substring(2, 7);
       const fileModifiedDate = file.lastModified ? formatZeroPaddedDate(new Date(file.lastModified)) : todayFormatted;
       const fileModifiedMonth = file.lastModified ? (new Date(file.lastModified).getMonth() + 1) : currentActualMonth;
-      const cleanBaseName = file.name.replace(/\.[^/.]+$/, '').trim() || (isVideo ? '旅の動画' : '旅の写真');
+      const fallbackLabel = isVideo ? '旅の動画' : '旅の写真';
 
       if (isVideo) {
-        const thumbUrl = await generateVideoThumbnail(file, cleanBaseName);
+        const thumbUrl = await generateVideoThumbnail(file, fallbackLabel);
         pendingList.push({
           id: fileId,
           file,
@@ -4074,7 +4266,7 @@ export default function WapApp() {
           hasGps: false,
           dateTime: fileModifiedDate,
           photoMonth: fileModifiedMonth,
-          title: cleanBaseName,
+          title: '',
           description: '',
           hasParking: false,
           isPetFriendly: false,
@@ -4086,7 +4278,7 @@ export default function WapApp() {
       const persistentDataUrl =
         (await compressImageToDataUrl(file, 1280, 0.82)) ||
         (await readFileAsPersistentDataUrl(file)) ||
-        createCustomSpotPlaceholder(cleanBaseName, false);
+        createCustomSpotPlaceholder(fallbackLabel, false);
 
       await new Promise<void>((resolve) => {
         EXIF.getData(file as any, function (this: any) {
@@ -4112,7 +4304,7 @@ export default function WapApp() {
               hasGps: true,
               dateTime: formattedExifDate,
               photoMonth: parsedMonth,
-              title: cleanBaseName,
+              title: '',
               description: '',
               hasParking: false,
               isPetFriendly: false,
@@ -4128,7 +4320,7 @@ export default function WapApp() {
               hasGps: false,
               dateTime: formattedExifDate,
               photoMonth: parsedMonth,
-              title: cleanBaseName,
+              title: '',
               description: '',
               hasParking: false,
               isPetFriendly: false,
@@ -4220,18 +4412,23 @@ export default function WapApp() {
 
     const firstItem = pendingUploads[0];
     const placeLabel = addressSearchQuery.replace(/^📍\s*/, '').trim() || getLocalizedLabelText(currentConfig.names, userLangCode);
-    const fileSeedTitle = current.file.name.replace(/\.[^/.]+$/, '').trim() || placeLabel;
-    const effectiveTitle = separateCaptionsMode
-      ? ((current.title || '').trim() || fileSeedTitle)
-      : ((firstItem?.title || '').trim() || (current.title || '').trim() || fileSeedTitle);
-    const effectiveDescription = separateCaptionsMode
-      ? ((current.description || '').trim() || `${effectiveTitle}（${placeLabel}）`)
-      : ((firstItem?.description || '').trim() || (current.description || '').trim() || `${effectiveTitle}（${placeLabel}）`);
+    const rawTitle = separateCaptionsMode
+      ? (current.title || '').trim()
+      : ((firstItem?.title || '').trim() || (current.title || '').trim());
+    if (!rawTitle) {
+      showWarning('⚠️ スポット名（タイトル）を入力してください。');
+      return;
+    }
+    const effectiveTitle = rawTitle;
+    const rawDesc = separateCaptionsMode
+      ? (current.description || '').trim()
+      : ((firstItem?.description || '').trim() || (current.description || '').trim());
+    const effectiveDescription = rawDesc;
 
-    const checkTitle = checkSpamAndInappropriateContent(effectiveTitle);
-    const checkDesc = checkSpamAndInappropriateContent(effectiveDescription);
-    if (checkTitle.isViolating || checkDesc.isViolating) {
-      showWarning(checkTitle.reason || checkDesc.reason);
+    const titleCheck = checkSpamAndInappropriateContent(effectiveTitle);
+    const descCheck = checkSpamAndInappropriateContent(effectiveDescription);
+    if (titleCheck.isViolating || descCheck.isViolating) {
+      showWarning(titleCheck.reason || descCheck.reason);
       return;
     }
 
@@ -4334,6 +4531,8 @@ export default function WapApp() {
         id: `${current.id}-${Date.now()}`,
         userId: currentUserId,
         userName: displayName,
+        userHandle: userName.trim() || undefined,
+        userBadge: userRank.title,
         userAvatar,
         isFirstExplorer,
         viewsCount: 1,
@@ -4954,6 +5153,119 @@ export default function WapApp() {
           </div>
         )}
 
+        {/* 2段階ブロック確認モーダル（第1段階: 理由選択 / 第2段階: 最終確認） */}
+        {blockStageInfo && (
+          <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.72)', zIndex: 100008, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '18px', touchAction: 'manipulation' }}>
+            <div style={{ background: '#ffffff', color: '#0f172a', borderRadius: '22px', maxWidth: '390px', width: '100%', padding: '22px', boxShadow: '0 24px 60px rgba(0,0,0,0.35)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '900', color: '#dc2626' }}>
+                  {blockStageInfo.stage === 1 ? '🚫 ブロック理由の選択（1/2）' : '⚠️ 最終ブロック確認（2/2）'}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setBlockStageInfo(null)}
+                  style={{ background: 'transparent', border: 'none', fontSize: '16px', cursor: 'pointer', color: '#64748b' }}
+                >
+                  ✕
+                </button>
+              </div>
+
+              {blockStageInfo.stage === 1 ? (
+                <>
+                  <p style={{ margin: '0 0 12px 0', fontSize: '12px', color: '#475569', lineHeight: '1.5' }}>
+                    対象ユーザー: <b>{blockStageInfo.targetDisplayName}</b><br />
+                    ブロックする理由を選択してください。次の画面で最終確認を行います。
+                  </p>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '12px' }}>
+                    {BLOCK_REASONS.map((r) => {
+                      const active = blockStageInfo.reason === r.id;
+                      return (
+                        <button
+                          key={r.id}
+                          type="button"
+                          onClick={() => setBlockStageInfo((prev) => (prev ? { ...prev, reason: r.id } : null))}
+                          style={{
+                            padding: '9px 12px',
+                            borderRadius: '10px',
+                            border: `1.5px solid ${active ? '#dc2626' : '#e2e8f0'}`,
+                            background: active ? '#fef2f2' : '#ffffff',
+                            color: active ? '#b91c1c' : '#0f172a',
+                            fontSize: '12px',
+                            fontWeight: 'bold',
+                            textAlign: 'left',
+                            cursor: 'pointer',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                          }}
+                        >
+                          <span>{r.label}</span>
+                          <span>{active ? '✓' : ''}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <input
+                    type="text"
+                    maxLength={100}
+                    placeholder="メモ（任意・例: 連投コメントが多いため）"
+                    value={blockStageInfo.note}
+                    onChange={(e) => setBlockStageInfo((prev) => (prev ? { ...prev, note: e.target.value } : null))}
+                    style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px', marginBottom: '14px', boxSizing: 'border-box' }}
+                  />
+
+                  <div style={{ display: 'flex', gap: '8px' }}>
+                    <button
+                      type="button"
+                      onClick={() => setBlockStageInfo(null)}
+                      style={{ flex: 1, padding: '10px', background: '#f1f5f9', color: '#0f172a', border: 'none', borderRadius: '10px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer' }}
+                    >
+                      キャンセル
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBlockStageInfo((prev) => (prev ? { ...prev, stage: 2 } : null))}
+                      style={{ flex: 2, padding: '10px', background: '#dc2626', color: '#fff', border: 'none', borderRadius: '10px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer' }}
+                    >
+                      確認画面へ進む ➡️
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '12px', padding: '12px', marginBottom: '14px', fontSize: '12px', color: '#991b1b', lineHeight: '1.6' }}>
+                    <b>{blockStageInfo.targetDisplayName}</b> さんを本当にブロックしますか？<br />
+                    ・選択した理由: <b>{BLOCK_REASONS.find((r) => r.id === blockStageInfo.reason)?.label}</b><br />
+                    {blockStageInfo.note.trim() && (
+                      <>・メモ: <b>{blockStageInfo.note.trim()}</b><br /></>
+                    )}
+                    ・このユーザーの投稿とコメントは画面から非表示になります（設定メニューからいつでも解除可能です）。
+                  </div>
+
+                  <div style={{ display: 'flex', gap: '8px' }}>
+                    <button
+                      type="button"
+                      onClick={() => setBlockStageInfo((prev) => (prev ? { ...prev, stage: 1 } : null))}
+                      style={{ flex: 1, padding: '10px', background: '#f1f5f9', color: '#0f172a', border: 'none', borderRadius: '10px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer' }}
+                    >
+                      ← 理由に戻る
+                    </button>
+                    <button
+                      type="button"
+                      onClick={finalizeTwoStageBlockUser}
+                      style={{ flex: 2, padding: '10px', background: '#dc2626', color: '#fff', border: 'none', borderRadius: '10px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer' }}
+                    >
+                      ブロックを確定する 🚫
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+
         {editingSpot && (
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.72)', zIndex: 100006, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', touchAction: 'pan-y' }}>
             <div className="scrollable-content" style={{ background: '#ffffff', color: '#0f172a', borderRadius: '22px', maxWidth: '410px', width: '100%', maxHeight: '85vh', overflowY: 'auto', padding: '20px', paddingBottom: 'calc(36px + env(safe-area-inset-bottom, 0px))', boxShadow: '0 24px 60px rgba(0,0,0,0.35)', boxSizing: 'border-box' }}>
@@ -4970,7 +5282,7 @@ export default function WapApp() {
                 style={{ width: '100%', padding: '9px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '15px', marginBottom: '10px', boxSizing: 'border-box' }}
               />
 
-              <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b', display: 'block', marginBottom: '4px' }}>思い出・メモ (#タグ)</label>
+              <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b', display: 'block', marginBottom: '4px' }}>キャプション・思い出メモ (#タグ)</label>
               <textarea
                 rows={3}
                 value={editDescription}
@@ -5498,7 +5810,7 @@ export default function WapApp() {
                     <input
                       type="text"
                       maxLength={20}
-                      placeholder="例: takumi_travel（他と被らない名前）"
+                      placeholder="例: wap_travel（他と被らない名前）"
                       value={userName}
                       onChange={(e) => setUserName(e.target.value)}
                       style={{
@@ -6328,6 +6640,8 @@ export default function WapApp() {
                   const distBadge = getSpotDistanceBadgeText(spot);
                   const inlineDraft = inlineCommentDrafts[spot.id] || '';
                   const latestComments = visibleComments.slice(-2);
+                  const authorBadgeText = getSpotAuthorBadgeLabel(spot);
+                  const authorHandleText = getSpotAuthorHandleLabel(spot);
 
                   return (
                     <div
@@ -6357,16 +6671,60 @@ export default function WapApp() {
                             loading="lazy"
                           />
                         )}
-                        <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(to top, rgba(0,0,0,0.9) 0%, transparent 55%, rgba(0,0,0,0.3) 100%)', pointerEvents: 'none' }}></div>
+                        <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(to top, rgba(0,0,0,0.9) 0%, transparent 55%, rgba(0,0,0,0.35) 100%)', pointerEvents: 'none' }}></div>
+                      </div>
+
+                      {/* 投稿左上の投稿者アイコン・ユーザーネーム・バッジ表示 */}
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        style={{
+                          position: 'absolute',
+                          top: '14px',
+                          left: '14px',
+                          zIndex: 25,
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '8px',
+                          background: 'rgba(15,23,42,0.72)',
+                          backdropFilter: 'blur(8px)',
+                          padding: '6px 10px',
+                          borderRadius: '20px',
+                          border: '1px solid rgba(255,255,255,0.2)',
+                          color: '#fff',
+                          maxWidth: 'calc(100% - 120px)',
+                          pointerEvents: 'auto',
+                        }}
+                      >
+                        <div
+                          style={{
+                            width: '28px',
+                            height: '28px',
+                            borderRadius: '50%',
+                            background: spot.userAvatar ? `url(${spot.userAvatar}) center/cover` : PIN_BLUE_COLOR,
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            fontWeight: 'bold',
+                            fontSize: '12px',
+                            flexShrink: 0,
+                            border: '1.5px solid #ffffff',
+                          }}
+                        >
+                          {!spot.userAvatar && (spot.userName || 'T').charAt(0)}
+                        </div>
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontSize: '12px', fontWeight: '900', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                            {authorHandleText}
+                          </div>
+                          <div style={{ fontSize: '10px', fontWeight: 'bold', color: '#bae6fd', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                            {authorBadgeText}
+                          </div>
+                        </div>
                       </div>
 
                       <div style={{ position: 'absolute', bottom: '92px', left: '14px', right: '76px', color: '#fff', pointerEvents: 'auto', touchAction: 'manipulation' }} onClick={(e) => e.stopPropagation()}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px', flexWrap: 'wrap' }}>
-                          <div style={{ width: '34px', height: '34px', borderRadius: '50%', background: PIN_BLUE_COLOR, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'bold' }}>
-                            {spot.userName.charAt(0)}
-                          </div>
                           <div>
-                            <div style={{ fontSize: '13px', fontWeight: 'bold' }}>{spot.userName}</div>
                             <div style={{ fontSize: '10px', color: '#cbd5e1' }}>
                               📍 {spot.cityName} ・ 撮影: {getSpotPhotoDateKey(spot)}
                               {distBadge ? ` (${distBadge})` : ''}
@@ -6384,7 +6742,7 @@ export default function WapApp() {
                               {spot.userId !== 'user-official' && (
                                 <button
                                   type="button"
-                                  onClick={() => handleBlockUser(spot.userId)}
+                                  onClick={() => startTwoStageBlockUser(spot.userId, spot.userName)}
                                   style={{ background: 'rgba(15,23,42,0.75)', color: '#e2e8f0', border: '1px solid rgba(148,163,184,0.45)', borderRadius: '8px', padding: '3px 8px', fontSize: '10px', fontWeight: 'bold', cursor: 'pointer' }}
                                 >
                                   🚫 ブロック
@@ -6394,16 +6752,32 @@ export default function WapApp() {
                           )}
                         </div>
                         <h3 style={{ margin: '0 0 3px 0', fontSize: '15px', fontWeight: 'bold' }}>{spot.title}</h3>
-                        <p style={{ margin: '0 0 6px 0', fontSize: '12px', color: '#e2e8f0', lineHeight: '1.35' }}>{spot.description}</p>
+                        {spot.description && (
+                          <p style={{ margin: '0 0 6px 0', fontSize: '12px', color: '#e2e8f0', lineHeight: '1.35' }}>{spot.description}</p>
+                        )}
 
                         <div style={{ background: 'rgba(255,255,255,0.95)', color: '#0f172a', borderRadius: '14px', padding: '8px 10px', boxShadow: '0 6px 20px rgba(0,0,0,0.35)' }}>
                           {latestComments.length > 0 && (
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', marginBottom: '6px' }}>
-                              {latestComments.map((c) => (
-                                <div key={c.id} style={{ fontSize: '11px', color: '#1e293b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                  <b>{c.userName}:</b> {c.text}
-                                </div>
-                              ))}
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginBottom: '6px' }}>
+                              {latestComments.map((c) => {
+                                const cNick = getCommentDisplayName(c, spot);
+                                const isAuthor = isAuthorOfSpot(c, spot);
+                                return (
+                                  <div key={c.id} style={{ fontSize: '11px', color: '#1e293b' }}>
+                                    {isAuthor && (
+                                      <div style={{ fontSize: '9px', fontWeight: '900', color: PIN_BLUE_COLOR, lineHeight: '1.1' }}>
+                                        投稿者
+                                      </div>
+                                    )}
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '5px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                      <span style={{ width: '16px', height: '16px', borderRadius: '50%', background: c.userAvatar ? `url(${c.userAvatar}) center/cover` : PIN_BLUE_COLOR, color: '#fff', fontSize: '9px', fontWeight: 'bold', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                                        {!c.userAvatar && cNick.charAt(0)}
+                                      </span>
+                                      <b>{cNick}:</b> {c.text}
+                                    </div>
+                                  </div>
+                                );
+                              })}
                             </div>
                           )}
                           <form
@@ -6465,14 +6839,21 @@ export default function WapApp() {
                               {visibleComments.length > 0 ? (
                                 visibleComments.map(c => {
                                   const isMyComment = (c.userId && myOwnerIds.has(c.userId)) || c.userName === userName || c.userName === nickname;
+                                  const cNick = getCommentDisplayName(c, spot);
+                                  const isAuthor = isAuthorOfSpot(c, spot);
                                   return (
                                     <div key={c.id} style={{ display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
-                                      <div style={{ width: '32px', height: '32px', borderRadius: '50%', background: PIN_BLUE_COLOR, color: '#fff', fontSize: '13px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'bold', flexShrink: 0 }}>
-                                        {c.userName.charAt(0)}
+                                      <div style={{ width: '32px', height: '32px', borderRadius: '50%', background: c.userAvatar ? `url(${c.userAvatar}) center/cover` : PIN_BLUE_COLOR, color: '#fff', fontSize: '13px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'bold', flexShrink: 0, overflow: 'hidden' }}>
+                                        {!c.userAvatar && cNick.charAt(0)}
                                       </div>
                                       <div style={{ flex: 1, minWidth: 0 }}>
+                                        {isAuthor && (
+                                          <div style={{ fontSize: '10px', fontWeight: '900', color: PIN_BLUE_COLOR, marginBottom: '1px' }}>
+                                            投稿者
+                                          </div>
+                                        )}
                                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', marginBottom: '2px' }}>
-                                          <span style={{ fontSize: '12px', fontWeight: 'bold', color: '#64748b' }}>{c.userName}</span>
+                                          <span style={{ fontSize: '12px', fontWeight: 'bold', color: '#334155' }}>{cNick}</span>
                                           {!isMyComment && (
                                             <div style={{ display: 'flex', gap: '4px', flexShrink: 0 }}>
                                               <button
@@ -6484,7 +6865,7 @@ export default function WapApp() {
                                               </button>
                                               <button
                                                 type="button"
-                                                onClick={() => handleBlockUser(c.userId || c.userName)}
+                                                onClick={() => startTwoStageBlockUser(c.userId || c.userName, cNick)}
                                                 style={{ background: '#f1f5f9', color: '#475569', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '2px 6px', fontSize: '10px', fontWeight: 'bold', cursor: 'pointer' }}
                                               >
                                                 🚫 ブロック
@@ -7326,7 +7707,7 @@ export default function WapApp() {
                     </button>
                     {selectedSpot.userId !== 'user-official' && (
                       <button
-                        onClick={() => handleBlockUser(selectedSpot.userId)}
+                        onClick={() => startTwoStageBlockUser(selectedSpot.userId, selectedSpot.userName)}
                         style={{ background: '#f1f5f9', color: '#64748b', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '4px 8px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}
                       >
                         {t('blockUser')}
@@ -7375,6 +7756,52 @@ export default function WapApp() {
                     />
                   );
                 })()}
+
+                {/* 詳細画面左上の投稿者アイコン・ユーザーネーム・バッジ表示 */}
+                <div
+                  style={{
+                    position: 'absolute',
+                    top: '12px',
+                    left: '12px',
+                    zIndex: 15,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '8px',
+                    background: 'rgba(15,23,42,0.75)',
+                    backdropFilter: 'blur(8px)',
+                    padding: '6px 10px',
+                    borderRadius: '20px',
+                    border: '1px solid rgba(255,255,255,0.2)',
+                    color: '#fff',
+                    maxWidth: 'calc(100% - 24px)',
+                  }}
+                >
+                  <div
+                    style={{
+                      width: '28px',
+                      height: '28px',
+                      borderRadius: '50%',
+                      background: selectedSpot.userAvatar ? `url(${selectedSpot.userAvatar}) center/cover` : PIN_BLUE_COLOR,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      fontWeight: 'bold',
+                      fontSize: '12px',
+                      flexShrink: 0,
+                      border: '1.5px solid #ffffff',
+                    }}
+                  >
+                    {!selectedSpot.userAvatar && (selectedSpot.userName || 'T').charAt(0)}
+                  </div>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: '12px', fontWeight: '900', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {getSpotAuthorHandleLabel(selectedSpot)}
+                    </div>
+                    <div style={{ fontSize: '10px', fontWeight: 'bold', color: '#bae6fd', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {getSpotAuthorBadgeLabel(selectedSpot)}
+                    </div>
+                  </div>
+                </div>
 
                 {selectedSpot.mediaList && selectedSpot.mediaList.length > 1 && (
                   <div style={{ position: 'absolute', bottom: '10px', background: 'rgba(0,0,0,0.6)', color: '#fff', padding: '4px 10px', borderRadius: '12px', fontSize: '11px', fontWeight: 'bold' }}>
@@ -7502,42 +7929,54 @@ export default function WapApp() {
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                         {visibleDetailComments.map((c) => {
                           const isMyComment = (c.userId && myOwnerIds.has(c.userId)) || c.userName === userName || c.userName === nickname;
+                          const cNick = getCommentDisplayName(c, selectedSpot);
+                          const isAuthor = isAuthorOfSpot(c, selectedSpot);
                           return (
                             <div
                               key={c.id}
-                              style={{ background: replyTargetUser === c.userName ? '#e0f2fe' : '#f8fafc', padding: '10px 12px', borderRadius: '10px', border: '1px solid #e2e8f0' }}
+                              style={{ background: replyTargetUser === cNick ? '#e0f2fe' : '#f8fafc', padding: '10px 12px', borderRadius: '10px', border: '1px solid #e2e8f0', display: 'flex', gap: '10px', alignItems: 'flex-start' }}
                             >
-                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', marginBottom: '2px' }}>
-                                <span
-                                  onClick={() => setReplyTargetUser(c.userName)}
-                                  style={{ fontSize: '11px', fontWeight: 'bold', color: PIN_BLUE_COLOR, cursor: 'pointer' }}
-                                >
-                                  {c.userName} (タップして返信)
-                                </span>
-                                {!isMyComment && (
-                                  <div style={{ display: 'flex', gap: '4px' }}>
-                                    <button
-                                      type="button"
-                                      onClick={() => openReportModalForComment(selectedSpot.id, c)}
-                                      style={{ background: '#fef2f2', color: '#ef4444', border: '1px solid #fecaca', borderRadius: '6px', padding: '2px 6px', fontSize: '10px', fontWeight: 'bold', cursor: 'pointer' }}
-                                    >
-                                      🚨 通報
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => handleBlockUser(c.userId || c.userName)}
-                                      style={{ background: '#f1f5f9', color: '#475569', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '2px 6px', fontSize: '10px', fontWeight: 'bold', cursor: 'pointer' }}
-                                    >
-                                      🚫 ブロック
-                                    </button>
+                              <div style={{ width: '30px', height: '30px', borderRadius: '50%', background: c.userAvatar ? `url(${c.userAvatar}) center/cover` : PIN_BLUE_COLOR, color: '#fff', fontSize: '12px', fontWeight: 'bold', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, overflow: 'hidden' }}>
+                                {!c.userAvatar && cNick.charAt(0)}
+                              </div>
+                              <div style={{ flex: 1, minWidth: 0 }}>
+                                {isAuthor && (
+                                  <div style={{ fontSize: '10px', fontWeight: '900', color: PIN_BLUE_COLOR, marginBottom: '1px' }}>
+                                    投稿者
                                   </div>
                                 )}
-                              </div>
-                              <div
-                                onClick={() => setReplyTargetUser(c.userName)}
-                                style={{ fontSize: '12px', color: '#334155', cursor: 'pointer' }}
-                              >
-                                {c.text}
+                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', marginBottom: '2px' }}>
+                                  <span
+                                    onClick={() => setReplyTargetUser(cNick)}
+                                    style={{ fontSize: '11px', fontWeight: 'bold', color: PIN_BLUE_COLOR, cursor: 'pointer' }}
+                                  >
+                                    {cNick} (タップして返信)
+                                  </span>
+                                  {!isMyComment && (
+                                    <div style={{ display: 'flex', gap: '4px' }}>
+                                      <button
+                                        type="button"
+                                        onClick={() => openReportModalForComment(selectedSpot.id, c)}
+                                        style={{ background: '#fef2f2', color: '#ef4444', border: '1px solid #fecaca', borderRadius: '6px', padding: '2px 6px', fontSize: '10px', fontWeight: 'bold', cursor: 'pointer' }}
+                                      >
+                                        🚨 通報
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => startTwoStageBlockUser(c.userId || c.userName, cNick)}
+                                        style={{ background: '#f1f5f9', color: '#475569', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '2px 6px', fontSize: '10px', fontWeight: 'bold', cursor: 'pointer' }}
+                                      >
+                                        🚫 ブロック
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+                                <div
+                                  onClick={() => setReplyTargetUser(cNick)}
+                                  style={{ fontSize: '12px', color: '#334155', cursor: 'pointer' }}
+                                >
+                                  {c.text}
+                                </div>
                               </div>
                             </div>
                           );
@@ -7901,7 +8340,7 @@ export default function WapApp() {
                     </div>
                   </div>
 
-                  <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b' }}>スポット名（タイトル）</label>
+                  <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b' }}>スポット名（タイトル・必須）</label>
                   <input
                     type="text"
                     placeholder="例: 絶景の展望台カフェ"
@@ -7913,10 +8352,10 @@ export default function WapApp() {
                     style={{ width: '100%', padding: '8px 10px', marginTop: '3px', marginBottom: '10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '16px', touchAction: 'manipulation', boxSizing: 'border-box' }}
                   />
 
-                  <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b' }}>思い出・メモ (#タグ)</label>
+                  <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b' }}>キャプション・思い出メモ (#タグ)</label>
                   <textarea
                     rows={2}
-                    placeholder="思い出や感想を自由に入力 (#絶景)"
+                    placeholder="スポット名とは別の思い出や感想を自由に入力 (#絶景)"
                     value={pendingUploads[currentUploadIndex].description}
                     onChange={(e) => {
                       const val = e.target.value;
@@ -7998,3 +8437,5 @@ export default function WapApp() {
     </>
   );
 }
+
+```
