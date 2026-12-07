@@ -36,7 +36,7 @@ function parseFriendQrPayload(decodedText: string): {
   name: string;
   userId: string;
 } {
-  const trimmed = (decodedText || '').trim();
+  const trimmed = (decodedText || '').trim().normalize('NFKC');
   let rawCode = trimmed;
   let name = '';
   let userId = '';
@@ -59,6 +59,36 @@ function parseFriendQrPayload(decodedText: string): {
     name: name.trim(),
     userId: userId.trim(),
   };
+}
+
+async function decodeQrFromImageFile(file: File): Promise<string> {
+  if (typeof window !== 'undefined' && 'BarcodeDetector' in window) {
+    try {
+      const detector = new (window as any).BarcodeDetector({ formats: ['qr_code'] });
+      const bitmap = await createImageBitmap(file);
+      const barcodes = await detector.detect(bitmap);
+      if (Array.isArray(barcodes) && barcodes.length > 0 && barcodes[0].rawValue) {
+        return String(barcodes[0].rawValue);
+      }
+    } catch {}
+  }
+
+  const tempId = `temp-file-scanner-${Date.now()}`;
+  const tempDiv = document.createElement('div');
+  tempDiv.id = tempId;
+  tempDiv.style.display = 'none';
+  document.body.appendChild(tempDiv);
+  try {
+    const { Html5Qrcode } = await import('html5-qrcode');
+    const html5QrCode = new Html5Qrcode(tempId);
+    const decodedText = await html5QrCode.scanFile(file, false);
+    try { html5QrCode.clear(); } catch {}
+    return decodedText;
+  } finally {
+    if (tempDiv.parentNode) {
+      tempDiv.parentNode.removeChild(tempDiv);
+    }
+  }
 }
 
 function createCustomSpotPlaceholder(label = 'WAP', isVideo = false): string {
@@ -121,6 +151,19 @@ export const BLOCK_REASONS = [
 ] as const;
 
 export type BlockReasonId = (typeof BLOCK_REASONS)[number]['id'];
+
+export type NotificationKind = 'like' | 'comment' | 'friend_request' | 'mention' | 'action';
+
+export interface AppNotificationItem {
+  id: string;
+  kind: NotificationKind;
+  title: string;
+  body: string;
+  actorName: string;
+  targetSpotId?: string;
+  createdAt: string;
+  read: boolean;
+}
 
 function formatZeroPaddedDate(date: Date): string {
   const y = date.getFullYear();
@@ -1526,6 +1569,7 @@ function spotToSupabaseRow(spot: Spot) {
     report_count: Number(spot.reportCount || 0),
   };
 }
+
 // ==========================================
 // 2. タイムライン動画専用プレイヤー
 // ==========================================
@@ -1663,8 +1707,8 @@ const TimelineAutoVideo = ({
         title={isMuted ? '音声をオンにする' : 'ミュートにする'}
         style={{
           position: 'absolute',
-          top: '60px',
-          right: '16px',
+          top: '14px',
+          right: '64px',
           zIndex: 20,
           background: 'rgba(15,23,42,0.72)',
           color: '#ffffff',
@@ -2116,6 +2160,39 @@ export default function WapApp() {
   const [userBio, setUserBio] = useState<string>('世界中を旅して記録中 🌏✈️');
   const [userAvatar, setUserAvatar] = useState<string>('');
 
+  // 通知オンオフ & 通知一覧＆通知センターモーダル
+  const [notificationsEnabled, setNotificationsEnabled] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const saved = localStorage.getItem('wap_notifications_enabled_v1');
+        if (saved !== null) return saved === 'true';
+      } catch {}
+    }
+    return true;
+  });
+  const [notificationsList, setNotificationsList] = useState<AppNotificationItem[]>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const saved = localStorage.getItem('wap_notifications_list_v1');
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed)) return parsed;
+        }
+      } catch {}
+    }
+    return [];
+  });
+  const [isNotificationsOpen, setIsNotificationsOpen] = useState<boolean>(false);
+
+  // フルスクリーン画像/動画ビューア用ステート
+  const [fullscreenMediaInfo, setFullscreenMediaInfo] = useState<{
+    items: MediaItem[];
+    index: number;
+    title: string;
+  } | null>(null);
+  const fullscreenSwipeStartXRef = useRef<number | null>(null);
+  const detailSwipeStartXRef = useRef<number | null>(null);
+
   const [eulaChecked, setEulaChecked] = useState<boolean>(false);
   const [hasScrolledToBottom, setHasScrolledToBottom] = useState<boolean>(false);
 
@@ -2311,6 +2388,11 @@ export default function WapApp() {
     return (nickname || '').trim() || (userName || '').trim() || 'traveler';
   }, [nickname, userName]);
 
+  const unreadNotificationCount = useMemo(
+    () => notificationsList.filter((n) => !n.read).length,
+    [notificationsList]
+  );
+
   const nowDateObj = useMemo(() => new Date(), []);
   const currentActualYear = nowDateObj.getFullYear();
   const currentActualMonth = nowDateObj.getMonth() + 1;
@@ -2424,7 +2506,7 @@ export default function WapApp() {
 
       const isMyPost =
         myOwnerIds.has(s.userId) ||
-        (Boolean(userName) && s.userName === userName) ||
+        (Boolean(userName) && (s.userHandle === userName || s.userName === userName)) ||
         (Boolean(nickname) && s.userName === nickname);
 
       if (displayScope === 'friends') {
@@ -2498,7 +2580,7 @@ export default function WapApp() {
         if (deletedSpotIds.includes(s.id) || deletedUserIds.includes(s.userId)) return false;
         return (
           myOwnerIds.has(s.userId) ||
-          (Boolean(userName) && s.userName === userName) ||
+          (Boolean(userName) && (s.userHandle === userName || s.userName === userName)) ||
           (Boolean(nickname) && s.userName === nickname)
         );
       }),
@@ -2599,6 +2681,7 @@ export default function WapApp() {
     [userName, spots, friendsList, myOwnerIds, remoteTakenUserNames, myFriendCode]
   );
 
+  // --- 関数定義 ---
   const t = (key: string) => dict[key] || DICTIONARIES.ja[key] || key;
 
   const isMyOwnedSpot = (s: Spot) => {
@@ -2609,22 +2692,44 @@ export default function WapApp() {
     );
   };
 
+  // アバター変更時に自分の過去投稿・コメントのアイコンも即時反映するヘルパー
+  const getSpotAvatarSrc = (spot: Spot): string => {
+    if (isMyOwnedSpot(spot)) {
+      return userAvatar || spot.userAvatar || '';
+    }
+    return spot.userAvatar || '';
+  };
+
+  const getCommentAvatarSrc = (comment: CommentItem): string => {
+    const isSelf =
+      (comment.userId && myOwnerIds.has(comment.userId)) ||
+      (Boolean(userName) && comment.userName === userName) ||
+      (Boolean(nickname) && comment.userName === nickname);
+    if (isSelf) {
+      return userAvatar || comment.userAvatar || '';
+    }
+    return comment.userAvatar || '';
+  };
+
   const getSpotAuthorHandleLabel = (spot: Spot): string => {
+    if (isMyOwnedSpot(spot) && userName.trim()) return `@${userName.trim()}`;
     const rawHandle = (spot.userHandle || '').trim();
     if (rawHandle) return `@${rawHandle}`;
-    if (isMyOwnedSpot(spot) && userName.trim()) return `@${userName.trim()}`;
     return `@${(spot.userName || 'traveler').trim()}`;
   };
 
   const getSpotAuthorBadgeLabel = (spot: Spot): string => {
     if (spot.isOfficial) return '👑 公式ガイド';
-    if (spot.userBadge) return spot.userBadge;
     if (isMyOwnedSpot(spot)) return userRank.title;
+    if (spot.userBadge) return spot.userBadge;
     return '🎒 トラベラー';
   };
 
   const getCommentDisplayName = (c: CommentItem, spot: Spot): string => {
-    const isSelf = (c.userId && myOwnerIds.has(c.userId)) || (Boolean(userName) && c.userName === userName) || (Boolean(nickname) && c.userName === nickname);
+    const isSelf =
+      (c.userId && myOwnerIds.has(c.userId)) ||
+      (Boolean(userName) && c.userName === userName) ||
+      (Boolean(nickname) && c.userName === nickname);
     if (isSelf) return displayName;
     if (c.nickname && c.nickname.trim()) return c.nickname.trim();
     if (c.userId && c.userId === spot.userId && spot.userName) return spot.userName;
@@ -2633,7 +2738,13 @@ export default function WapApp() {
 
   const isAuthorOfSpot = (c: CommentItem, spot: Spot): boolean => {
     if (c.userId && spot.userId && c.userId === spot.userId) return true;
-    if (isMyOwnedSpot(spot) && ((c.userId && myOwnerIds.has(c.userId)) || c.userName === displayName || (Boolean(userName) && c.userName === userName))) {
+    if (
+      isMyOwnedSpot(spot) &&
+      ((c.userId && myOwnerIds.has(c.userId)) ||
+        c.userName === displayName ||
+        (Boolean(nickname) && c.userName === nickname) ||
+        (Boolean(userName) && c.userName === userName))
+    ) {
       return true;
     }
     return false;
@@ -2679,6 +2790,58 @@ export default function WapApp() {
       setWarningMessage(null);
       warningTimerRef.current = null;
     }, 3200);
+  };
+
+  // 通知追加（いいね・コメント・フレンド申請・メンション・その他アクション）
+  const pushAppNotification = (
+    kind: NotificationKind,
+    title: string,
+    body: string,
+    actorName: string,
+    targetSpotId?: string
+  ) => {
+    if (!notificationsEnabled) return;
+    const item: AppNotificationItem = {
+      id: `notif_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+      kind,
+      title,
+      body,
+      actorName,
+      targetSpotId,
+      createdAt: formatZeroPaddedDate(new Date()),
+      read: false,
+    };
+    setNotificationsList((prev) => {
+      const next = [item, ...prev].slice(0, 50);
+      try {
+        localStorage.setItem('wap_notifications_list_v1', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+    showToast(`🔔 ${title}: ${body}`);
+  };
+
+  const getSpotMediaItems = (spot: Spot): MediaItem[] => {
+    if (spot.mediaList && spot.mediaList.length > 0) {
+      return spot.mediaList;
+    }
+    return [
+      {
+        fileUrl: spot.fileUrl,
+        thumbUrl: spot.thumbUrl || spot.fileUrl,
+        fileType: spot.fileType,
+        fileName: spot.fileName || 'media',
+        title: spot.title,
+        description: spot.description,
+        createdAt: spot.createdAt,
+      },
+    ];
+  };
+
+  const openFullscreenMedia = (items: MediaItem[], startIndex: number, title: string) => {
+    if (!items || items.length === 0) return;
+    const clampedIdx = Math.max(0, Math.min(items.length - 1, startIndex));
+    setFullscreenMediaInfo({ items, index: clampedIdx, title });
   };
 
   const handleSelectLanguageWithNotice = (nextLangCode: string) => {
@@ -2912,11 +3075,20 @@ export default function WapApp() {
           });
         });
 
+        // DBにあるフレンド関係と同期（相手側で消去・拒否されたものは除外）
         setFriendsList((prev) => {
+          const validKeys = new Set<string>();
+          mapped.forEach((f) => {
+            const key = normalizeFriendCode(f.friendCode) || f.userId || f.name;
+            if (key) validKeys.add(key);
+          });
+
           const byKey = new Map<string, FriendUser>();
           prev.forEach((f) => {
             const key = normalizeFriendCode(f.friendCode) || f.userId || f.name;
-            byKey.set(key, f);
+            if (key && validKeys.has(key)) {
+              byKey.set(key, f);
+            }
           });
           mapped.forEach((f) => {
             const key = normalizeFriendCode(f.friendCode) || f.userId || f.name;
@@ -2938,7 +3110,7 @@ export default function WapApp() {
                 userName: f.userName || existing.userName,
                 status: chosenStatus,
               });
-            } else {
+            } else if (key) {
               byKey.set(key, f);
             }
           });
@@ -3271,6 +3443,13 @@ export default function WapApp() {
         },
       ]);
 
+      pushAppNotification(
+        'friend_request',
+        'フレンド申請を送信',
+        `${targetUserName}（${normalizedCode}）へフレンド申請を送りました`,
+        displayName
+      );
+
       setManualFriendCodeInput('');
       setIsScanQrOpen(false);
       showToast(`📨 ${targetUserName}（${normalizedCode}）へフレンド申請を送りました！相手の承認をお待ちください`);
@@ -3279,16 +3458,24 @@ export default function WapApp() {
     }
   };
 
-  const findMatchingFriendRowIds = async (target: FriendUser): Promise<string[]> => {
+  // 双方向（自分・相手の両方のレコード）を確実に特定して返すヘルパー
+  const findBothSidesFriendRowIds = async (target: FriendUser): Promise<string[]> => {
     const ids = new Set<string>();
     if (target.id) ids.add(target.id);
-    if (!supabase) return Array.from(ids);
-
     const normTargetCode = normalizeFriendCode(target.friendCode);
     const normMyCode = normalizeFriendCode(myFriendCode);
 
+    if (normTargetCode && currentUserId) {
+      ids.add(`${currentUserId}_${normTargetCode}`);
+    }
+    if (normMyCode && (target.userId || normTargetCode)) {
+      ids.add(`${target.userId || normTargetCode}_${normMyCode}`);
+    }
+
+    if (!supabase) return Array.from(ids);
+
     try {
-      const { data, error } = await supabase.from('friends').select('*').limit(400);
+      const { data, error } = await supabase.from('friends').select('*').limit(500);
       if (!error && Array.isArray(data)) {
         data.forEach((row: any) => {
           const rowId = String(row.id || '');
@@ -3298,16 +3485,16 @@ export default function WapApp() {
           const rOwnerCode = normalizeFriendCode(String(row.owner_friend_code || ''));
           const rFriendCode = normalizeFriendCode(String(row.friend_code || ''));
 
-          const matchesPair =
-            (normTargetCode && (rOwnerCode === normTargetCode || rFriendCode === normTargetCode)) ||
-            (target.userId && (rOwnerId === target.userId || rFriendId === target.userId));
-
           const involvesMe =
             rOwnerId === currentUserId ||
             rFriendId === currentUserId ||
             (normMyCode && (rOwnerCode === normMyCode || rFriendCode === normMyCode));
 
-          if ((matchesPair && involvesMe) || rowId === target.id) {
+          const involvesTarget =
+            (normTargetCode && (rOwnerCode === normTargetCode || rFriendCode === normTargetCode)) ||
+            (target.userId && (rOwnerId === target.userId || rFriendId === target.userId));
+
+          if ((involvesMe && involvesTarget) || rowId === target.id) {
             ids.add(rowId);
           }
         });
@@ -3319,7 +3506,7 @@ export default function WapApp() {
 
   const handleApproveFriendRequest = async (target: FriendUser) => {
     const normalizedCode = normalizeFriendCode(target.friendCode);
-    const rowIds = await findMatchingFriendRowIds(target);
+    const rowIds = await findBothSidesFriendRowIds(target);
 
     if (supabase && rowIds.length > 0) {
       for (const id of rowIds) {
@@ -3339,6 +3526,13 @@ export default function WapApp() {
       )
     );
 
+    pushAppNotification(
+      'friend_request',
+      'フレンド承認完了',
+      `${target.name}さんとフレンドになりました！`,
+      target.name
+    );
+
     showToast(`🎉 ${target.name}さんのフレンド申請を承認しました！🤝`);
   };
 
@@ -3349,7 +3543,7 @@ export default function WapApp() {
     if (!window.confirm(confirmMsg)) return;
 
     const normalizedCode = normalizeFriendCode(target.friendCode);
-    const rowIds = await findMatchingFriendRowIds(target);
+    const rowIds = await findBothSidesFriendRowIds(target);
 
     if (supabase && rowIds.length > 0) {
       for (const id of rowIds) {
@@ -3377,7 +3571,7 @@ export default function WapApp() {
     if (!confirmed) return;
 
     const normalizedCode = normalizeFriendCode(target.friendCode);
-    const rowIds = await findMatchingFriendRowIds(target);
+    const rowIds = await findBothSidesFriendRowIds(target);
 
     if (supabase && rowIds.length > 0) {
       for (const id of rowIds) {
@@ -3397,6 +3591,13 @@ export default function WapApp() {
     if (selectedFriend && (selectedFriend.id === target.id || normalizeFriendCode(selectedFriend.friendCode) === normalizedCode)) {
       setSelectedFriend(null);
     }
+
+    pushAppNotification(
+      'action',
+      'フレンド解除',
+      `${target.name}さんをフレンドから消去しました`,
+      target.name
+    );
 
     showToast(`🗑️ ${target.name}さんをフレンドから消去しました`);
   };
@@ -3978,12 +4179,14 @@ export default function WapApp() {
 
   const handleToggleLike = (spotId: string) => {
     const isLiked = likedSpotIds.includes(spotId);
+    const targetSpotObj = spots.find((s) => s.id === spotId);
     let updatedTarget: Spot | null = null;
     if (isLiked) {
       setLikedSpotIds(prev => prev.filter(id => id !== spotId));
       setSpots(prev => prev.map(s => {
         if (s.id === spotId) {
           updatedTarget = { ...s, savedCount: Math.max(0, s.savedCount - 1) };
+          if (selectedSpot?.id === spotId) setSelectedSpot(updatedTarget);
           return updatedTarget;
         }
         return s;
@@ -3994,10 +4197,20 @@ export default function WapApp() {
       setSpots(prev => prev.map(s => {
         if (s.id === spotId) {
           updatedTarget = { ...s, savedCount: s.savedCount + 1 };
+          if (selectedSpot?.id === spotId) setSelectedSpot(updatedTarget);
           return updatedTarget;
         }
         return s;
       }));
+      if (targetSpotObj) {
+        pushAppNotification(
+          'like',
+          'いいね通知',
+          `${displayName}さんが「${targetSpotObj.title}」にいいねしました`,
+          displayName,
+          spotId
+        );
+      }
       showToast('❤️ いいねしました！');
     }
     if (updatedTarget) {
@@ -4191,6 +4404,7 @@ export default function WapApp() {
     }
 
     const commentTextFinal = replyTargetUser ? `@${replyTargetUser} ${trimmedText}` : trimmedText;
+    const targetSpotObj = spots.find((s) => s.id === spotId);
 
     const newComment: CommentItem = {
       id: 'com-' + nowMs,
@@ -4224,6 +4438,26 @@ export default function WapApp() {
     if (updatedTarget) {
       syncSpotToSupabase(updatedTarget);
     }
+
+    const hasMention = /@[^\s@]+/.test(commentTextFinal);
+    if (hasMention) {
+      pushAppNotification(
+        'mention',
+        'メンション通知',
+        `${displayName}さんがメンションしました: ${commentTextFinal}`,
+        displayName,
+        spotId
+      );
+    } else if (targetSpotObj) {
+      pushAppNotification(
+        'comment',
+        'コメント通知',
+        `${displayName}さんが「${targetSpotObj.title}」にコメント: ${commentTextFinal}`,
+        displayName,
+        spotId
+      );
+    }
+
     if (isInlineTimeline) {
       setInlineCommentDrafts((prev) => ({ ...prev, [spotId]: '' }));
     } else {
@@ -4714,6 +4948,69 @@ export default function WapApp() {
     }
   };
 
+  // --- useEffect ---
+  useEffect(() => {
+    try {
+      localStorage.setItem('wap_notifications_enabled_v1', String(notificationsEnabled));
+    } catch {}
+  }, [notificationsEnabled]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('wap_notifications_list_v1', JSON.stringify(notificationsList));
+    } catch {}
+  }, [notificationsList]);
+
+  // 他のユーザーからの新しいいいね・コメント・メンション・フレンド申請を検知して通知生成
+  useEffect(() => {
+    if (!isClient || !notificationsEnabled) return;
+    mySpots.forEach((spot) => {
+      const cList = spot.comments || [];
+      cList.forEach((c) => {
+        const isSelf =
+          (c.userId && myOwnerIds.has(c.userId)) ||
+          (Boolean(userName) && c.userName === userName) ||
+          (Boolean(nickname) && c.userName === nickname);
+        if (isSelf) return;
+        const notifId = `remote_c_${c.id}`;
+        setNotificationsList((prev) => {
+          if (prev.some((n) => n.id === notifId)) return prev;
+          const isMention =
+            (Boolean(userName) && c.text.includes(`@${userName}`)) ||
+            (Boolean(nickname) && c.text.includes(`@${nickname}`));
+          const item: AppNotificationItem = {
+            id: notifId,
+            kind: isMention ? 'mention' : 'comment',
+            title: isMention ? 'メンション通知' : 'コメント通知',
+            body: `${c.nickname || c.userName}さんが「${spot.title}」にコメント: ${c.text}`,
+            actorName: c.nickname || c.userName,
+            targetSpotId: spot.id,
+            createdAt: c.createdAt || formatZeroPaddedDate(new Date()),
+            read: false,
+          };
+          return [item, ...prev].slice(0, 50);
+        });
+      });
+    });
+
+    receivedFriendRequests.forEach((req) => {
+      const notifId = `remote_fr_${req.id}`;
+      setNotificationsList((prev) => {
+        if (prev.some((n) => n.id === notifId)) return prev;
+        const item: AppNotificationItem = {
+          id: notifId,
+          kind: 'friend_request',
+          title: 'フレンド申請',
+          body: `${req.name}（${req.friendCode}）からフレンド申請が届いています`,
+          actorName: req.name,
+          createdAt: formatZeroPaddedDate(new Date()),
+          read: false,
+        };
+        return [item, ...prev].slice(0, 50);
+      });
+    });
+  }, [spots, receivedFriendRequests, isClient, notificationsEnabled, myOwnerIds, userName, nickname]);
+
   useEffect(() => {
     setActiveFilterSeason(currentCountrySeason);
   }, [currentCountrySeason]);
@@ -5042,7 +5339,29 @@ export default function WapApp() {
         <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" async></script>
       </head>
 
-      <div style={{ background: currentBackgroundColor, color: '#0f172a', height: '100dvh', maxHeight: '100dvh', width: '100vw', maxWidth: '100vw', display: 'flex', flexDirection: 'column', overflow: 'hidden', position: 'fixed', inset: 0, fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif', userSelect: 'none', WebkitUserSelect: 'none', touchAction: currentTab === 'map' ? 'auto' : 'pan-y', paddingTop: 'env(safe-area-inset-top, 0px)' }}>
+      {/* 長押し保存ポップアップ抑制のため WebkitTouchCallout: none を全体適用 */}
+      <div
+        onContextMenu={(e) => e.preventDefault()}
+        style={{
+          background: currentBackgroundColor,
+          color: '#0f172a',
+          height: '100dvh',
+          maxHeight: '100dvh',
+          width: '100vw',
+          maxWidth: '100vw',
+          display: 'flex',
+          flexDirection: 'column',
+          overflow: 'hidden',
+          position: 'fixed',
+          inset: 0,
+          fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+          userSelect: 'none',
+          WebkitUserSelect: 'none',
+          WebkitTouchCallout: 'none',
+          touchAction: currentTab === 'map' ? 'auto' : 'pan-y',
+          paddingTop: 'env(safe-area-inset-top, 0px)',
+        }}
+      >
         {warningMessage && (
           <div
             onClick={() => {
@@ -5074,6 +5393,260 @@ export default function WapApp() {
         {toastMessage && (
           <div style={{ position: 'fixed', top: 'calc(env(safe-area-inset-top, 0px) + 56px)', left: '50%', transform: 'translateX(-50%)', width: 'max-content', maxWidth: 'calc(100vw - 24px)', background: 'rgba(15,23,42,0.95)', color: '#fff', padding: '10px 18px', borderRadius: '30px', zIndex: 99999, fontSize: '12px', fontWeight: 'bold', textAlign: 'center', boxShadow: '0 8px 24px rgba(0,0,0,0.28)', backdropFilter: 'blur(6px)' }}>
             {toastMessage}
+          </div>
+        )}
+
+        {/* フルスクリーン画像・動画ビューア（右スワイプで複数メディア移動） */}
+        {fullscreenMediaInfo && (() => {
+          const curItem = fullscreenMediaInfo.items[fullscreenMediaInfo.index] || fullscreenMediaInfo.items[0];
+          const totalItems = fullscreenMediaInfo.items.length;
+          return (
+            <div
+              onTouchStart={(e) => {
+                if (e.touches.length === 1) {
+                  fullscreenSwipeStartXRef.current = e.touches[0].clientX;
+                }
+              }}
+              onTouchEnd={(e) => {
+                if (fullscreenSwipeStartXRef.current === null || totalItems <= 1) return;
+                const endX = e.changedTouches[0]?.clientX ?? fullscreenSwipeStartXRef.current;
+                const deltaX = endX - fullscreenSwipeStartXRef.current;
+                fullscreenSwipeStartXRef.current = null;
+                if (deltaX > 45) {
+                  setFullscreenMediaInfo((prev) =>
+                    prev
+                      ? { ...prev, index: (prev.index - 1 + totalItems) % totalItems }
+                      : null
+                  );
+                } else if (deltaX < -45) {
+                  setFullscreenMediaInfo((prev) =>
+                    prev ? { ...prev, index: (prev.index + 1) % totalItems } : null
+                  );
+                }
+              }}
+              style={{
+                position: 'fixed',
+                inset: 0,
+                background: '#000000',
+                zIndex: 100020,
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'center',
+                alignItems: 'center',
+                paddingTop: 'env(safe-area-inset-top, 0px)',
+                paddingBottom: 'env(safe-area-inset-bottom, 0px)',
+              }}
+            >
+              <div
+                style={{
+                  position: 'absolute',
+                  top: 'calc(env(safe-area-inset-top, 0px) + 14px)',
+                  left: '16px',
+                  right: '16px',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  zIndex: 10,
+                }}
+              >
+                <span style={{ color: '#ffffff', fontSize: '12px', fontWeight: 'bold', background: 'rgba(15,23,42,0.75)', padding: '6px 12px', borderRadius: '16px' }}>
+                  {fullscreenMediaInfo.title} {totalItems > 1 ? `(${fullscreenMediaInfo.index + 1}/${totalItems})` : ''}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setFullscreenMediaInfo(null)}
+                  style={{
+                    background: 'rgba(255,255,255,0.2)',
+                    color: '#ffffff',
+                    border: '1px solid rgba(255,255,255,0.35)',
+                    borderRadius: '20px',
+                    padding: '7px 14px',
+                    fontSize: '12px',
+                    fontWeight: '900',
+                    cursor: 'pointer',
+                  }}
+                >
+                  ✕ 閉じる
+                </button>
+              </div>
+
+              {curItem.fileType === 'video' ? (
+                <video
+                  src={curItem.fileUrl}
+                  poster={resolveMediaSrc(curItem.thumbUrl, '', fullscreenMediaInfo.title, true)}
+                  controls
+                  autoPlay
+                  loop
+                  playsInline
+                  style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                />
+              ) : (
+                <img
+                  src={resolveMediaSrc(curItem.fileUrl, curItem.thumbUrl, fullscreenMediaInfo.title, false)}
+                  alt={fullscreenMediaInfo.title}
+                  onError={(e) => {
+                    (e.currentTarget as HTMLImageElement).src = createCustomSpotPlaceholder(fullscreenMediaInfo.title, false);
+                  }}
+                  style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                />
+              )}
+
+              {totalItems > 1 && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    bottom: 'calc(env(safe-area-inset-bottom, 0px) + 22px)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '12px',
+                    background: 'rgba(15,23,42,0.8)',
+                    padding: '8px 16px',
+                    borderRadius: '24px',
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setFullscreenMediaInfo((prev) =>
+                        prev ? { ...prev, index: (prev.index - 1 + totalItems) % totalItems } : null
+                      )
+                    }
+                    style={{ background: 'transparent', color: '#fff', border: 'none', fontSize: '14px', fontWeight: 'bold', cursor: 'pointer' }}
+                  >
+                    ◀ 前へ
+                  </button>
+                  <span style={{ color: '#e2e8f0', fontSize: '11px', fontWeight: 'bold' }}>
+                    左右スワイプで切替
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setFullscreenMediaInfo((prev) =>
+                        prev ? { ...prev, index: (prev.index + 1) % totalItems } : null
+                      )
+                    }
+                    style={{ background: 'transparent', color: '#fff', border: 'none', fontSize: '14px', fontWeight: 'bold', cursor: 'pointer' }}
+                  >
+                    次へ ▶
+                  </button>
+                </div>
+              )}
+            </div>
+          );
+        })()}
+
+        {/* 通知センターモーダル */}
+        {isNotificationsOpen && (
+          <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.65)', zIndex: 100015, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', touchAction: 'manipulation' }}>
+            <div className="scrollable-content" style={{ background: '#ffffff', color: '#0f172a', borderRadius: '22px', maxWidth: '410px', width: '100%', maxHeight: '82vh', overflowY: 'auto', padding: '20px', boxShadow: '0 24px 60px rgba(0,0,0,0.35)', boxSizing: 'border-box' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '900', color: PIN_BLUE_COLOR }}>🔔 通知一覧</h3>
+                <button
+                  type="button"
+                  onClick={() => setIsNotificationsOpen(false)}
+                  style={{ background: 'transparent', border: 'none', fontSize: '16px', cursor: 'pointer', color: '#64748b' }}
+                >
+                  ✕
+                </button>
+              </div>
+
+              <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '10px 12px', marginBottom: '12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div>
+                  <div style={{ fontSize: '12px', fontWeight: '900' }}>通知のオン / オフ</div>
+                  <div style={{ fontSize: '10px', color: '#64748b' }}>コメント・いいね・フレンド申請・メンション</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNotificationsEnabled((prev) => !prev);
+                    showToast(!notificationsEnabled ? '🔔 通知をオンにしました' : '🔕 通知をオフにしました');
+                  }}
+                  style={{
+                    padding: '6px 12px',
+                    borderRadius: '16px',
+                    border: 'none',
+                    background: notificationsEnabled ? PIN_BLUE_COLOR : '#cbd5e1',
+                    color: '#ffffff',
+                    fontSize: '11px',
+                    fontWeight: '900',
+                    cursor: 'pointer',
+                  }}
+                >
+                  {notificationsEnabled ? 'ON' : 'OFF'}
+                </button>
+              </div>
+
+              {notificationsList.length > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginBottom: '10px' }}>
+                  <button
+                    type="button"
+                    onClick={() => setNotificationsList((prev) => prev.map((n) => ({ ...n, read: true })))}
+                    style={{ background: '#f1f5f9', color: '#0f172a', border: 'none', borderRadius: '8px', padding: '5px 10px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}
+                  >
+                    すべて既読
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNotificationsList([]);
+                      try { localStorage.removeItem('wap_notifications_list_v1'); } catch {}
+                    }}
+                    style={{ background: '#fef2f2', color: '#ef4444', border: '1px solid #fecaca', borderRadius: '8px', padding: '5px 10px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}
+                  >
+                    履歴消去
+                  </button>
+                </div>
+              )}
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                {notificationsList.map((n) => {
+                  const iconMap: Record<NotificationKind, string> = {
+                    like: '❤️',
+                    comment: '💬',
+                    friend_request: '🤝',
+                    mention: '📢',
+                    action: '✨',
+                  };
+                  return (
+                    <div
+                      key={n.id}
+                      onClick={() => {
+                        setNotificationsList((prev) =>
+                          prev.map((item) => (item.id === n.id ? { ...item, read: true } : item))
+                        );
+                        if (n.targetSpotId) {
+                          const found = spots.find((s) => s.id === n.targetSpotId);
+                          if (found) {
+                            setIsNotificationsOpen(false);
+                            handleOpenSpot(found);
+                          }
+                        }
+                      }}
+                      style={{
+                        background: n.read ? '#ffffff' : '#f0f9ff',
+                        border: `1px solid ${n.read ? '#e2e8f0' : '#bae6fd'}`,
+                        borderRadius: '12px',
+                        padding: '10px 12px',
+                        cursor: n.targetSpotId ? 'pointer' : 'default',
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '3px' }}>
+                        <span style={{ fontSize: '12px', fontWeight: '900', color: PIN_BLUE_COLOR }}>
+                          {iconMap[n.kind]} {n.title}
+                        </span>
+                        <span style={{ fontSize: '10px', color: '#94a3b8' }}>{n.createdAt}</span>
+                      </div>
+                      <div style={{ fontSize: '12px', color: '#0f172a', lineHeight: '1.4' }}>{n.body}</div>
+                    </div>
+                  );
+                })}
+                {notificationsList.length === 0 && (
+                  <div style={{ textAlign: 'center', padding: '28px', color: '#64748b', fontSize: '12px' }}>
+                    まだ通知はありません 📭
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
         )}
 
@@ -6046,10 +6619,10 @@ export default function WapApp() {
 
         {isMyQrOpen && (
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 9000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px' }}>
-            <div style={{ background: '#ffffff', color: '#0f172a', borderRadius: '24px', maxWidth: '340px', width: '100%', padding: '28px 20px', textAlign: 'center', boxShadow: '0 20px 50px rgba(0,0,0,0.3)' }}>
+            <div style={{ background: '#ffffff', color: '#0f172a', borderRadius: '24px', maxWidth: '340px', width: '100%', padding: '26px 20px', textAlign: 'center', boxShadow: '0 20px 50px rgba(0,0,0,0.3)' }}>
               <h3 style={{ margin: '0 0 6px 0', fontSize: '18px', fontWeight: '900', color: PIN_BLUE_COLOR }}>{t('myQrCode')}</h3>
-              <p style={{ margin: '0 0 16px 0', fontSize: '12px', color: '#64748b' }}>QRコードを読み取ってもらうか、専用フレンドコードで申請を送ってもらおう！（承認後にフレンドになります）</p>
-              <div style={{ width: '200px', height: '200px', margin: '0 auto 14px auto', background: '#ffffff', borderRadius: '16px', border: '2px solid #e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '10px', boxSizing: 'border-box', position: 'relative' }}>
+              <p style={{ margin: '0 0 14px 0', fontSize: '12px', color: '#64748b' }}>カメラで読み取るか、スクショ・画像保存して相手に送ろう！（承認後にフレンドになります）</p>
+              <div style={{ width: '210px', height: '210px', margin: '0 auto 14px auto', background: '#ffffff', borderRadius: '18px', border: `2px solid ${PIN_BLUE_COLOR}`, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '14px', boxSizing: 'border-box' }}>
                 <div
                   ref={(node) => {
                     if (!node) return;
@@ -6057,12 +6630,12 @@ export default function WapApp() {
                       if (!(window as any).QRCode) return false;
                       node.innerHTML = '';
                       new (window as any).QRCode(node, {
-                        text: `wap-friend://${myFriendCode}|${displayName}|${currentUserId}`,
-                        width: 170,
-                        height: 170,
+                        text: myFriendCode,
+                        width: 176,
+                        height: 176,
                         colorDark: '#0f172a',
                         colorLight: '#ffffff',
-                        correctLevel: (window as any).QRCode.CorrectLevel.H
+                        correctLevel: (window as any).QRCode.CorrectLevel.M
                       });
                       return true;
                     };
@@ -6070,25 +6643,23 @@ export default function WapApp() {
                       const retryTimer = setInterval(() => {
                         if (renderQr()) clearInterval(retryTimer);
                       }, 150);
-                      setTimeout(() => clearInterval(retryTimer), 3000);
+                      setTimeout(() => clearInterval(retryTimer), 4000);
                     }
                   }}
                   style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}
                 >
                   <div style={{ fontSize: '11px', color: '#64748b' }}>生成中...</div>
                 </div>
-                <div style={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', width: '36px', height: '36px', background: PIN_BLUE_COLOR, color: '#fff', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '11px', fontWeight: '900', border: '2px solid #fff', boxShadow: '0 2px 8px rgba(0,0,0,0.2)' }}>
-                  wap
-                </div>
               </div>
 
               <div style={{ background: '#f0f9ff', border: '1px solid #bae6fd', borderRadius: '12px', padding: '8px 12px', marginBottom: '14px' }}>
                 <div style={{ fontSize: '10px', color: '#64748b', fontWeight: 'bold' }}>あなたの専用フレンドコード</div>
-                <div style={{ fontSize: '15px', fontWeight: '900', color: PIN_BLUE_COLOR, letterSpacing: '0.06em' }}>{myFriendCode}</div>
+                <div style={{ fontSize: '16px', fontWeight: '900', color: PIN_BLUE_COLOR, letterSpacing: '0.06em' }}>{myFriendCode}</div>
               </div>
 
               <div style={{ display: 'flex', gap: '8px' }}>
                 <button
+                  type="button"
                   onClick={() => {
                     navigator.clipboard?.writeText(myFriendCode);
                     showToast(`📋 フレンドコード（${myFriendCode}）をコピーしました！`);
@@ -6098,6 +6669,7 @@ export default function WapApp() {
                   コードをコピー
                 </button>
                 <button
+                  type="button"
                   onClick={() => setIsMyQrOpen(false)}
                   style={{ flex: 1, padding: '10px', background: PIN_BLUE_COLOR, color: '#fff', border: 'none', borderRadius: '10px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer' }}
                 >
@@ -6134,23 +6706,12 @@ export default function WapApp() {
                     onChange={async (e) => {
                       if (e.target.files && e.target.files[0]) {
                         const file = e.target.files[0];
-                        const tempId = `temp-file-scanner-${Date.now()}`;
-                        const tempDiv = document.createElement('div');
-                        tempDiv.id = tempId;
-                        tempDiv.style.display = 'none';
-                        document.body.appendChild(tempDiv);
                         try {
-                          const { Html5Qrcode } = await import('html5-qrcode');
-                          const html5QrCode = new Html5Qrcode(tempId);
-                          const decodedText = await html5QrCode.scanFile(file, true);
-                          try { html5QrCode.clear(); } catch {}
+                          const decodedText = await decodeQrFromImageFile(file);
                           await handleAddFriendByCode(decodedText);
                         } catch {
-                          showWarning('⚠️ QRコードを検出できませんでした。別の画像をお試しください。');
+                          showWarning('⚠️ QRコードを検出できませんでした。明るい画像かフレンドコード手入力をお試しください。');
                         } finally {
-                          if (tempDiv.parentNode) {
-                            tempDiv.parentNode.removeChild(tempDiv);
-                          }
                           e.target.value = '';
                         }
                       }
@@ -6269,6 +6830,7 @@ export default function WapApp() {
             <div className="scrollable-content" style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '10px 12px', paddingBottom: 'calc(44px + env(safe-area-inset-bottom, 0px))', display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gridAutoRows: 'calc((100dvh - 156px) / 2)', gap: '10px', alignContent: 'start', touchAction: 'pan-y', WebkitOverflowScrolling: 'touch', boxSizing: 'border-box' }}>
               {sortedAndFilteredMultiPosts.map(spot => {
                 const thumbSrc = resolveSpotThumbnailSrc(spot);
+                const spotAvSrc = getSpotAvatarSrc(spot);
                 return (
                   <div
                     key={spot.id}
@@ -6296,8 +6858,8 @@ export default function WapApp() {
                     </div>
                     <div style={{ padding: '6px 10px', flexShrink: 0, background: '#ffffff' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '5px', marginBottom: '2px' }}>
-                        <div style={{ width: '16px', height: '16px', borderRadius: '50%', background: PIN_BLUE_COLOR, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '9px', fontWeight: 'bold', flexShrink: 0 }}>
-                          {spot.userName.charAt(0)}
+                        <div style={{ width: '16px', height: '16px', borderRadius: '50%', background: spotAvSrc ? `url(${spotAvSrc}) center/cover` : PIN_BLUE_COLOR, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '9px', fontWeight: 'bold', flexShrink: 0, overflow: 'hidden' }}>
+                          {!spotAvSrc && spot.userName.charAt(0)}
                         </div>
                         <span style={{ fontSize: '10px', fontWeight: 'bold', color: '#475569', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{spot.userName}</span>
                       </div>
@@ -6390,6 +6952,26 @@ export default function WapApp() {
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+            <button
+              type="button"
+              aria-label="通知一覧"
+              title="通知一覧"
+              onClick={() => setIsNotificationsOpen(true)}
+              style={{
+                width: '32px', height: '32px', minWidth: '32px', minHeight: '32px', borderRadius: '50%',
+                background: '#f1f5f9', color: '#0f172a', border: '1px solid #cbd5e1',
+                fontSize: '14px', fontWeight: 'bold', cursor: 'pointer',
+                display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, position: 'relative', touchAction: 'manipulation'
+              }}
+            >
+              <span>{notificationsEnabled ? '🔔' : '🔕'}</span>
+              {notificationsEnabled && unreadNotificationCount > 0 && (
+                <span style={{ position: 'absolute', top: '-3px', right: '-3px', background: '#ef4444', color: '#fff', borderRadius: '999px', padding: '1px 4px', fontSize: '9px', fontWeight: '900', lineHeight: '1.1' }}>
+                  {Math.min(99, unreadNotificationCount)}
+                </span>
+              )}
+            </button>
+
             <button
               type="button"
               aria-label="最新情報に更新"
@@ -6631,6 +7213,8 @@ export default function WapApp() {
                   const latestComments = visibleComments.slice(-2);
                   const authorBadgeText = getSpotAuthorBadgeLabel(spot);
                   const authorHandleText = getSpotAuthorHandleLabel(spot);
+                  const spotAvSrc = getSpotAvatarSrc(spot);
+                  const mediaItems = getSpotMediaItems(spot);
 
                   return (
                     <div
@@ -6640,7 +7224,71 @@ export default function WapApp() {
                       }}
                       style={{ width: '100%', height: 'calc(100dvh - 48px - env(safe-area-inset-top, 0px))', scrollSnapAlign: 'start', scrollSnapStop: 'always', position: 'relative', display: 'flex', flexDirection: 'column', background: '#0f172a', overflow: 'hidden', cursor: 'pointer', flexShrink: 0, touchAction: isCommentsOpen ? 'none' : 'pan-y' }}
                     >
-                      <div style={{ flex: 1, width: '100%', height: '100%', position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                      {/* 投稿者アイコン・ユーザーネーム・バッジを画像の上（独立ヘッダー帯）に配置し、画像に重ならないようにする */}
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        style={{
+                          padding: '8px 14px',
+                          background: '#0f172a',
+                          borderBottom: '1px solid rgba(255,255,255,0.1)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: '8px',
+                          flexShrink: 0,
+                          zIndex: 25,
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                          <div
+                            style={{
+                              width: '28px',
+                              height: '28px',
+                              borderRadius: '50%',
+                              background: spotAvSrc ? `url(${spotAvSrc}) center/cover` : PIN_BLUE_COLOR,
+                              color: '#fff',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              fontWeight: 'bold',
+                              fontSize: '12px',
+                              flexShrink: 0,
+                              border: '1.5px solid #ffffff',
+                              overflow: 'hidden',
+                            }}
+                          >
+                            {!spotAvSrc && (spot.userName || 'T').charAt(0)}
+                          </div>
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontSize: '12px', fontWeight: '900', color: '#ffffff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                              {authorHandleText}
+                            </div>
+                            <div style={{ fontSize: '10px', fontWeight: 'bold', color: '#bae6fd', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                              {authorBadgeText}
+                            </div>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => openFullscreenMedia(mediaItems, 0, spot.title)}
+                          style={{
+                            background: 'rgba(255,255,255,0.14)',
+                            color: '#ffffff',
+                            border: '1px solid rgba(255,255,255,0.28)',
+                            borderRadius: '14px',
+                            padding: '5px 10px',
+                            fontSize: '11px',
+                            fontWeight: 'bold',
+                            cursor: 'pointer',
+                            flexShrink: 0,
+                          }}
+                        >
+                          ⛶ 全画面
+                        </button>
+                      </div>
+
+                      <div style={{ flex: 1, width: '100%', minHeight: 0, position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                         {spot.fileType === 'video' ? (
                           <TimelineAutoVideo
                             src={spot.fileUrl}
@@ -6660,54 +7308,7 @@ export default function WapApp() {
                             loading="lazy"
                           />
                         )}
-                        <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(to top, rgba(0,0,0,0.9) 0%, transparent 55%, rgba(0,0,0,0.35) 100%)', pointerEvents: 'none' }}></div>
-                      </div>
-
-                      <div
-                        onClick={(e) => e.stopPropagation()}
-                        style={{
-                          position: 'absolute',
-                          top: '14px',
-                          left: '14px',
-                          zIndex: 25,
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '8px',
-                          background: 'rgba(15,23,42,0.72)',
-                          backdropFilter: 'blur(8px)',
-                          padding: '6px 10px',
-                          borderRadius: '20px',
-                          border: '1px solid rgba(255,255,255,0.2)',
-                          color: '#fff',
-                          maxWidth: 'calc(100% - 120px)',
-                          pointerEvents: 'auto',
-                        }}
-                      >
-                        <div
-                          style={{
-                            width: '28px',
-                            height: '28px',
-                            borderRadius: '50%',
-                            background: spot.userAvatar ? `url(${spot.userAvatar}) center/cover` : PIN_BLUE_COLOR,
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            fontWeight: 'bold',
-                            fontSize: '12px',
-                            flexShrink: 0,
-                            border: '1.5px solid #ffffff',
-                          }}
-                        >
-                          {!spot.userAvatar && (spot.userName || 'T').charAt(0)}
-                        </div>
-                        <div style={{ minWidth: 0 }}>
-                          <div style={{ fontSize: '12px', fontWeight: '900', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                            {authorHandleText}
-                          </div>
-                          <div style={{ fontSize: '10px', fontWeight: 'bold', color: '#bae6fd', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                            {authorBadgeText}
-                          </div>
-                        </div>
+                        <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(to top, rgba(0,0,0,0.9) 0%, transparent 55%, rgba(0,0,0,0.2) 100%)', pointerEvents: 'none' }}></div>
                       </div>
 
                       <div style={{ position: 'absolute', bottom: '92px', left: '14px', right: '76px', color: '#fff', pointerEvents: 'auto', touchAction: 'manipulation' }} onClick={(e) => e.stopPropagation()}>
@@ -6750,6 +7351,7 @@ export default function WapApp() {
                               {latestComments.map((c) => {
                                 const cNick = getCommentDisplayName(c, spot);
                                 const isAuthor = isAuthorOfSpot(c, spot);
+                                const cAvSrc = getCommentAvatarSrc(c);
                                 return (
                                   <div key={c.id} style={{ fontSize: '11px', color: '#1e293b' }}>
                                     {isAuthor && (
@@ -6758,8 +7360,8 @@ export default function WapApp() {
                                       </div>
                                     )}
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '5px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                      <span style={{ width: '16px', height: '16px', borderRadius: '50%', background: c.userAvatar ? `url(${c.userAvatar}) center/cover` : PIN_BLUE_COLOR, color: '#fff', fontSize: '9px', fontWeight: 'bold', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                                        {!c.userAvatar && cNick.charAt(0)}
+                                      <span style={{ width: '16px', height: '16px', borderRadius: '50%', background: cAvSrc ? `url(${cAvSrc}) center/cover` : PIN_BLUE_COLOR, color: '#fff', fontSize: '9px', fontWeight: 'bold', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, overflow: 'hidden' }}>
+                                        {!cAvSrc && cNick.charAt(0)}
                                       </span>
                                       <b>{cNick}:</b> {c.text}
                                     </div>
@@ -6829,10 +7431,11 @@ export default function WapApp() {
                                   const isMyComment = (c.userId && myOwnerIds.has(c.userId)) || c.userName === userName || c.userName === nickname;
                                   const cNick = getCommentDisplayName(c, spot);
                                   const isAuthor = isAuthorOfSpot(c, spot);
+                                  const cAvSrc = getCommentAvatarSrc(c);
                                   return (
                                     <div key={c.id} style={{ display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
-                                      <div style={{ width: '32px', height: '32px', borderRadius: '50%', background: c.userAvatar ? `url(${c.userAvatar}) center/cover` : PIN_BLUE_COLOR, color: '#fff', fontSize: '13px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'bold', flexShrink: 0, overflow: 'hidden' }}>
-                                        {!c.userAvatar && cNick.charAt(0)}
+                                      <div style={{ width: '32px', height: '32px', borderRadius: '50%', background: cAvSrc ? `url(${cAvSrc}) center/cover` : PIN_BLUE_COLOR, color: '#fff', fontSize: '13px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'bold', flexShrink: 0, overflow: 'hidden' }}>
+                                        {!cAvSrc && cNick.charAt(0)}
                                       </div>
                                       <div style={{ flex: 1, minWidth: 0 }}>
                                         {isAuthor && (
@@ -7454,6 +8057,32 @@ export default function WapApp() {
                 <button onClick={() => setIsSettingsOpen(false)} style={{ background: 'transparent', border: 'none', fontSize: '16px', cursor: 'pointer' }}>✕</button>
               </div>
 
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#f8fafc', padding: '10px 12px', borderRadius: '10px', border: '1px solid #e2e8f0', marginBottom: '12px' }}>
+                <div>
+                  <div style={{ fontSize: '12px', fontWeight: 'bold' }}>🔔 通知設定（いいね・コメント・申請・メンション）</div>
+                  <div style={{ fontSize: '10px', color: '#64748b' }}>アクション発生時の通知をオン/オフ</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNotificationsEnabled((prev) => !prev);
+                    showToast(!notificationsEnabled ? '🔔 通知をオンにしました' : '🔕 通知をオフにしました');
+                  }}
+                  style={{
+                    padding: '6px 12px',
+                    borderRadius: '14px',
+                    border: 'none',
+                    background: notificationsEnabled ? PIN_BLUE_COLOR : '#cbd5e1',
+                    color: '#fff',
+                    fontSize: '11px',
+                    fontWeight: '900',
+                    cursor: 'pointer',
+                  }}
+                >
+                  {notificationsEnabled ? 'ON' : 'OFF'}
+                </button>
+              </div>
+
               <button
                 type="button"
                 onClick={() => {
@@ -7661,344 +8290,381 @@ export default function WapApp() {
         )}
 
         {/* 詳細モーダル */}
-        {selectedSpot && (
-          <div style={{ position: 'fixed', inset: 0, background: '#ffffff', color: '#0f172a', zIndex: 2000, display: 'flex', flexDirection: 'column', overflow: 'hidden', boxSizing: 'border-box', paddingBottom: 'calc(16px + env(safe-area-inset-bottom, 0px))' }}>
-            <div style={{ height: '48px', padding: '0 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #e2e8f0', background: '#ffffff', zIndex: 10, boxSizing: 'border-box', gap: '6px', flexShrink: 0 }}>
-              <button onClick={() => setSelectedSpot(null)} style={{ background: 'transparent', border: 'none', fontSize: '15px', fontWeight: 'bold', cursor: 'pointer', flexShrink: 0 }}>
-                ← 戻る
-              </button>
-              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                {isMyOwnedSpot(selectedSpot) ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => handleStartEditMySpot(selectedSpot)}
-                      style={{ background: '#e0f2fe', color: PIN_BLUE_COLOR, border: '1px solid #bae6fd', borderRadius: '8px', padding: '4px 10px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}
-                    >
-                      ✏️ 編集
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteMySpot(selectedSpot.id)}
-                      style={{ background: '#fef2f2', color: '#ef4444', border: '1px solid #fecaca', borderRadius: '8px', padding: '4px 10px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}
-                    >
-                      🗑️ 削除
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <button
-                      onClick={() => openReportModalForSpot(selectedSpot)}
-                      style={{ background: '#fef2f2', color: '#ef4444', border: '1px solid #fee2e2', borderRadius: '8px', padding: '4px 8px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}
-                    >
-                      {t('reportSpot')}
-                    </button>
-                    {selectedSpot.userId !== 'user-official' && (
+        {selectedSpot && (() => {
+          const detailMediaItems = getSpotMediaItems(selectedSpot);
+          const safeIdx = activeMediaIndex % detailMediaItems.length;
+          const currentMedia = detailMediaItems[safeIdx] || detailMediaItems[0];
+          const spotAvSrc = getSpotAvatarSrc(selectedSpot);
+
+          return (
+            <div style={{ position: 'fixed', inset: 0, background: '#ffffff', color: '#0f172a', zIndex: 2000, display: 'flex', flexDirection: 'column', overflow: 'hidden', boxSizing: 'border-box', paddingBottom: 'calc(16px + env(safe-area-inset-bottom, 0px))' }}>
+              <div style={{ height: '48px', padding: '0 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #e2e8f0', background: '#ffffff', zIndex: 10, boxSizing: 'border-box', gap: '6px', flexShrink: 0 }}>
+                <button onClick={() => setSelectedSpot(null)} style={{ background: 'transparent', border: 'none', fontSize: '15px', fontWeight: 'bold', cursor: 'pointer', flexShrink: 0 }}>
+                  ← 戻る
+                </button>
+                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                  {isMyOwnedSpot(selectedSpot) ? (
+                    <>
                       <button
-                        onClick={() => startTwoStageBlockUser(selectedSpot.userId, selectedSpot.userName)}
-                        style={{ background: '#f1f5f9', color: '#64748b', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '4px 8px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}
+                        type="button"
+                        onClick={() => handleStartEditMySpot(selectedSpot)}
+                        style={{ background: '#e0f2fe', color: PIN_BLUE_COLOR, border: '1px solid #bae6fd', borderRadius: '8px', padding: '4px 10px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}
                       >
-                        {t('blockUser')}
+                        ✏️ 編集
                       </button>
-                    )}
-                  </>
-                )}
-              </div>
-            </div>
-
-            <div className="scrollable-content" style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '14px 16px 16px 16px', maxWidth: '640px', margin: '0 auto', width: '100%', boxSizing: 'border-box', touchAction: 'pan-y' }}>
-              <div
-                onClick={() => {
-                  if (selectedSpot.mediaList && selectedSpot.mediaList.length > 1) {
-                    setActiveMediaIndex((prev) => (prev + 1) % selectedSpot.mediaList!.length);
-                  }
-                }}
-                style={{ width: '100%', height: '360px', minHeight: '320px', background: '#0f172a', borderRadius: '18px', overflow: 'hidden', marginBottom: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative', cursor: selectedSpot.mediaList && selectedSpot.mediaList.length > 1 ? 'pointer' : 'default' }}
-              >
-                {(() => {
-                  const currentMedia = selectedSpot.mediaList && selectedSpot.mediaList[activeMediaIndex]
-                    ? selectedSpot.mediaList[activeMediaIndex]
-                    : { fileUrl: selectedSpot.fileUrl, thumbUrl: selectedSpot.thumbUrl, fileType: selectedSpot.fileType };
-                  const labelSeed = selectedSpot.title || selectedSpot.cityName || 'WAP';
-                  const safePoster = resolveMediaSrc(currentMedia.thumbUrl, selectedSpot.thumbUrl, labelSeed, currentMedia.fileType === 'video');
-                  return currentMedia.fileType === 'video' ? (
-                    <video
-                      src={currentMedia.fileUrl}
-                      poster={safePoster}
-                      controls
-                      autoPlay
-                      loop
-                      muted={false}
-                      playsInline
-                      preload="auto"
-                      style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-                    />
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteMySpot(selectedSpot.id)}
+                        style={{ background: '#fef2f2', color: '#ef4444', border: '1px solid #fecaca', borderRadius: '8px', padding: '4px 10px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}
+                      >
+                        🗑️ 削除
+                      </button>
+                    </>
                   ) : (
-                    <img
-                      src={resolveMediaSrc(currentMedia.fileUrl, selectedSpot.fileUrl, labelSeed, false)}
-                      alt={selectedSpot.title}
-                      onError={(e) => {
-                        (e.currentTarget as HTMLImageElement).src = createCustomSpotPlaceholder(labelSeed, false);
-                      }}
-                      style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-                    />
-                  );
-                })()}
+                    <>
+                      <button
+                        onClick={() => openReportModalForSpot(selectedSpot)}
+                        style={{ background: '#fef2f2', color: '#ef4444', border: '1px solid #fee2e2', borderRadius: '8px', padding: '4px 8px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}
+                      >
+                        {t('reportSpot')}
+                      </button>
+                      {selectedSpot.userId !== 'user-official' && (
+                        <button
+                          onClick={() => startTwoStageBlockUser(selectedSpot.userId, selectedSpot.userName)}
+                          style={{ background: '#f1f5f9', color: '#64748b', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '4px 8px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}
+                        >
+                          {t('blockUser')}
+                        </button>
+                      )}
+                    </>
+                  )}
+                </div>
+              </div>
 
+              <div className="scrollable-content" style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '14px 16px 16px 16px', maxWidth: '640px', margin: '0 auto', width: '100%', boxSizing: 'border-box', touchAction: 'pan-y' }}>
+                {/* 投稿者アイコン・ユーザーネーム・バッジを画像の上（重ならない独立帯）に配置 */}
                 <div
                   style={{
-                    position: 'absolute',
-                    top: '12px',
-                    left: '12px',
-                    zIndex: 15,
                     display: 'flex',
                     alignItems: 'center',
                     gap: '8px',
-                    background: 'rgba(15,23,42,0.75)',
-                    backdropFilter: 'blur(8px)',
-                    padding: '6px 10px',
-                    borderRadius: '20px',
-                    border: '1px solid rgba(255,255,255,0.2)',
-                    color: '#fff',
-                    maxWidth: 'calc(100% - 24px)',
+                    background: '#f8fafc',
+                    padding: '8px 12px',
+                    borderRadius: '14px',
+                    border: '1px solid #e2e8f0',
+                    marginBottom: '8px',
                   }}
                 >
                   <div
                     style={{
-                      width: '28px',
-                      height: '28px',
+                      width: '30px',
+                      height: '30px',
                       borderRadius: '50%',
-                      background: selectedSpot.userAvatar ? `url(${selectedSpot.userAvatar}) center/cover` : PIN_BLUE_COLOR,
+                      background: spotAvSrc ? `url(${spotAvSrc}) center/cover` : PIN_BLUE_COLOR,
+                      color: '#fff',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
                       fontWeight: 'bold',
-                      fontSize: '12px',
+                      fontSize: '13px',
                       flexShrink: 0,
-                      border: '1.5px solid #ffffff',
+                      overflow: 'hidden',
                     }}
                   >
-                    {!selectedSpot.userAvatar && (selectedSpot.userName || 'T').charAt(0)}
+                    {!spotAvSrc && (selectedSpot.userName || 'T').charAt(0)}
                   </div>
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontSize: '12px', fontWeight: '900', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div style={{ fontSize: '12px', fontWeight: '900', color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                       {getSpotAuthorHandleLabel(selectedSpot)}
                     </div>
-                    <div style={{ fontSize: '10px', fontWeight: 'bold', color: '#bae6fd', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    <div style={{ fontSize: '10px', fontWeight: 'bold', color: PIN_BLUE_COLOR, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                       {getSpotAuthorBadgeLabel(selectedSpot)}
                     </div>
                   </div>
                 </div>
 
-                {selectedSpot.mediaList && selectedSpot.mediaList.length > 1 && (
-                  <div style={{ position: 'absolute', bottom: '10px', background: 'rgba(0,0,0,0.6)', color: '#fff', padding: '4px 10px', borderRadius: '12px', fontSize: '11px', fontWeight: 'bold' }}>
-                    📷 {activeMediaIndex + 1} / {selectedSpot.mediaList.length} (タップして次の写真へ)
+                {/* 右スワイプで複数メディア移動＆右上にフルスクリーンボタン */}
+                <div
+                  onTouchStart={(e) => {
+                    if (e.touches.length === 1) {
+                      detailSwipeStartXRef.current = e.touches[0].clientX;
+                    }
+                  }}
+                  onTouchEnd={(e) => {
+                    if (detailSwipeStartXRef.current === null || detailMediaItems.length <= 1) return;
+                    const endX = e.changedTouches[0]?.clientX ?? detailSwipeStartXRef.current;
+                    const deltaX = endX - detailSwipeStartXRef.current;
+                    detailSwipeStartXRef.current = null;
+                    if (deltaX < -40) {
+                      setActiveMediaIndex((prev) => (prev + 1) % detailMediaItems.length);
+                    } else if (deltaX > 40) {
+                      setActiveMediaIndex((prev) => (prev - 1 + detailMediaItems.length) % detailMediaItems.length);
+                    }
+                  }}
+                  style={{ width: '100%', height: '360px', minHeight: '320px', background: '#0f172a', borderRadius: '18px', overflow: 'hidden', marginBottom: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative' }}
+                >
+                  {(() => {
+                    const labelSeed = selectedSpot.title || selectedSpot.cityName || 'WAP';
+                    const safePoster = resolveMediaSrc(currentMedia.thumbUrl, selectedSpot.thumbUrl, labelSeed, currentMedia.fileType === 'video');
+                    return currentMedia.fileType === 'video' ? (
+                      <video
+                        src={currentMedia.fileUrl}
+                        poster={safePoster}
+                        controls
+                        autoPlay
+                        loop
+                        muted={false}
+                        playsInline
+                        preload="auto"
+                        style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                      />
+                    ) : (
+                      <img
+                        src={resolveMediaSrc(currentMedia.fileUrl, selectedSpot.fileUrl, labelSeed, false)}
+                        alt={selectedSpot.title}
+                        onError={(e) => {
+                          (e.currentTarget as HTMLImageElement).src = createCustomSpotPlaceholder(labelSeed, false);
+                        }}
+                        style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                      />
+                    );
+                  })()}
+
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      openFullscreenMedia(detailMediaItems, safeIdx, selectedSpot.title);
+                    }}
+                    style={{
+                      position: 'absolute',
+                      top: '10px',
+                      right: '10px',
+                      zIndex: 15,
+                      background: 'rgba(15,23,42,0.78)',
+                      color: '#ffffff',
+                      border: '1px solid rgba(255,255,255,0.32)',
+                      borderRadius: '14px',
+                      padding: '6px 11px',
+                      fontSize: '11px',
+                      fontWeight: 'bold',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    ⛶ フルスクリーン
+                  </button>
+
+                  {detailMediaItems.length > 1 && (
+                    <div style={{ position: 'absolute', bottom: '10px', background: 'rgba(0,0,0,0.6)', color: '#fff', padding: '4px 10px', borderRadius: '12px', fontSize: '11px', fontWeight: 'bold' }}>
+                      📷 {safeIdx + 1} / {detailMediaItems.length} (左右スワイプで切替)
+                    </div>
+                  )}
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px', background: '#f8fafc', padding: '8px 12px', borderRadius: '12px', border: '1px solid #e2e8f0', marginBottom: '10px', fontSize: '12px' }}>
+                  <span style={{ fontWeight: 'bold', color: '#0f172a' }}>
+                    📍 {selectedSpot.cityName} ・ 撮影: {getSpotPhotoDateKey(selectedSpot)} ・ {selectedSpot.userName}
+                  </span>
+                  {getSpotDistanceBadgeText(selectedSpot) && (
+                    <span style={{ background: '#e0f2fe', color: PIN_BLUE_COLOR, padding: '3px 9px', borderRadius: '10px', fontWeight: '900', fontSize: '11px' }}>
+                      📏 {getSpotDistanceBadgeText(selectedSpot)}
+                    </span>
+                  )}
+                </div>
+
+                <div style={{ display: 'flex', gap: '8px', marginBottom: '12px', boxSizing: 'border-box' }}>
+                  <a
+                    href={`https://www.google.com/maps/search/?api=1&query=${selectedSpot.lat},${selectedSpot.lon}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{
+                      flex: 2,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '6px',
+                      padding: '11px',
+                      background: '#10b981',
+                      color: '#fff',
+                      borderRadius: '12px',
+                      fontWeight: 'bold',
+                      fontSize: '13px',
+                      textDecoration: 'none',
+                      boxSizing: 'border-box'
+                    }}
+                  >
+                    <span>🧭</span>
+                    <span>{t('openGoogleMaps')}</span>
+                  </a>
+
+                  <button
+                    onClick={() => handleToggleLike(selectedSpot.id)}
+                    style={{
+                      flex: 1,
+                      padding: '11px',
+                      background: likedSpotIds.includes(selectedSpot.id) ? '#f43f5e' : '#f1f5f9',
+                      color: likedSpotIds.includes(selectedSpot.id) ? '#fff' : '#0f172a',
+                      border: 'none',
+                      borderRadius: '12px',
+                      fontWeight: 'bold',
+                      fontSize: '13px',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '4px',
+                      boxSizing: 'border-box'
+                    }}
+                  >
+                    <span style={{ color: '#f43f5e' }}>❤️</span>
+                    <span>{selectedSpot.savedCount}</span>
+                  </button>
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '8px', gap: '8px' }}>
+                  <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 'bold', flex: 1 }}>
+                    {currentMedia?.title || selectedSpot.title}
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => handleTranslateDescription(selectedSpot.id, currentMedia?.description || selectedSpot.description)}
+                    style={{ background: translatedDescriptions[selectedSpot.id] ? PIN_BLUE_COLOR : '#e0f2fe', color: translatedDescriptions[selectedSpot.id] ? '#ffffff' : PIN_BLUE_COLOR, border: 'none', borderRadius: '16px', padding: '6px 14px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer', flexShrink: 0 }}
+                  >
+                    {translatedDescriptions[selectedSpot.id] ? '🌐 原文に戻す' : t('translate')}
+                  </button>
+                </div>
+
+                <p style={{ fontSize: '13px', color: '#334155', lineHeight: '1.6', whiteSpace: 'pre-wrap', marginBottom: '10px' }}>
+                  {translatedDescriptions[selectedSpot.id] || (currentMedia?.description || selectedSpot.description)}
+                </p>
+
+                {inferSpotSeasonalTags(selectedSpot).length > 0 && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '12px' }}>
+                    {inferSpotSeasonalTags(selectedSpot).map((st) => (
+                      <span key={st} style={{ fontSize: '11px', background: '#f0f9ff', color: PIN_BLUE_COLOR, border: '1px solid #bae6fd', padding: '4px 10px', borderRadius: '14px', fontWeight: 'bold' }}>
+                        🌿 {st}
+                      </span>
+                    ))}
                   </div>
                 )}
-              </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px', background: '#f8fafc', padding: '8px 12px', borderRadius: '12px', border: '1px solid #e2e8f0', marginBottom: '10px', fontSize: '12px' }}>
-                <span style={{ fontWeight: 'bold', color: '#0f172a' }}>
-                  📍 {selectedSpot.cityName} ・ 撮影: {getSpotPhotoDateKey(selectedSpot)} ・ {selectedSpot.userName}
-                </span>
-                {getSpotDistanceBadgeText(selectedSpot) && (
-                  <span style={{ background: '#e0f2fe', color: PIN_BLUE_COLOR, padding: '3px 9px', borderRadius: '10px', fontWeight: '900', fontSize: '11px' }}>
-                    📏 {getSpotDistanceBadgeText(selectedSpot)}
-                  </span>
-                )}
-              </div>
-
-              <div style={{ display: 'flex', gap: '8px', marginBottom: '12px', boxSizing: 'border-box' }}>
-                <a
-                  href={`https://www.google.com/maps/search/?api=1&query=${selectedSpot.lat},${selectedSpot.lon}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={{
-                    flex: 2,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '6px',
-                    padding: '11px',
-                    background: '#10b981',
-                    color: '#fff',
-                    borderRadius: '12px',
-                    fontWeight: 'bold',
-                    fontSize: '13px',
-                    textDecoration: 'none',
-                    boxSizing: 'border-box'
-                  }}
-                >
-                  <span>🧭</span>
-                  <span>{t('openGoogleMaps')}</span>
-                </a>
-
-                <button
-                  onClick={() => handleToggleLike(selectedSpot.id)}
-                  style={{
-                    flex: 1,
-                    padding: '11px',
-                    background: likedSpotIds.includes(selectedSpot.id) ? '#f43f5e' : '#f1f5f9',
-                    color: likedSpotIds.includes(selectedSpot.id) ? '#fff' : '#0f172a',
-                    border: 'none',
-                    borderRadius: '12px',
-                    fontWeight: 'bold',
-                    fontSize: '13px',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '4px',
-                    boxSizing: 'border-box'
-                  }}
-                >
-                  <span style={{ color: '#f43f5e' }}>❤️</span>
-                  <span>{selectedSpot.savedCount}</span>
-                </button>
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '8px', gap: '8px' }}>
-                <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 'bold', flex: 1 }}>
-                  {selectedSpot.mediaList && selectedSpot.mediaList[activeMediaIndex]?.title ? selectedSpot.mediaList[activeMediaIndex].title : selectedSpot.title}
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => handleTranslateDescription(selectedSpot.id, selectedSpot.mediaList?.[activeMediaIndex]?.description || selectedSpot.description)}
-                  style={{ background: translatedDescriptions[selectedSpot.id] ? PIN_BLUE_COLOR : '#e0f2fe', color: translatedDescriptions[selectedSpot.id] ? '#ffffff' : PIN_BLUE_COLOR, border: 'none', borderRadius: '16px', padding: '6px 14px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer', flexShrink: 0 }}
-                >
-                  {translatedDescriptions[selectedSpot.id] ? '🌐 原文に戻す' : t('translate')}
-                </button>
-              </div>
-
-              <p style={{ fontSize: '13px', color: '#334155', lineHeight: '1.6', whiteSpace: 'pre-wrap', marginBottom: '10px' }}>
-                {translatedDescriptions[selectedSpot.id] || (selectedSpot.mediaList?.[activeMediaIndex]?.description || selectedSpot.description)}
-              </p>
-
-              {inferSpotSeasonalTags(selectedSpot).length > 0 && (
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '12px' }}>
-                  {inferSpotSeasonalTags(selectedSpot).map((st) => (
-                    <span key={st} style={{ fontSize: '11px', background: '#f0f9ff', color: PIN_BLUE_COLOR, border: '1px solid #bae6fd', padding: '4px 10px', borderRadius: '14px', fontWeight: 'bold' }}>
-                      🌿 {st}
-                    </span>
-                  ))}
-                </div>
-              )}
-
-              {(selectedSpot.hasParking || selectedSpot.isPetFriendly) && (
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '14px' }}>
-                  {selectedSpot.hasParking && (
-                    <div style={{ fontSize: '12px', color: '#15803d', background: '#f0fdf4', padding: '8px 12px', borderRadius: '8px', border: '1px solid #bbf7d0', fontWeight: 'bold' }}>
-                      🅿️ 駐車場ありスポット
-                    </div>
-                  )}
-                  {selectedSpot.isPetFriendly && (
-                    <div style={{ fontSize: '12px', color: '#15803d', background: '#f0fdf4', padding: '8px 12px', borderRadius: '8px', border: '1px solid #bbf7d0', fontWeight: 'bold' }}>
-                      🐕 ペットOKスポット
-                    </div>
-                  )}
-                </div>
-              )}
-
-              <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: '14px' }}>
-                {(() => {
-                  const visibleDetailComments = (selectedSpot.comments || []).filter((c) => isCommentVisibleForUser(c));
-                  return (
-                    <>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-                        <h3 style={{ fontSize: '14px', fontWeight: 'bold', margin: 0 }}>
-                          💬 コメント ({visibleDetailComments.length})
-                        </h3>
-                        {replyTargetUser && (
-                          <span onClick={() => setReplyTargetUser(null)} style={{ color: '#ef4444', fontSize: '11px', cursor: 'pointer' }}>返信先: @{replyTargetUser} (解除 ✕)</span>
-                        )}
+                {(selectedSpot.hasParking || selectedSpot.isPetFriendly) && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '14px' }}>
+                    {selectedSpot.hasParking && (
+                      <div style={{ fontSize: '12px', color: '#15803d', background: '#f0fdf4', padding: '8px 12px', borderRadius: '8px', border: '1px solid #bbf7d0', fontWeight: 'bold' }}>
+                        🅿️ 駐車場ありスポット
                       </div>
+                    )}
+                    {selectedSpot.isPetFriendly && (
+                      <div style={{ fontSize: '12px', color: '#15803d', background: '#f0fdf4', padding: '8px 12px', borderRadius: '8px', border: '1px solid #bbf7d0', fontWeight: 'bold' }}>
+                        🐕 ペットOKスポット
+                      </div>
+                    )}
+                  </div>
+                )}
 
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                        {visibleDetailComments.map((c) => {
-                          const isMyComment = (c.userId && myOwnerIds.has(c.userId)) || c.userName === userName || c.userName === nickname;
-                          const cNick = getCommentDisplayName(c, selectedSpot);
-                          const isAuthor = isAuthorOfSpot(c, selectedSpot);
-                          return (
-                            <div
-                              key={c.id}
-                              style={{ background: replyTargetUser === cNick ? '#e0f2fe' : '#f8fafc', padding: '10px 12px', borderRadius: '10px', border: '1px solid #e2e8f0', display: 'flex', gap: '10px', alignItems: 'flex-start' }}
-                            >
-                              <div style={{ width: '30px', height: '30px', borderRadius: '50%', background: c.userAvatar ? `url(${c.userAvatar}) center/cover` : PIN_BLUE_COLOR, color: '#fff', fontSize: '12px', fontWeight: 'bold', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, overflow: 'hidden' }}>
-                                {!c.userAvatar && cNick.charAt(0)}
-                              </div>
-                              <div style={{ flex: 1, minWidth: 0 }}>
-                                {isAuthor && (
-                                  <div style={{ fontSize: '10px', fontWeight: '900', color: PIN_BLUE_COLOR, marginBottom: '1px' }}>
-                                    投稿者
-                                  </div>
-                                )}
-                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', marginBottom: '2px' }}>
-                                  <span
-                                    onClick={() => setReplyTargetUser(cNick)}
-                                    style={{ fontSize: '11px', fontWeight: 'bold', color: PIN_BLUE_COLOR, cursor: 'pointer' }}
-                                  >
-                                    {cNick} (タップして返信)
-                                  </span>
-                                  {!isMyComment && (
-                                    <div style={{ display: 'flex', gap: '4px' }}>
-                                      <button
-                                        type="button"
-                                        onClick={() => openReportModalForComment(selectedSpot.id, c)}
-                                        style={{ background: '#fef2f2', color: '#ef4444', border: '1px solid #fecaca', borderRadius: '6px', padding: '2px 6px', fontSize: '10px', fontWeight: 'bold', cursor: 'pointer' }}
-                                      >
-                                        🚨 通報
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => startTwoStageBlockUser(c.userId || c.userName, cNick)}
-                                        style={{ background: '#f1f5f9', color: '#475569', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '2px 6px', fontSize: '10px', fontWeight: 'bold', cursor: 'pointer' }}
-                                      >
-                                        🚫 ブロック
-                                      </button>
+                <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: '14px' }}>
+                  {(() => {
+                    const visibleDetailComments = (selectedSpot.comments || []).filter((c) => isCommentVisibleForUser(c));
+                    return (
+                      <>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+                          <h3 style={{ fontSize: '14px', fontWeight: 'bold', margin: 0 }}>
+                            💬 コメント ({visibleDetailComments.length})
+                          </h3>
+                          {replyTargetUser && (
+                            <span onClick={() => setReplyTargetUser(null)} style={{ color: '#ef4444', fontSize: '11px', cursor: 'pointer' }}>返信先: @{replyTargetUser} (解除 ✕)</span>
+                          )}
+                        </div>
+
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                          {visibleDetailComments.map((c) => {
+                            const isMyComment = (c.userId && myOwnerIds.has(c.userId)) || c.userName === userName || c.userName === nickname;
+                            const cNick = getCommentDisplayName(c, selectedSpot);
+                            const isAuthor = isAuthorOfSpot(c, selectedSpot);
+                            const cAvSrc = getCommentAvatarSrc(c);
+                            return (
+                              <div
+                                key={c.id}
+                                style={{ background: replyTargetUser === cNick ? '#e0f2fe' : '#f8fafc', padding: '10px 12px', borderRadius: '10px', border: '1px solid #e2e8f0', display: 'flex', gap: '10px', alignItems: 'flex-start' }}
+                              >
+                                <div style={{ width: '30px', height: '30px', borderRadius: '50%', background: cAvSrc ? `url(${cAvSrc}) center/cover` : PIN_BLUE_COLOR, color: '#fff', fontSize: '12px', fontWeight: 'bold', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, overflow: 'hidden' }}>
+                                  {!cAvSrc && cNick.charAt(0)}
+                                </div>
+                                <div style={{ flex: 1, minWidth: 0 }}>
+                                  {isAuthor && (
+                                    <div style={{ fontSize: '10px', fontWeight: '900', color: PIN_BLUE_COLOR, marginBottom: '1px' }}>
+                                      投稿者
                                     </div>
                                   )}
-                                </div>
-                                <div
-                                  onClick={() => setReplyTargetUser(cNick)}
-                                  style={{ fontSize: '12px', color: '#334155', cursor: 'pointer' }}
-                                >
-                                  {c.text}
+                                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', marginBottom: '2px' }}>
+                                    <span
+                                      onClick={() => setReplyTargetUser(cNick)}
+                                      style={{ fontSize: '11px', fontWeight: 'bold', color: PIN_BLUE_COLOR, cursor: 'pointer' }}
+                                    >
+                                      {cNick} (タップして返信)
+                                    </span>
+                                    {!isMyComment && (
+                                      <div style={{ display: 'flex', gap: '4px' }}>
+                                        <button
+                                          type="button"
+                                          onClick={() => openReportModalForComment(selectedSpot.id, c)}
+                                          style={{ background: '#fef2f2', color: '#ef4444', border: '1px solid #fecaca', borderRadius: '6px', padding: '2px 6px', fontSize: '10px', fontWeight: 'bold', cursor: 'pointer' }}
+                                        >
+                                          🚨 通報
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => startTwoStageBlockUser(c.userId || c.userName, cNick)}
+                                          style={{ background: '#f1f5f9', color: '#475569', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '2px 6px', fontSize: '10px', fontWeight: 'bold', cursor: 'pointer' }}
+                                        >
+                                          🚫 ブロック
+                                        </button>
+                                      </div>
+                                    )}
+                                  </div>
+                                  <div
+                                    onClick={() => setReplyTargetUser(cNick)}
+                                    style={{ fontSize: '12px', color: '#334155', cursor: 'pointer' }}
+                                  >
+                                    {c.text}
+                                  </div>
                                 </div>
                               </div>
+                            );
+                          })}
+                          {visibleDetailComments.length === 0 && (
+                            <div style={{ fontSize: '12px', color: '#64748b', padding: '20px 12px', textAlign: 'center', background: '#f8fafc', borderRadius: '12px' }}>
+                              コメントはまだありません。下の入力欄から感想を送ってみましょう！
                             </div>
-                          );
-                        })}
-                        {visibleDetailComments.length === 0 && (
-                          <div style={{ fontSize: '12px', color: '#64748b', padding: '20px 12px', textAlign: 'center', background: '#f8fafc', borderRadius: '12px' }}>
-                            コメントはまだありません。下の入力欄から感想を送ってみましょう！
-                          </div>
-                        )}
-                      </div>
-                    </>
-                  );
-                })()}
+                          )}
+                        </div>
+                      </>
+                    );
+                  })()}
+                </div>
               </div>
-            </div>
 
-            <div style={{ borderTop: '1px solid #e2e8f0', background: '#ffffff', padding: '8px 16px', flexShrink: 0, boxShadow: '0 -4px 16px rgba(0,0,0,0.06)' }}>
-              <div style={{ maxWidth: '640px', margin: '0 auto', display: 'flex', gap: '8px', alignItems: 'center' }}>
-                <input
-                  type="text"
-                  placeholder={replyTargetUser ? `@${replyTargetUser} への返信...` : t('commentPlaceholder')}
-                  value={newCommentText}
-                  onChange={(e) => setNewCommentText(e.target.value)}
-                  style={{ flex: 1, padding: '10px 14px', borderRadius: '20px', border: '1px solid #cbd5e1', background: '#f8fafc', fontSize: '15px', touchAction: 'manipulation', outline: 'none' }}
-                />
-                <button
-                  onClick={() => handleAddComment(selectedSpot.id)}
-                  style={{ padding: '10px 16px', background: themeAccent, color: '#fff', border: 'none', borderRadius: '20px', fontWeight: 'bold', fontSize: '13px', cursor: 'pointer', flexShrink: 0 }}
-                >
-                  {t('commentSend')}
-                </button>
+              <div style={{ borderTop: '1px solid #e2e8f0', background: '#ffffff', padding: '8px 16px', flexShrink: 0, boxShadow: '0 -4px 16px rgba(0,0,0,0.06)' }}>
+                <div style={{ maxWidth: '640px', margin: '0 auto', display: 'flex', gap: '8px', alignItems: 'center' }}>
+                  <input
+                    type="text"
+                    placeholder={replyTargetUser ? `@${replyTargetUser} への返信...` : t('commentPlaceholder')}
+                    value={newCommentText}
+                    onChange={(e) => setNewCommentText(e.target.value)}
+                    style={{ flex: 1, padding: '10px 14px', borderRadius: '20px', border: '1px solid #cbd5e1', background: '#f8fafc', fontSize: '15px', touchAction: 'manipulation', outline: 'none' }}
+                  />
+                  <button
+                    onClick={() => handleAddComment(selectedSpot.id)}
+                    style={{ padding: '10px 16px', background: themeAccent, color: '#fff', border: 'none', borderRadius: '20px', fontWeight: 'bold', fontSize: '13px', cursor: 'pointer', flexShrink: 0 }}
+                  >
+                    {t('commentSend')}
+                  </button>
+                </div>
               </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {/* 投稿作成モーダル */}
         {pendingUploads.length > 0 && (
