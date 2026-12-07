@@ -1,3 +1,4 @@
+```tsx
 'use client';
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
@@ -2069,9 +2070,10 @@ const LeafletMapComponent = ({
 };
 
 // ==========================================
-// 4. メインコンポーネント
+// 4. メインコンポーネント（TDZ回避のため state → memo → 関数 → effect の順で厳格配置）
 // ==========================================
 export default function WapApp() {
+  // --- 4-1. すべての useState ---
   const [isClient, setIsClient] = useState<boolean>(false);
   const [isOnboarding, setIsOnboarding] = useState<boolean>(true);
   const [onboardingStep, setOnboardingStep] = useState<1 | 2 | 3 | 4>(1);
@@ -2083,16 +2085,11 @@ export default function WapApp() {
   const [userCountry, setUserCountry] = useState<string>('JP');
   const [countrySearchQuery, setCountrySearchQuery] = useState<string>('');
 
-  // 一意のユーザーネーム（必須・2〜20文字・初期空欄）と表示用ニックネーム（必須・1〜20文字）を分離
   const [userName, setUserName] = useState<string>('');
   const [nickname, setNickname] = useState<string>('');
   const [remoteTakenUserNames, setRemoteTakenUserNames] = useState<Set<string>>(() => new Set());
   const [userBio, setUserBio] = useState<string>('世界中を旅して記録中 🌏✈️');
   const [userAvatar, setUserAvatar] = useState<string>('');
-
-  const displayName = useMemo(() => {
-    return (nickname || '').trim() || (userName || '').trim() || 'traveler';
-  }, [nickname, userName]);
 
   const [eulaChecked, setEulaChecked] = useState<boolean>(false);
   const [hasScrolledToBottom, setHasScrolledToBottom] = useState<boolean>(false);
@@ -2114,50 +2111,13 @@ export default function WapApp() {
   const [isKeyboardOpen, setIsKeyboardOpen] = useState<boolean>(false);
   const [isRefreshingLatest, setIsRefreshingLatest] = useState<boolean>(false);
 
-  const nowDateObj = useMemo(() => new Date(), []);
-  const currentActualYear = nowDateObj.getFullYear();
-  const currentActualMonth = nowDateObj.getMonth() + 1;
-  const currentCountrySeason = useMemo(
-    () => getSeasonFromMonth(currentActualMonth, userCountry),
-    [currentActualMonth, userCountry]
-  );
   const [showOtherSeasons, setShowOtherSeasons] = useState<boolean>(false);
-  const [activeFilterSeason, setActiveFilterSeason] = useState<SeasonKey>(currentCountrySeason);
+  const [activeFilterSeason, setActiveFilterSeason] = useState<SeasonKey>('spring');
   const [selectedSeasonalTagLabels, setSelectedSeasonalTagLabels] = useState<string[]>([]);
 
-  useEffect(() => {
-    setActiveFilterSeason(currentCountrySeason);
-  }, [currentCountrySeason]);
-
-  const availableFilterSeasonTags = useMemo(() => {
-    const targetSeason = showOtherSeasons ? activeFilterSeason : currentCountrySeason;
-    return getTagsForCountryAndSeason(userCountry, targetSeason);
-  }, [userCountry, showOtherSeasons, activeFilterSeason, currentCountrySeason]);
-
-  const [postSeasonKey, setPostSeasonKey] = useState<SeasonKey>(currentCountrySeason);
+  const [postSeasonKey, setPostSeasonKey] = useState<SeasonKey>('spring');
   const [postShowAllSeasons, setPostShowAllSeasons] = useState<boolean>(false);
   const [selectedPostSeasonalTags, setSelectedPostSeasonalTags] = useState<string[]>([]);
-
-  useEffect(() => {
-    setPostSeasonKey(currentCountrySeason);
-  }, [currentCountrySeason]);
-
-  const availablePostSeasonTags = useMemo(() => {
-    if (postShowAllSeasons) {
-      const seen = new Set<string>();
-      const list: SeasonNaturalTag[] = [];
-      ALL_SEASON_KEYS.forEach((sKey) => {
-        getTagsForCountryAndSeason(userCountry, sKey).forEach((tItem) => {
-          if (!seen.has(tItem.label)) {
-            seen.add(tItem.label);
-            list.push(tItem);
-          }
-        });
-      });
-      return list;
-    }
-    return getTagsForCountryAndSeason(userCountry, postSeasonKey);
-  }, [userCountry, postSeasonKey, postShowAllSeasons]);
 
   const [isTransferModalOpen, setIsTransferModalOpen] = useState<boolean>(false);
   const [backupCodeText, setBackupCodeText] = useState<string>('');
@@ -2178,14 +2138,8 @@ export default function WapApp() {
   const [selectedFriend, setSelectedFriend] = useState<FriendUser | null>(null);
   const [selectedCalendarDate, setSelectedCalendarDate] = useState<string | null>(null);
 
-  const [calendarYear, setCalendarYear] = useState<number>(currentActualYear);
-  const [calendarMonth, setCalendarMonth] = useState<number>(currentActualMonth);
-
-  const isViewingPastMonth = useMemo(() => {
-    if (calendarYear < currentActualYear) return true;
-    if (calendarYear === currentActualYear && calendarMonth < currentActualMonth) return true;
-    return false;
-  }, [calendarYear, calendarMonth, currentActualYear, currentActualMonth]);
+  const [calendarYear, setCalendarYear] = useState<number>(() => new Date().getFullYear());
+  const [calendarMonth, setCalendarMonth] = useState<number>(() => new Date().getMonth() + 1);
 
   const [isMultiPostsModalOpen, setIsMultiPostsModalOpen] = useState<boolean>(false);
   const [multiPostsList, setMultiPostsList] = useState<Spot[]>([]);
@@ -2215,24 +2169,8 @@ export default function WapApp() {
 
   const [userGpsCoords, setUserGpsCoords] = useState<[number, number] | null>(null);
 
-  const lastPostTimestampRef = useRef<number>(0);
-  const lastCommentTimestampRef = useRef<number>(0);
-  const lastCommentTextRef = useRef<string>('');
-  const warningTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const scannerRef = useRef<HTMLDivElement>(null);
-  const html5QrCodeRef = useRef<any>(null);
-
-  const currentConfig = COUNTRIES[userCountry] || COUNTRIES.JP;
-  const dict = useMemo(() => {
-    return DICTIONARIES[userLangCode] || DICTIONARIES.ja;
-  }, [userLangCode]);
-
-  const t = (key: string) => dict[key] || DICTIONARIES.ja[key] || key;
-
-  const [currentMapCenter, setCurrentMapCenter] = useState<[number, number]>([currentConfig.lat, currentConfig.lon]);
-  const [currentMapZoom, setCurrentMapZoom] = useState<number>(currentConfig.zoom);
+  const [currentMapCenter, setCurrentMapCenter] = useState<[number, number]>([36.2048, 138.2529]);
+  const [currentMapZoom, setCurrentMapZoom] = useState<number>(5);
 
   const [targetCenter, setTargetCenter] = useState<[number, number] | null>(null);
   const [targetZoom, setTargetZoom] = useState<number | null>(null);
@@ -2293,6 +2231,95 @@ export default function WapApp() {
     return [];
   });
 
+  const [selectedSpot, setSelectedSpot] = useState<Spot | null>(null);
+  const [activeMediaIndex, setActiveMediaIndex] = useState<number>(0);
+  const [profileSubTab, setProfileSubTab] = useState<'posts' | 'timeline' | 'saved' | 'badges' | 'friends'>('posts');
+  const [newCommentText, setNewCommentText] = useState<string>('');
+  const [warningMessage, setWarningMessage] = useState<string | null>(null);
+  const [pendingUploads, setPendingUploads] = useState<PendingUploadItem[]>([]);
+  const [currentUploadIndex, setCurrentUploadIndex] = useState<number>(0);
+  const [separateCaptionsMode, setSeparateCaptionsMode] = useState<boolean>(false);
+  const [postCategory, setPostCategory] = useState<ViewCategory>('view');
+  const [selectedScopes, setSelectedScopes] = useState<DisplayScope[]>(['world', 'friends', 'my']);
+  const [addressSearchQuery, setAddressSearchQuery] = useState<string>('');
+  const [addressSuggestions, setAddressSuggestions] = useState<PlaceSuggestion[]>([]);
+  const [manualLat, setManualLat] = useState<string>('');
+  const [manualLon, setManualLon] = useState<string>('');
+  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const [previewScale, setPreviewScale] = useState<number>(1);
+  const [previewOffset, setPreviewOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
+  const [isEditProfileOpen, setIsEditProfileOpen] = useState<boolean>(false);
+  const [isEulaModalOpen, setIsEulaModalOpen] = useState<boolean>(false);
+  const [isGuideModalOpen, setIsGuideModalOpen] = useState<boolean>(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [translatedDescriptions, setTranslatedDescriptions] = useState<Record<string, string>>({});
+
+  // --- 4-2. refs ---
+  const lastPostTimestampRef = useRef<number>(0);
+  const lastCommentTimestampRef = useRef<number>(0);
+  const lastCommentTextRef = useRef<string>('');
+  const warningTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scannerRef = useRef<HTMLDivElement>(null);
+  const html5QrCodeRef = useRef<any>(null);
+  const previewBoxRef = useRef<HTMLDivElement>(null);
+  const isDraggingRef = useRef<boolean>(false);
+  const dragStartRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const initialPinchDistRef = useRef<number | null>(null);
+  const initialScaleRef = useRef<number>(1);
+  const exportRef = useRef<HTMLDivElement>(null);
+  const profileAvatarInputRef = useRef<HTMLInputElement>(null);
+  const onboardingAvatarInputRef = useRef<HTMLInputElement>(null);
+  const appendMoreMediaInputRef = useRef<HTMLInputElement>(null);
+
+  // --- 4-3. すべての useMemo（依存順序に注意して配置） ---
+  const displayName = useMemo(() => {
+    return (nickname || '').trim() || (userName || '').trim() || 'traveler';
+  }, [nickname, userName]);
+
+  const nowDateObj = useMemo(() => new Date(), []);
+  const currentActualYear = nowDateObj.getFullYear();
+  const currentActualMonth = nowDateObj.getMonth() + 1;
+
+  const currentCountrySeason = useMemo(
+    () => getSeasonFromMonth(currentActualMonth, userCountry),
+    [currentActualMonth, userCountry]
+  );
+
+  const availableFilterSeasonTags = useMemo(() => {
+    const targetSeason = showOtherSeasons ? activeFilterSeason : currentCountrySeason;
+    return getTagsForCountryAndSeason(userCountry, targetSeason);
+  }, [userCountry, showOtherSeasons, activeFilterSeason, currentCountrySeason]);
+
+  const availablePostSeasonTags = useMemo(() => {
+    if (postShowAllSeasons) {
+      const seen = new Set<string>();
+      const list: SeasonNaturalTag[] = [];
+      ALL_SEASON_KEYS.forEach((sKey) => {
+        getTagsForCountryAndSeason(userCountry, sKey).forEach((tItem) => {
+          if (!seen.has(tItem.label)) {
+            seen.add(tItem.label);
+            list.push(tItem);
+          }
+        });
+      });
+      return list;
+    }
+    return getTagsForCountryAndSeason(userCountry, postSeasonKey);
+  }, [userCountry, postSeasonKey, postShowAllSeasons]);
+
+  const isViewingPastMonth = useMemo(() => {
+    if (calendarYear < currentActualYear) return true;
+    if (calendarYear === currentActualYear && calendarMonth < currentActualMonth) return true;
+    return false;
+  }, [calendarYear, calendarMonth, currentActualYear, currentActualMonth]);
+
+  const currentConfig = COUNTRIES[userCountry] || COUNTRIES.JP;
+  const dict = useMemo(() => {
+    return DICTIONARIES[userLangCode] || DICTIONARIES.ja;
+  }, [userLangCode]);
+
   const acceptedFriends = useMemo(
     () => friendsList.filter((f) => (f.status || 'accepted') === 'accepted'),
     [friendsList]
@@ -2312,12 +2339,289 @@ export default function WapApp() {
     return new Set<string>(['me', currentUserId]);
   }, [currentUserId]);
 
+  const filteredCountries = useMemo(() => {
+    const groups: Record<string, [string, typeof COUNTRIES[string]][]> = {};
+    const q = countrySearchQuery.toLowerCase();
+
+    Object.entries(COUNTRIES).forEach(([code, c]) => {
+      const nameJa = c.names.ja?.toLowerCase() || '';
+      const nameEn = c.names.en?.toLowerCase() || '';
+      const nameKo = c.names.ko?.toLowerCase() || '';
+      const nameZh = c.names.zh?.toLowerCase() || '';
+
+      const matches = code.toLowerCase().includes(q) || nameJa.includes(q) || nameEn.includes(q) || nameKo.includes(q) || nameZh.includes(q);
+      if (matches) {
+        if (!groups[c.region]) {
+          groups[c.region] = [];
+        }
+        groups[c.region].push([code, c]);
+      }
+    });
+    return groups;
+  }, [countrySearchQuery]);
+
+  const filteredSpots = useMemo(() => {
+    return spots.filter((s) => {
+      if (deletedSpotIds.includes(s.id)) return false;
+      if (deletedUserIds.includes(s.userId)) return false;
+      if (blockedUsers.includes(s.userId) || blockedUsers.includes(s.userName)) return false;
+      if (reportedSpotIds.includes(s.id)) return false;
+      if ((s.reportCount || 0) >= AUTO_HIDE_REPORT_THRESHOLD) return false;
+      if (!selectedCategories.includes(s.category)) return false;
+
+      if (filterPetOk) {
+        const hasPetTag = s.tags?.some((tag) => tag.includes('ペット') || tag.toLowerCase().includes('pet'));
+        const hasPetText = (s.title + s.description).includes('ペット');
+        if (!s.isPetFriendly && !hasPetTag && !hasPetText) return false;
+      }
+
+      if (filterParkingOk) {
+        const hasParkTag = s.tags?.some((tag) => tag.includes('駐車場') || tag.toLowerCase().includes('parking'));
+        if (!s.hasParking && !hasParkTag) return false;
+      }
+
+      if (selectedSeasonalTagLabels.length > 0) {
+        const spotSeasonTags = inferSpotSeasonalTags(s);
+        const matchesSelectedTag = selectedSeasonalTagLabels.some((selectedLabel) =>
+          spotSeasonTags.includes(selectedLabel)
+        );
+        if (!matchesSelectedTag) return false;
+      }
+
+      const isMyPost =
+        myOwnerIds.has(s.userId) ||
+        (Boolean(userName) && s.userName === userName) ||
+        (Boolean(nickname) && s.userName === nickname);
+
+      if (displayScope === 'friends') {
+        const isFriendPost = acceptedFriends.some(
+          (f) => (f.userId && f.userId === s.userId) || f.name === s.userName || (f.userName && f.userName === s.userName) || f.id === s.userId
+        );
+        if (!isMyPost && !isFriendPost) return false;
+      } else if (displayScope === 'my') {
+        if (!isMyPost) return false;
+      }
+
+      if (mapSearchKeyword.trim()) {
+        const kw = mapSearchKeyword.toLowerCase();
+        if (kw.startsWith('#')) {
+          const rawTag = kw.replace('#', '');
+          return s.tags?.some((t) => t.toLowerCase().includes(rawTag)) || s.description.toLowerCase().includes(kw);
+        }
+        return s.title.toLowerCase().includes(kw) || s.description.toLowerCase().includes(kw) || s.cityName.toLowerCase().includes(kw);
+      }
+      return true;
+    });
+  }, [spots, deletedSpotIds, deletedUserIds, blockedUsers, reportedSpotIds, selectedCategories, filterPetOk, filterParkingOk, selectedSeasonalTagLabels, displayScope, acceptedFriends, mapSearchKeyword, myOwnerIds, userName, nickname]);
+
+  const timelineSpots = useMemo(() => {
+    const validSpots = spots.filter(
+      (s) =>
+        !deletedSpotIds.includes(s.id) &&
+        !deletedUserIds.includes(s.userId) &&
+        !blockedUsers.includes(s.userId) &&
+        !blockedUsers.includes(s.userName) &&
+        !reportedSpotIds.includes(s.id) &&
+        (s.reportCount || 0) < AUTO_HIDE_REPORT_THRESHOLD
+    );
+    const baseCountrySpots = validSpots.filter(s => s.countryCode === userCountry);
+    const otherCountrySpots = validSpots.filter(s => s.countryCode !== userCountry);
+    const sortedSpots = [...baseCountrySpots, ...otherCountrySpots];
+
+    if (!timelineSearchKeyword.trim()) return sortedSpots;
+    const kw = timelineSearchKeyword.toLowerCase();
+    return sortedSpots.filter(s => {
+      if (kw.startsWith('#')) {
+        const rawTag = kw.replace('#', '');
+        return s.tags?.some(t => t.toLowerCase().includes(rawTag)) || s.description.toLowerCase().includes(kw);
+      }
+      return s.title.toLowerCase().includes(kw) || s.description.toLowerCase().includes(kw) || s.cityName.toLowerCase().includes(kw);
+    });
+  }, [spots, deletedSpotIds, deletedUserIds, blockedUsers, reportedSpotIds, timelineSearchKeyword, userCountry]);
+
+  const rankingSpots = useMemo(() => {
+    return [...spots]
+      .filter(
+        (s) =>
+          !deletedSpotIds.includes(s.id) &&
+          !deletedUserIds.includes(s.userId) &&
+          !blockedUsers.includes(s.userId) &&
+          !blockedUsers.includes(s.userName) &&
+          !reportedSpotIds.includes(s.id) &&
+          (s.reportCount || 0) < AUTO_HIDE_REPORT_THRESHOLD
+      )
+      .sort((a, b) => ((b.savedCount || 0) * 3 + (b.viewsCount || 0)) - ((a.savedCount || 0) * 3 + (a.viewsCount || 0)));
+  }, [spots, deletedSpotIds, deletedUserIds, blockedUsers, reportedSpotIds]);
+
+  const mySpots = useMemo(
+    () =>
+      spots.filter((s) => {
+        if (deletedSpotIds.includes(s.id) || deletedUserIds.includes(s.userId)) return false;
+        return (
+          myOwnerIds.has(s.userId) ||
+          (Boolean(userName) && s.userName === userName) ||
+          (Boolean(nickname) && s.userName === nickname)
+        );
+      }),
+    [spots, myOwnerIds, userName, nickname, deletedSpotIds, deletedUserIds]
+  );
+
+  const savedSpots = useMemo(
+    () =>
+      spots.filter(
+        (s) =>
+          likedSpotIds.includes(s.id) &&
+          !deletedSpotIds.includes(s.id) &&
+          !deletedUserIds.includes(s.userId) &&
+          !blockedUsers.includes(s.userId) &&
+          !blockedUsers.includes(s.userName) &&
+          !reportedSpotIds.includes(s.id) &&
+          (s.reportCount || 0) < AUTO_HIDE_REPORT_THRESHOLD
+      ),
+    [spots, likedSpotIds, deletedSpotIds, deletedUserIds, blockedUsers, reportedSpotIds]
+  );
+
+  const visitedCountryCount = useMemo(() => new Set(mySpots.map((s) => s.countryCode)).size, [mySpots]);
+  const totalMySavedCount = useMemo(() => mySpots.reduce((acc, cur) => acc + (cur.savedCount || 0), 0), [mySpots]);
+  const totalMyViewsCount = useMemo(() => mySpots.reduce((acc, cur) => acc + (cur.viewsCount || 0), 0), [mySpots]);
+  const userRank = useMemo(() => getUserTitle(mySpots.length, userLangCode), [mySpots.length, userLangCode]);
+
+  const monthlyLogSummary = useMemo(() => {
+    const prefix = `${calendarYear}/${String(calendarMonth).padStart(2, '0')}/`;
+    const matched = mySpots.filter((s) => {
+      if (getSpotPhotoDateKey(s).startsWith(prefix)) return true;
+      if (s.mediaList?.some((m) => normalizeDateKey(m.createdAt).startsWith(prefix))) return true;
+      return false;
+    });
+    const countries = new Set(matched.map((s) => s.countryCode));
+    return {
+      postCount: matched.length,
+      countryCount: countries.size,
+    };
+  }, [mySpots, calendarYear, calendarMonth]);
+
+  const sortedAndFilteredMultiPosts = useMemo(() => {
+    const kw = multiPostSearchKeyword.trim().toLowerCase();
+
+    const baseSorted = [...multiPostsList]
+      .filter(
+        (s) =>
+          !deletedSpotIds.includes(s.id) &&
+          !deletedUserIds.includes(s.userId) &&
+          !blockedUsers.includes(s.userId) &&
+          !blockedUsers.includes(s.userName) &&
+          !reportedSpotIds.includes(s.id) &&
+          (s.reportCount || 0) < AUTO_HIDE_REPORT_THRESHOLD
+      )
+      .sort((a, b) => {
+        if (multiPostSortType === 'likes') {
+          return (b.savedCount || 0) - (a.savedCount || 0);
+        }
+        if (multiPostSortType === 'views') {
+          return (b.viewsCount || 0) - (a.viewsCount || 0);
+        }
+        return b.id.localeCompare(a.id);
+      });
+
+    if (!kw) return baseSorted;
+
+    const isMatch = (s: Spot) => {
+      const titleHit = (s.title || '').toLowerCase().includes(kw);
+      const descHit = (s.description || '').toLowerCase().includes(kw);
+      const userHit = (s.userName || '').toLowerCase().includes(kw);
+      const tagHit = (s.tags || []).some((tag) => tag.toLowerCase().includes(kw.replace(/^#/, '')));
+      const seasonalHit = inferSpotSeasonalTags(s).some((st) => st.toLowerCase().includes(kw));
+      return titleHit || descHit || userHit || tagHit || seasonalHit;
+    };
+
+    const matched = baseSorted.filter(isMatch);
+    const unmatched = baseSorted.filter((s) => !isMatch(s));
+    return [...matched, ...unmatched];
+  }, [multiPostsList, multiPostSearchKeyword, multiPostSortType, blockedUsers, reportedSpotIds, deletedSpotIds, deletedUserIds]);
+
+  const allUniqueSeasonalTagsForEdit = useMemo(() => {
+    const seen = new Set<string>();
+    const list: SeasonNaturalTag[] = [];
+    SEASONAL_PHENOMENON_MASTER.forEach((tItem) => {
+      if (!seen.has(tItem.label)) {
+        seen.add(tItem.label);
+        list.push(tItem);
+      }
+    });
+    return list;
+  }, []);
+
+  const currentUserNameCheck = useMemo(
+    () => validateUniqueUserName(userName, spots, friendsList, myOwnerIds, remoteTakenUserNames, myFriendCode),
+    [userName, spots, friendsList, myOwnerIds, remoteTakenUserNames, myFriendCode]
+  );
+
+  // --- 4-4. すべての関数定義 ---
+  const t = (key: string) => dict[key] || DICTIONARIES.ja[key] || key;
+
   const isMyOwnedSpot = (s: Spot) => {
     return (
       myOwnerIds.has(s.userId) ||
       (Boolean(userName) && s.userName === userName) ||
       (Boolean(nickname) && s.userName === nickname)
     );
+  };
+
+  const isSpotVisibleForUser = (s: Spot) => {
+    if (deletedSpotIds.includes(s.id)) return false;
+    if (deletedUserIds.includes(s.userId)) return false;
+    if (blockedUsers.includes(s.userId) || blockedUsers.includes(s.userName)) return false;
+    if (reportedSpotIds.includes(s.id)) return false;
+    if ((s.reportCount || 0) >= AUTO_HIDE_REPORT_THRESHOLD) return false;
+    return true;
+  };
+
+  const isCommentVisibleForUser = (c: CommentItem) => {
+    if (reportedCommentIds.includes(c.id)) return false;
+    if (c.userId && (blockedUsers.includes(c.userId) || deletedUserIds.includes(c.userId))) return false;
+    if (c.userName && blockedUsers.includes(c.userName)) return false;
+    return true;
+  };
+
+  const showToast = (msg: string) => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+    setToastMessage(msg);
+    toastTimerRef.current = setTimeout(() => {
+      setToastMessage(null);
+      toastTimerRef.current = null;
+    }, 3000);
+  };
+
+  const showWarning = (msg: string) => {
+    if (warningTimerRef.current) {
+      clearTimeout(warningTimerRef.current);
+      warningTimerRef.current = null;
+    }
+    setWarningMessage(msg);
+    warningTimerRef.current = setTimeout(() => {
+      setWarningMessage(null);
+      warningTimerRef.current = null;
+    }, 3200);
+  };
+
+  const handleSelectLanguageWithNotice = (nextLangCode: string) => {
+    setUserLangCode(nextLangCode);
+    const langInfo = LANGUAGES[nextLangCode];
+    if (langInfo) {
+      showToast(`🌐 表示言語を「${langInfo.nativeName}」に変更しました`);
+    }
+  };
+
+  const getSpotDistanceBadgeText = (spot: Spot): string => {
+    if (!userGpsCoords) return '';
+    const [refLat, refLon] = userGpsCoords;
+    const km = calculateDistanceKm(refLat, refLon, spot.lat, spot.lon);
+    const distStr = formatDistanceLabel(km);
+    if (!distStr) return '';
+    return `現在地から約${distStr}`;
   };
 
   const buildCompactBackupCode = (): string => {
@@ -2363,116 +2667,6 @@ export default function WapApp() {
       showToast('💾 引き継ぎコードを保存しました！');
     } catch {
       showWarning('⚠️ 保存に失敗しました。コードをコピーして保存してください。');
-    }
-  };
-
-  const handleRestoreFromBackupCode = async (rawCode: string) => {
-    const trimmed = rawCode.trim();
-    if (!trimmed) {
-      showWarning('⚠️ 引き継ぎコードを貼り付けるか、ファイルを選択してください。');
-      return;
-    }
-    try {
-      const parsed = decodeCompactTransferCode(trimmed);
-      if (!parsed || typeof parsed !== 'object') {
-        showWarning('⚠️ 引き継ぎコードの形式が正しくありません。');
-        return;
-      }
-
-      const prof = parsed.p || parsed.profile;
-      let restoredUid = currentUserId;
-      let restoredFc = myFriendCode;
-      let restoredUserName = userName;
-      let restoredNickname = nickname;
-      let restoredBio = userBio;
-      let restoredAvatar = userAvatar;
-
-      if (prof) {
-        const nextUid = prof.uid || prof.userId;
-        const nextFc = prof.fc || prof.friendCode;
-        const nextName = prof.un || prof.userName;
-        const nextNick = prof.nn ?? prof.nickname ?? prof.un ?? prof.userName;
-        const nextBio = prof.ub ?? prof.userBio;
-        const nextAvatar = prof.ua ?? prof.userAvatar;
-        const nextLang = prof.ul || prof.userLangCode;
-        const nextCountry = prof.uc || prof.userCountry;
-        const nextTheme = prof.mt || prof.mapTheme;
-
-        if (nextUid) {
-          restoredUid = String(nextUid);
-          setCurrentUserId(restoredUid);
-          localStorage.setItem('wap_device_user_id_v1', restoredUid);
-        }
-        if (nextFc) {
-          restoredFc = normalizeFriendCode(String(nextFc));
-          setMyFriendCode(restoredFc);
-          localStorage.setItem('wap_my_friend_code_v1', restoredFc);
-        }
-        if (nextName) {
-          restoredUserName = String(nextName);
-          setUserName(restoredUserName);
-        }
-        if (typeof nextNick === 'string') {
-          restoredNickname = String(nextNick);
-          setNickname(restoredNickname);
-        }
-        if (typeof nextBio === 'string') {
-          restoredBio = nextBio;
-          setUserBio(restoredBio);
-        }
-        if (typeof nextAvatar === 'string') {
-          restoredAvatar = nextAvatar;
-          setUserAvatar(restoredAvatar);
-        }
-        if (nextLang) setUserLangCode(String(nextLang));
-        if (nextCountry && COUNTRIES[String(nextCountry)]) {
-          setUserCountry(String(nextCountry));
-        }
-        if (nextTheme) setMapTheme(nextTheme as MapThemeType);
-      }
-
-      const restoredSpots = Array.isArray(parsed.s) ? parsed.s : parsed.spots;
-      if (Array.isArray(restoredSpots) && restoredSpots.length > 0) {
-        setSpots(restoredSpots);
-        localStorage.setItem('wap_local_spots_v13', JSON.stringify(restoredSpots));
-        if (supabase) {
-          for (const sp of restoredSpots) {
-            try {
-              await supabase.from('spots').upsert(spotToSupabaseRow(sp), { onConflict: 'id' });
-            } catch {}
-          }
-        }
-      }
-
-      const restoredFriends = Array.isArray(parsed.f) ? parsed.f : parsed.friendsList;
-      if (Array.isArray(restoredFriends)) {
-        setFriendsList(restoredFriends);
-        localStorage.setItem('wap_friends_v13', JSON.stringify(restoredFriends));
-      }
-
-      const restoredLikes = Array.isArray(parsed.l) ? parsed.l : parsed.likedSpotIds;
-      if (Array.isArray(restoredLikes)) {
-        setLikedSpotIds(restoredLikes);
-      }
-
-      const restoredBlocks = Array.isArray(parsed.b) ? parsed.b : parsed.blockedUsers;
-      if (Array.isArray(restoredBlocks)) {
-        setBlockedUsers(restoredBlocks);
-      }
-
-      const effectiveNick = (restoredNickname || '').trim() || (restoredUserName || '').trim() || 'traveler';
-      if (restoredUserName.trim()) {
-        await registerSelfFriendDirectory(restoredUid, restoredFc, restoredUserName.trim(), effectiveNick, restoredBio, restoredAvatar);
-        await fetchFriendsFromSupabase(restoredUid, restoredFc);
-      }
-
-      localStorage.setItem('wap_onboarded_v1', 'true');
-      setIsOnboarding(false);
-      setIsTransferModalOpen(false);
-      setRestoreCodeInput('');
-      showToast('✅ データを復元しました！機種変更・再インストール後も引き継がれます。');
-    } catch {
-      showWarning('⚠️ 引き継ぎコードを読み込めませんでした。コピーしたコードが途切れていないか確認してください。');
     }
   };
 
@@ -2702,221 +2896,114 @@ export default function WapApp() {
     } catch {}
   };
 
-  useEffect(() => {
-    setIsClient(true);
-    let storedDeviceUserId = localStorage.getItem('wap_device_user_id_v1');
-    if (!storedDeviceUserId) {
-      storedDeviceUserId = `usr_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
-      localStorage.setItem('wap_device_user_id_v1', storedDeviceUserId);
+  const handleRestoreFromBackupCode = async (rawCode: string) => {
+    const trimmed = rawCode.trim();
+    if (!trimmed) {
+      showWarning('⚠️ 引き継ぎコードを貼り付けるか、ファイルを選択してください。');
+      return;
     }
-    setCurrentUserId(storedDeviceUserId);
-
-    let storedFriendCode = localStorage.getItem('wap_my_friend_code_v1');
-    if (!storedFriendCode) {
-      storedFriendCode = generateFriendCode();
-      localStorage.setItem('wap_my_friend_code_v1', storedFriendCode);
-    }
-    setMyFriendCode(storedFriendCode);
-
-    const hasCompleted = localStorage.getItem('wap_onboarded_v1');
-    if (hasCompleted) {
-      setIsOnboarding(false);
-    }
-
     try {
-      const savedBlocked = localStorage.getItem('wap_blocked_users_v1');
-      if (savedBlocked) {
-        const parsed = JSON.parse(savedBlocked);
-        if (Array.isArray(parsed)) setBlockedUsers(parsed);
+      const parsed = decodeCompactTransferCode(trimmed);
+      if (!parsed || typeof parsed !== 'object') {
+        showWarning('⚠️ 引き継ぎコードの形式が正しくありません。');
+        return;
       }
-      const savedReported = localStorage.getItem('wap_reported_spots_v1');
-      if (savedReported) {
-        const parsed = JSON.parse(savedReported);
-        if (Array.isArray(parsed)) setReportedSpotIds(parsed);
-      }
-      const savedReportedComments = localStorage.getItem('wap_reported_comments_v1');
-      if (savedReportedComments) {
-        const parsed = JSON.parse(savedReportedComments);
-        if (Array.isArray(parsed)) setReportedCommentIds(parsed);
-      }
-    } catch {}
 
-    fetchFriendsFromSupabase(storedDeviceUserId, storedFriendCode);
+      const prof = parsed.p || parsed.profile;
+      let restoredUid = currentUserId;
+      let restoredFc = myFriendCode;
+      let restoredUserName = userName;
+      let restoredNickname = nickname;
+      let restoredBio = userBio;
+      let restoredAvatar = userAvatar;
 
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      setIsOffline(true);
-      setNetworkErrorNotice('現在オフラインです。電波の良い場所で再試行してください。');
-    }
+      if (prof) {
+        const nextUid = prof.uid || prof.userId;
+        const nextFc = prof.fc || prof.friendCode;
+        const nextName = prof.un || prof.userName;
+        const nextNick = prof.nn ?? prof.nickname ?? prof.un ?? prof.userName;
+        const nextBio = prof.ub ?? prof.userBio;
+        const nextAvatar = prof.ua ?? prof.userAvatar;
+        const nextLang = prof.ul || prof.userLangCode;
+        const nextCountry = prof.uc || prof.userCountry;
+        const nextTheme = prof.mt || prof.mapTheme;
 
-    const handleOnline = () => {
-      setIsOffline(false);
-      setNetworkErrorNotice(null);
-      flushPendingSpotsQueue();
-      flushPendingReportsQueue();
-      if (storedDeviceUserId && storedFriendCode) {
-        if (userName.trim() || nickname.trim()) {
-          registerSelfFriendDirectory(
-            storedDeviceUserId,
-            storedFriendCode,
-            userName.trim(),
-            nickname.trim() || userName.trim(),
-            userBio,
-            userAvatar
-          );
+        if (nextUid) {
+          restoredUid = String(nextUid);
+          setCurrentUserId(restoredUid);
+          localStorage.setItem('wap_device_user_id_v1', restoredUid);
         }
-        fetchFriendsFromSupabase(storedDeviceUserId, storedFriendCode);
+        if (nextFc) {
+          restoredFc = normalizeFriendCode(String(nextFc));
+          setMyFriendCode(restoredFc);
+          localStorage.setItem('wap_my_friend_code_v1', restoredFc);
+        }
+        if (nextName) {
+          restoredUserName = String(nextName);
+          setUserName(restoredUserName);
+        }
+        if (typeof nextNick === 'string') {
+          restoredNickname = String(nextNick);
+          setNickname(restoredNickname);
+        }
+        if (typeof nextBio === 'string') {
+          restoredBio = nextBio;
+          setUserBio(restoredBio);
+        }
+        if (typeof nextAvatar === 'string') {
+          restoredAvatar = nextAvatar;
+          setUserAvatar(restoredAvatar);
+        }
+        if (nextLang) setUserLangCode(String(nextLang));
+        if (nextCountry && COUNTRIES[String(nextCountry)]) {
+          setUserCountry(String(nextCountry));
+        }
+        if (nextTheme) setMapTheme(nextTheme as MapThemeType);
       }
-    };
 
-    const handleOffline = () => {
-      setIsOffline(true);
-      setNetworkErrorNotice('現在オフラインです。通信環境を確認して再試行してください。');
-    };
-
-    window.addEventListener('online', handleOnline);
-    window.addEventListener('offline', handleOffline);
-    return () => {
-      window.removeEventListener('online', handleOnline);
-      window.removeEventListener('offline', handleOffline);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!isClient) return;
-    if (currentTab === 'profile' || profileSubTab === 'friends') {
-      if (userName.trim() || nickname.trim()) {
-        registerSelfFriendDirectory(
-          currentUserId,
-          myFriendCode,
-          userName.trim(),
-          nickname.trim() || userName.trim(),
-          userBio,
-          userAvatar
-        );
+      const restoredSpots = Array.isArray(parsed.s) ? parsed.s : parsed.spots;
+      if (Array.isArray(restoredSpots) && restoredSpots.length > 0) {
+        setSpots(restoredSpots);
+        localStorage.setItem('wap_local_spots_v13', JSON.stringify(restoredSpots));
+        if (supabase) {
+          for (const sp of restoredSpots) {
+            try {
+              await supabase.from('spots').upsert(spotToSupabaseRow(sp), { onConflict: 'id' });
+            } catch {}
+          }
+        }
       }
-      fetchFriendsFromSupabase(currentUserId, myFriendCode);
+
+      const restoredFriends = Array.isArray(parsed.f) ? parsed.f : parsed.friendsList;
+      if (Array.isArray(restoredFriends)) {
+        setFriendsList(restoredFriends);
+        localStorage.setItem('wap_friends_v13', JSON.stringify(restoredFriends));
+      }
+
+      const restoredLikes = Array.isArray(parsed.l) ? parsed.l : parsed.likedSpotIds;
+      if (Array.isArray(restoredLikes)) {
+        setLikedSpotIds(restoredLikes);
+      }
+
+      const restoredBlocks = Array.isArray(parsed.b) ? parsed.b : parsed.blockedUsers;
+      if (Array.isArray(restoredBlocks)) {
+        setBlockedUsers(restoredBlocks);
+      }
+
+      const effectiveNick = (restoredNickname || '').trim() || (restoredUserName || '').trim() || 'traveler';
+      if (restoredUserName.trim()) {
+        await registerSelfFriendDirectory(restoredUid, restoredFc, restoredUserName.trim(), effectiveNick, restoredBio, restoredAvatar);
+        await fetchFriendsFromSupabase(restoredUid, restoredFc);
+      }
+
+      localStorage.setItem('wap_onboarded_v1', 'true');
+      setIsOnboarding(false);
+      setIsTransferModalOpen(false);
+      setRestoreCodeInput('');
+      showToast('✅ データを復元しました！機種変更・再インストール後も引き継がれます。');
+    } catch {
+      showWarning('⚠️ 引き継ぎコードを読み込めませんでした。コピーしたコードが途切れていないか確認してください。');
     }
-  }, [currentTab, profileSubTab, isClient]);
-
-  useEffect(() => {
-    if (!isClient) return;
-    try {
-      localStorage.setItem('wap_blocked_users_v1', JSON.stringify(blockedUsers));
-    } catch {}
-  }, [blockedUsers, isClient]);
-
-  useEffect(() => {
-    if (!isClient) return;
-    try {
-      localStorage.setItem('wap_reported_spots_v1', JSON.stringify(reportedSpotIds));
-    } catch {}
-  }, [reportedSpotIds, isClient]);
-
-  useEffect(() => {
-    if (!isClient) return;
-    try {
-      localStorage.setItem('wap_reported_comments_v1', JSON.stringify(reportedCommentIds));
-    } catch {}
-  }, [reportedCommentIds, isClient]);
-
-  useEffect(() => {
-    const conf = COUNTRIES[userCountry];
-    if (conf) {
-      setCurrentMapCenter([conf.lat, conf.lon]);
-      setCurrentMapZoom(conf.zoom);
-      setTargetCenter([conf.lat, conf.lon]);
-      setTargetZoom(conf.zoom);
-    }
-  }, [userCountry]);
-
-  const [selectedSpot, setSelectedSpot] = useState<Spot | null>(null);
-  const [activeMediaIndex, setActiveMediaIndex] = useState<number>(0);
-
-  const [profileSubTab, setProfileSubTab] = useState<'posts' | 'timeline' | 'saved' | 'badges' | 'friends'>('posts');
-
-  const [newCommentText, setNewCommentText] = useState<string>('');
-  const [warningMessage, setWarningMessage] = useState<string | null>(null);
-
-  const [pendingUploads, setPendingUploads] = useState<PendingUploadItem[]>([]);
-  const [currentUploadIndex, setCurrentUploadIndex] = useState<number>(0);
-
-  const [separateCaptionsMode, setSeparateCaptionsMode] = useState<boolean>(false);
-
-  const [postCategory, setPostCategory] = useState<ViewCategory>('view');
-  const [selectedScopes, setSelectedScopes] = useState<DisplayScope[]>(['world', 'friends', 'my']);
-  const [addressSearchQuery, setAddressSearchQuery] = useState<string>('');
-  const [addressSuggestions, setAddressSuggestions] = useState<PlaceSuggestion[]>([]);
-  const [manualLat, setManualLat] = useState<string>('');
-  const [manualLon, setManualLon] = useState<string>('');
-  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
-
-  const [previewScale, setPreviewScale] = useState<number>(1);
-  const [previewOffset, setPreviewOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
-  const previewBoxRef = useRef<HTMLDivElement>(null);
-  const isDraggingRef = useRef<boolean>(false);
-  const dragStartRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
-  const initialPinchDistRef = useRef<number | null>(null);
-  const initialScaleRef = useRef<number>(1);
-
-  const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
-  const [isEditProfileOpen, setIsEditProfileOpen] = useState<boolean>(false);
-  const [isEulaModalOpen, setIsEulaModalOpen] = useState<boolean>(false);
-  const [isGuideModalOpen, setIsGuideModalOpen] = useState<boolean>(false);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
-
-  const [translatedDescriptions, setTranslatedDescriptions] = useState<Record<string, string>>({});
-
-  const exportRef = useRef<HTMLDivElement>(null);
-  const profileAvatarInputRef = useRef<HTMLInputElement>(null);
-  const onboardingAvatarInputRef = useRef<HTMLInputElement>(null);
-  const appendMoreMediaInputRef = useRef<HTMLInputElement>(null);
-
-  const showToast = (msg: string) => {
-    if (toastTimerRef.current) {
-      clearTimeout(toastTimerRef.current);
-      toastTimerRef.current = null;
-    }
-    setToastMessage(msg);
-    toastTimerRef.current = setTimeout(() => {
-      setToastMessage(null);
-      toastTimerRef.current = null;
-    }, 3000);
-  };
-
-  const showWarning = (msg: string) => {
-    if (warningTimerRef.current) {
-      clearTimeout(warningTimerRef.current);
-      warningTimerRef.current = null;
-    }
-    setWarningMessage(msg);
-    warningTimerRef.current = setTimeout(() => {
-      setWarningMessage(null);
-      warningTimerRef.current = null;
-    }, 3200);
-  };
-
-  useEffect(() => {
-    return () => {
-      if (warningTimerRef.current) clearTimeout(warningTimerRef.current);
-      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    };
-  }, []);
-
-  const handleSelectLanguageWithNotice = (nextLangCode: string) => {
-    setUserLangCode(nextLangCode);
-    const langInfo = LANGUAGES[nextLangCode];
-    if (langInfo) {
-      showToast(`🌐 表示言語を「${langInfo.nativeName}」に変更しました`);
-    }
-  };
-
-  const getSpotDistanceBadgeText = (spot: Spot): string => {
-    if (!userGpsCoords) return '';
-    const [refLat, refLon] = userGpsCoords;
-    const km = calculateDistanceKm(refLat, refLon, spot.lat, spot.lon);
-    const distStr = formatDistanceLabel(km);
-    if (!distStr) return '';
-    return `現在地から約${distStr}`;
   };
 
   const handleAddFriendByCode = async (rawInput: string) => {
@@ -3214,22 +3301,6 @@ export default function WapApp() {
     return true;
   };
 
-  const isSpotVisibleForUser = (s: Spot) => {
-    if (deletedSpotIds.includes(s.id)) return false;
-    if (deletedUserIds.includes(s.userId)) return false;
-    if (blockedUsers.includes(s.userId) || blockedUsers.includes(s.userName)) return false;
-    if (reportedSpotIds.includes(s.id)) return false;
-    if ((s.reportCount || 0) >= AUTO_HIDE_REPORT_THRESHOLD) return false;
-    return true;
-  };
-
-  const isCommentVisibleForUser = (c: CommentItem) => {
-    if (reportedCommentIds.includes(c.id)) return false;
-    if (c.userId && (blockedUsers.includes(c.userId) || deletedUserIds.includes(c.userId))) return false;
-    if (c.userName && blockedUsers.includes(c.userName)) return false;
-    return true;
-  };
-
   const resetPreviewToSafeCenter = () => {
     setPreviewScale(1);
     setPreviewOffset({ x: 0, y: 0 });
@@ -3249,87 +3320,6 @@ export default function WapApp() {
     setCalendarYear(targetDate.getFullYear());
     setCalendarMonth(targetDate.getMonth() + 1);
   };
-
-  const sortedAndFilteredMultiPosts = useMemo(() => {
-    const kw = multiPostSearchKeyword.trim().toLowerCase();
-
-    const baseSorted = [...multiPostsList]
-      .filter((s) => isSpotVisibleForUser(s))
-      .sort((a, b) => {
-        if (multiPostSortType === 'likes') {
-          return (b.savedCount || 0) - (a.savedCount || 0);
-        }
-        if (multiPostSortType === 'views') {
-          return (b.viewsCount || 0) - (a.viewsCount || 0);
-        }
-        return b.id.localeCompare(a.id);
-      });
-
-    if (!kw) return baseSorted;
-
-    const isMatch = (s: Spot) => {
-      const titleHit = (s.title || '').toLowerCase().includes(kw);
-      const descHit = (s.description || '').toLowerCase().includes(kw);
-      const userHit = (s.userName || '').toLowerCase().includes(kw);
-      const tagHit = (s.tags || []).some((tag) => tag.toLowerCase().includes(kw.replace(/^#/, '')));
-      const seasonalHit = inferSpotSeasonalTags(s).some((st) => st.toLowerCase().includes(kw));
-      return titleHit || descHit || userHit || tagHit || seasonalHit;
-    };
-
-    const matched = baseSorted.filter(isMatch);
-    const unmatched = baseSorted.filter((s) => !isMatch(s));
-    return [...matched, ...unmatched];
-  }, [multiPostsList, multiPostSearchKeyword, multiPostSortType, blockedUsers, reportedSpotIds, deletedSpotIds, deletedUserIds]);
-
-  useEffect(() => {
-    if (spots.length > 0) {
-      try {
-        localStorage.setItem('wap_local_spots_v13', JSON.stringify(spots));
-      } catch {}
-    } else if (isClient) {
-      try {
-        localStorage.removeItem('wap_local_spots_v13');
-      } catch {}
-    }
-  }, [spots, isClient]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem('wap_friends_v13', JSON.stringify(friendsList));
-    } catch {}
-  }, [friendsList]);
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-
-    const preventDefaultTouch = (e: TouchEvent) => {
-      if (currentTab !== 'map') {
-        const target = e.target as HTMLElement;
-        if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.closest('button') || target.closest('nav') || target.closest('form') || target.closest('.scrollable-content'))) {
-          return;
-        }
-        e.preventDefault();
-      }
-    };
-
-    const preventGesture = (e: Event) => {
-      if (currentTab !== 'map') {
-        e.preventDefault();
-      }
-    };
-
-    document.addEventListener('touchstart', preventDefaultTouch, { passive: false });
-    document.addEventListener('touchmove', preventDefaultTouch, { passive: false });
-    document.addEventListener('gesturestart', preventGesture);
-    document.addEventListener('gesturechange', preventGesture);
-
-    return () => {
-      document.removeEventListener('touchstart', preventDefaultTouch);
-      document.removeEventListener('touchmove', preventDefaultTouch);
-      document.removeEventListener('gesturestart', preventGesture);
-      document.removeEventListener('gesturechange', preventGesture);
-    };
-  }, [currentTab]);
 
   const fetchSpots = async (forceReplaceFromCloud = false): Promise<boolean> => {
     if (!supabase) return false;
@@ -3450,6 +3440,27 @@ export default function WapApp() {
     }
   };
 
+  const searchPlacesByQuery = async (rawQuery: string): Promise<PlaceSuggestion[]> => {
+    const trimmed = rawQuery.trim();
+    if (!trimmed) return [];
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setIsOffline(true);
+      setNetworkErrorNotice('オフライン中のため地名検索ができません。再試行してください。');
+      throw new Error('offline');
+    }
+    const apiLang = userLangCode === 'zh_tw' ? 'zh-TW' : userLangCode;
+    const res = await fetch(
+      `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(trimmed)}&accept-language=${encodeURIComponent(apiLang)}&limit=8&addressdetails=1`
+    );
+    if (!res.ok) {
+      throw new Error('network error');
+    }
+    const data = await res.json();
+    setIsOffline(false);
+    setNetworkErrorNotice(null);
+    return Array.isArray(data) ? data : [];
+  };
+
   const handleRetryNetwork = async () => {
     setIsRetryingNetwork(true);
     const onlineNow = typeof navigator === 'undefined' ? true : navigator.onLine;
@@ -3472,68 +3483,6 @@ export default function WapApp() {
     }
     setIsRetryingNetwork(false);
   };
-
-  useEffect(() => {
-    fetchSpots();
-  }, [deletedSpotIds, deletedUserIds]);
-
-  useEffect(() => {
-    if (!isScanQrOpen) {
-      if (html5QrCodeRef.current) {
-        const currentScanner = html5QrCodeRef.current;
-        html5QrCodeRef.current = null;
-        Promise.resolve(currentScanner.stop?.()).catch(() => {}).finally(() => {
-          try { currentScanner.clear?.(); } catch {}
-        });
-      }
-      return;
-    }
-
-    setScannerError('');
-    let isMounted = true;
-    const timer = setTimeout(async () => {
-      try {
-        const { Html5Qrcode } = await import('html5-qrcode');
-        if (!isMounted || !scannerRef.current) return;
-
-        const scannerId = `real-qr-reader-${Date.now()}`;
-        scannerRef.current.innerHTML = `<div id="${scannerId}" style="width:100%; height:100%;"></div>`;
-
-        const html5QrCode = new Html5Qrcode(scannerId);
-        html5QrCodeRef.current = html5QrCode;
-
-        await html5QrCode.start(
-          { facingMode: 'environment' },
-          { fps: 10, qrbox: { width: 180, height: 180 } },
-          async (decodedText) => {
-            if (!isMounted) return;
-            try { await html5QrCode.stop(); } catch {}
-            try { html5QrCode.clear(); } catch {}
-            html5QrCodeRef.current = null;
-            await handleAddFriendByCode(decodedText);
-          },
-          () => {}
-        );
-      } catch (err) {
-        console.error('Camera scan init error:', err);
-        if (isMounted) {
-          setScannerError('⚠️ カメラのアクセス権が拒否されているか、ブラウザがサポートしていません。下のQR画像ファイル読み込み・フレンドコード手入力をご利用ください。');
-        }
-      }
-    }, 250);
-
-    return () => {
-      isMounted = false;
-      clearTimeout(timer);
-      if (html5QrCodeRef.current) {
-        const currentScanner = html5QrCodeRef.current;
-        html5QrCodeRef.current = null;
-        Promise.resolve(currentScanner.stop?.()).catch(() => {}).finally(() => {
-          try { currentScanner.clear?.(); } catch {}
-        });
-      }
-    };
-  }, [isScanQrOpen]);
 
   const handleMapMoveEnd = (center: [number, number], zoom: number) => {
     setCurrentMapCenter(center);
@@ -3577,44 +3526,6 @@ export default function WapApp() {
     showToast('✓ すべてのピンを表示します');
   };
 
-  const searchPlacesByQuery = async (rawQuery: string): Promise<PlaceSuggestion[]> => {
-    const trimmed = rawQuery.trim();
-    if (!trimmed) return [];
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      setIsOffline(true);
-      setNetworkErrorNotice('オフライン中のため地名検索ができません。再試行してください。');
-      throw new Error('offline');
-    }
-    const apiLang = userLangCode === 'zh_tw' ? 'zh-TW' : userLangCode;
-    const res = await fetch(
-      `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(trimmed)}&accept-language=${encodeURIComponent(apiLang)}&limit=8&addressdetails=1`
-    );
-    if (!res.ok) {
-      throw new Error('network error');
-    }
-    const data = await res.json();
-    setIsOffline(false);
-    setNetworkErrorNotice(null);
-    return Array.isArray(data) ? data : [];
-  };
-
-  useEffect(() => {
-    if (!mapSearchKeyword.trim() || mapSearchKeyword.startsWith('#')) {
-      setMapSearchSuggestions([]);
-      return;
-    }
-    const timer = setTimeout(async () => {
-      try {
-        const data = await searchPlacesByQuery(mapSearchKeyword);
-        setMapSearchSuggestions(data);
-      } catch {
-        setMapSearchSuggestions([]);
-        setNetworkErrorNotice('地名検索の通信に失敗しました。電波の良い場所で再試行してください。');
-      }
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [mapSearchKeyword, userLangCode]);
-
   const handleSelectMapSuggestion = (item: PlaceSuggestion) => {
     const lat = parseFloat(item.lat);
     const lon = parseFloat(item.lon);
@@ -3655,23 +3566,6 @@ export default function WapApp() {
     }
   };
 
-  useEffect(() => {
-    if (!addressSearchQuery.trim() || addressSearchQuery.startsWith('📍')) {
-      setAddressSuggestions([]);
-      return;
-    }
-    const timer = setTimeout(async () => {
-      try {
-        const data = await searchPlacesByQuery(addressSearchQuery);
-        setAddressSuggestions(data);
-      } catch {
-        setAddressSuggestions([]);
-        setNetworkErrorNotice('住所検索の通信に失敗しました。電波の良い場所で再試行してください。');
-      }
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [addressSearchQuery, userLangCode]);
-
   const handleSelectAddressSuggestion = (item: PlaceSuggestion) => {
     const placeLabel = item.display_name.split(',')[0];
     setManualLat(item.lat);
@@ -3680,117 +3574,6 @@ export default function WapApp() {
     setAddressSuggestions([]);
     showToast(`📍 位置を「${placeLabel}」に設定しました`);
   };
-
-  const filteredCountries = useMemo(() => {
-    const groups: Record<string, [string, typeof COUNTRIES[string]][]> = {};
-    const q = countrySearchQuery.toLowerCase();
-
-    Object.entries(COUNTRIES).forEach(([code, c]) => {
-      const nameJa = c.names.ja?.toLowerCase() || '';
-      const nameEn = c.names.en?.toLowerCase() || '';
-      const nameKo = c.names.ko?.toLowerCase() || '';
-      const nameZh = c.names.zh?.toLowerCase() || '';
-
-      const matches = code.toLowerCase().includes(q) || nameJa.includes(q) || nameEn.includes(q) || nameKo.includes(q) || nameZh.includes(q);
-      if (matches) {
-        if (!groups[c.region]) {
-          groups[c.region] = [];
-        }
-        groups[c.region].push([code, c]);
-      }
-    });
-    return groups;
-  }, [countrySearchQuery]);
-
-  const filteredSpots = useMemo(() => {
-    return spots.filter((s) => {
-      if (!isSpotVisibleForUser(s)) return false;
-      if (!selectedCategories.includes(s.category)) return false;
-
-      if (filterPetOk) {
-        const hasPetTag = s.tags?.some((tag) => tag.includes('ペット') || tag.toLowerCase().includes('pet'));
-        const hasPetText = (s.title + s.description).includes('ペット');
-        if (!s.isPetFriendly && !hasPetTag && !hasPetText) return false;
-      }
-
-      if (filterParkingOk) {
-        const hasParkTag = s.tags?.some((tag) => tag.includes('駐車場') || tag.toLowerCase().includes('parking'));
-        if (!s.hasParking && !hasParkTag) return false;
-      }
-
-      if (selectedSeasonalTagLabels.length > 0) {
-        const spotSeasonTags = inferSpotSeasonalTags(s);
-        const matchesSelectedTag = selectedSeasonalTagLabels.some((selectedLabel) =>
-          spotSeasonTags.includes(selectedLabel)
-        );
-        if (!matchesSelectedTag) return false;
-      }
-
-      if (displayScope === 'friends') {
-        const isMyPost = isMyOwnedSpot(s);
-        const isFriendPost = acceptedFriends.some(
-          (f) => (f.userId && f.userId === s.userId) || f.name === s.userName || (f.userName && f.userName === s.userName) || f.id === s.userId
-        );
-        if (!isMyPost && !isFriendPost) return false;
-      } else if (displayScope === 'my') {
-        if (!isMyOwnedSpot(s)) return false;
-      }
-
-      if (mapSearchKeyword.trim()) {
-        const kw = mapSearchKeyword.toLowerCase();
-        if (kw.startsWith('#')) {
-          const rawTag = kw.replace('#', '');
-          return s.tags?.some((t) => t.toLowerCase().includes(rawTag)) || s.description.toLowerCase().includes(kw);
-        }
-        return s.title.toLowerCase().includes(kw) || s.description.toLowerCase().includes(kw) || s.cityName.toLowerCase().includes(kw);
-      }
-      return true;
-    });
-  }, [spots, deletedSpotIds, deletedUserIds, blockedUsers, reportedSpotIds, selectedCategories, filterPetOk, filterParkingOk, selectedSeasonalTagLabels, displayScope, acceptedFriends, mapSearchKeyword, myOwnerIds, userName, nickname]);
-
-  const timelineSpots = useMemo(() => {
-    const validSpots = spots.filter((s) => isSpotVisibleForUser(s));
-    const baseCountrySpots = validSpots.filter(s => s.countryCode === userCountry);
-    const otherCountrySpots = validSpots.filter(s => s.countryCode !== userCountry);
-    const sortedSpots = [...baseCountrySpots, ...otherCountrySpots];
-
-    if (!timelineSearchKeyword.trim()) return sortedSpots;
-    const kw = timelineSearchKeyword.toLowerCase();
-    return sortedSpots.filter(s => {
-      if (kw.startsWith('#')) {
-        const rawTag = kw.replace('#', '');
-        return s.tags?.some(t => t.toLowerCase().includes(rawTag)) || s.description.toLowerCase().includes(kw);
-      }
-      return s.title.toLowerCase().includes(kw) || s.description.toLowerCase().includes(kw) || s.cityName.toLowerCase().includes(kw);
-    });
-  }, [spots, deletedSpotIds, deletedUserIds, blockedUsers, reportedSpotIds, timelineSearchKeyword, userCountry]);
-
-  const rankingSpots = useMemo(() => {
-    return [...spots]
-      .filter((s) => isSpotVisibleForUser(s))
-      .sort((a, b) => ((b.savedCount || 0) * 3 + (b.viewsCount || 0)) - ((a.savedCount || 0) * 3 + (a.viewsCount || 0)));
-  }, [spots, deletedSpotIds, deletedUserIds, blockedUsers, reportedSpotIds]);
-
-  const mySpots = useMemo(() => spots.filter((s) => isMyOwnedSpot(s) && isSpotVisibleForUser(s)), [spots, myOwnerIds, userName, nickname, deletedSpotIds, deletedUserIds]);
-  const savedSpots = useMemo(() => spots.filter((s) => likedSpotIds.includes(s.id) && isSpotVisibleForUser(s)), [spots, likedSpotIds, deletedSpotIds, deletedUserIds, blockedUsers, reportedSpotIds]);
-  const visitedCountryCount = useMemo(() => new Set(mySpots.map((s) => s.countryCode)).size, [mySpots]);
-  const totalMySavedCount = useMemo(() => mySpots.reduce((acc, cur) => acc + (cur.savedCount || 0), 0), [mySpots]);
-  const totalMyViewsCount = useMemo(() => mySpots.reduce((acc, cur) => acc + (cur.viewsCount || 0), 0), [mySpots]);
-  const userRank = useMemo(() => getUserTitle(mySpots.length, userLangCode), [mySpots.length, userLangCode]);
-
-  const monthlyLogSummary = useMemo(() => {
-    const prefix = `${calendarYear}/${String(calendarMonth).padStart(2, '0')}/`;
-    const matched = mySpots.filter((s) => {
-      if (getSpotPhotoDateKey(s).startsWith(prefix)) return true;
-      if (s.mediaList?.some((m) => normalizeDateKey(m.createdAt).startsWith(prefix))) return true;
-      return false;
-    });
-    const countries = new Set(matched.map((s) => s.countryCode));
-    return {
-      postCount: matched.length,
-      countryCount: countries.size,
-    };
-  }, [mySpots, calendarYear, calendarMonth]);
 
   const handleMapDoubleTap = (lat: number, lon: number) => {
     setTargetCenter([lat, lon]);
@@ -4741,8 +4524,297 @@ export default function WapApp() {
     }
   };
 
-  const themeAccent = mapTheme === 'dark' ? '#38bdf8' : mapTheme === 'pastel' ? '#d97706' : PIN_BLUE_COLOR;
+  // --- 4-5. すべての useEffect ---
+  useEffect(() => {
+    setActiveFilterSeason(currentCountrySeason);
+  }, [currentCountrySeason]);
 
+  useEffect(() => {
+    setPostSeasonKey(currentCountrySeason);
+  }, [currentCountrySeason]);
+
+  useEffect(() => {
+    return () => {
+      if (warningTimerRef.current) clearTimeout(warningTimerRef.current);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (spots.length > 0) {
+      try {
+        localStorage.setItem('wap_local_spots_v13', JSON.stringify(spots));
+      } catch {}
+    } else if (isClient) {
+      try {
+        localStorage.removeItem('wap_local_spots_v13');
+      } catch {}
+    }
+  }, [spots, isClient]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('wap_friends_v13', JSON.stringify(friendsList));
+    } catch {}
+  }, [friendsList]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const preventDefaultTouch = (e: TouchEvent) => {
+      if (currentTab !== 'map') {
+        const target = e.target as HTMLElement;
+        if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.closest('button') || target.closest('nav') || target.closest('form') || target.closest('.scrollable-content'))) {
+          return;
+        }
+        e.preventDefault();
+      }
+    };
+
+    const preventGesture = (e: Event) => {
+      if (currentTab !== 'map') {
+        e.preventDefault();
+      }
+    };
+
+    document.addEventListener('touchstart', preventDefaultTouch, { passive: false });
+    document.addEventListener('touchmove', preventDefaultTouch, { passive: false });
+    document.addEventListener('gesturestart', preventGesture);
+    document.addEventListener('gesturechange', preventGesture);
+
+    return () => {
+      document.removeEventListener('touchstart', preventDefaultTouch);
+      document.removeEventListener('touchmove', preventDefaultTouch);
+      document.removeEventListener('gesturestart', preventGesture);
+      document.removeEventListener('gesturechange', preventGesture);
+    };
+  }, [currentTab]);
+
+  useEffect(() => {
+    setIsClient(true);
+    let storedDeviceUserId = localStorage.getItem('wap_device_user_id_v1');
+    if (!storedDeviceUserId) {
+      storedDeviceUserId = `usr_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
+      localStorage.setItem('wap_device_user_id_v1', storedDeviceUserId);
+    }
+    setCurrentUserId(storedDeviceUserId);
+
+    let storedFriendCode = localStorage.getItem('wap_my_friend_code_v1');
+    if (!storedFriendCode) {
+      storedFriendCode = generateFriendCode();
+      localStorage.setItem('wap_my_friend_code_v1', storedFriendCode);
+    }
+    setMyFriendCode(storedFriendCode);
+
+    const hasCompleted = localStorage.getItem('wap_onboarded_v1');
+    if (hasCompleted) {
+      setIsOnboarding(false);
+    }
+
+    try {
+      const savedBlocked = localStorage.getItem('wap_blocked_users_v1');
+      if (savedBlocked) {
+        const parsed = JSON.parse(savedBlocked);
+        if (Array.isArray(parsed)) setBlockedUsers(parsed);
+      }
+      const savedReported = localStorage.getItem('wap_reported_spots_v1');
+      if (savedReported) {
+        const parsed = JSON.parse(savedReported);
+        if (Array.isArray(parsed)) setReportedSpotIds(parsed);
+      }
+      const savedReportedComments = localStorage.getItem('wap_reported_comments_v1');
+      if (savedReportedComments) {
+        const parsed = JSON.parse(savedReportedComments);
+        if (Array.isArray(parsed)) setReportedCommentIds(parsed);
+      }
+    } catch {}
+
+    fetchFriendsFromSupabase(storedDeviceUserId, storedFriendCode);
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setIsOffline(true);
+      setNetworkErrorNotice('現在オフラインです。電波の良い場所で再試行してください。');
+    }
+
+    const handleOnline = () => {
+      setIsOffline(false);
+      setNetworkErrorNotice(null);
+      flushPendingSpotsQueue();
+      flushPendingReportsQueue();
+      if (storedDeviceUserId && storedFriendCode) {
+        if (userName.trim() || nickname.trim()) {
+          registerSelfFriendDirectory(
+            storedDeviceUserId,
+            storedFriendCode,
+            userName.trim(),
+            nickname.trim() || userName.trim(),
+            userBio,
+            userAvatar
+          );
+        }
+        fetchFriendsFromSupabase(storedDeviceUserId, storedFriendCode);
+      }
+    };
+
+    const handleOffline = () => {
+      setIsOffline(true);
+      setNetworkErrorNotice('現在オフラインです。通信環境を確認して再試行してください。');
+    };
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isClient) return;
+    if (currentTab === 'profile' || profileSubTab === 'friends') {
+      if (userName.trim() || nickname.trim()) {
+        registerSelfFriendDirectory(
+          currentUserId,
+          myFriendCode,
+          userName.trim(),
+          nickname.trim() || userName.trim(),
+          userBio,
+          userAvatar
+        );
+      }
+      fetchFriendsFromSupabase(currentUserId, myFriendCode);
+    }
+  }, [currentTab, profileSubTab, isClient]);
+
+  useEffect(() => {
+    if (!isClient) return;
+    try {
+      localStorage.setItem('wap_blocked_users_v1', JSON.stringify(blockedUsers));
+    } catch {}
+  }, [blockedUsers, isClient]);
+
+  useEffect(() => {
+    if (!isClient) return;
+    try {
+      localStorage.setItem('wap_reported_spots_v1', JSON.stringify(reportedSpotIds));
+    } catch {}
+  }, [reportedSpotIds, isClient]);
+
+  useEffect(() => {
+    if (!isClient) return;
+    try {
+      localStorage.setItem('wap_reported_comments_v1', JSON.stringify(reportedCommentIds));
+    } catch {}
+  }, [reportedCommentIds, isClient]);
+
+  useEffect(() => {
+    const conf = COUNTRIES[userCountry];
+    if (conf) {
+      setCurrentMapCenter([conf.lat, conf.lon]);
+      setCurrentMapZoom(conf.zoom);
+      setTargetCenter([conf.lat, conf.lon]);
+      setTargetZoom(conf.zoom);
+    }
+  }, [userCountry]);
+
+  useEffect(() => {
+    fetchSpots();
+  }, [deletedSpotIds, deletedUserIds]);
+
+  useEffect(() => {
+    if (!isScanQrOpen) {
+      if (html5QrCodeRef.current) {
+        const currentScanner = html5QrCodeRef.current;
+        html5QrCodeRef.current = null;
+        Promise.resolve(currentScanner.stop?.()).catch(() => {}).finally(() => {
+          try { currentScanner.clear?.(); } catch {}
+        });
+      }
+      return;
+    }
+
+    setScannerError('');
+    let isMounted = true;
+    const timer = setTimeout(async () => {
+      try {
+        const { Html5Qrcode } = await import('html5-qrcode');
+        if (!isMounted || !scannerRef.current) return;
+
+        const scannerId = `real-qr-reader-${Date.now()}`;
+        scannerRef.current.innerHTML = `<div id="${scannerId}" style="width:100%; height:100%;"></div>`;
+
+        const html5QrCode = new Html5Qrcode(scannerId);
+        html5QrCodeRef.current = html5QrCode;
+
+        await html5QrCode.start(
+          { facingMode: 'environment' },
+          { fps: 10, qrbox: { width: 180, height: 180 } },
+          async (decodedText) => {
+            if (!isMounted) return;
+            try { await html5QrCode.stop(); } catch {}
+            try { html5QrCode.clear(); } catch {}
+            html5QrCodeRef.current = null;
+            await handleAddFriendByCode(decodedText);
+          },
+          () => {}
+        );
+      } catch (err) {
+        console.error('Camera scan init error:', err);
+        if (isMounted) {
+          setScannerError('⚠️ カメラのアクセス権が拒否されているか、ブラウザがサポートしていません。下のQR画像ファイル読み込み・フレンドコード手入力をご利用ください。');
+        }
+      }
+    }, 250);
+
+    return () => {
+      isMounted = false;
+      clearTimeout(timer);
+      if (html5QrCodeRef.current) {
+        const currentScanner = html5QrCodeRef.current;
+        html5QrCodeRef.current = null;
+        Promise.resolve(currentScanner.stop?.()).catch(() => {}).finally(() => {
+          try { currentScanner.clear?.(); } catch {}
+        });
+      }
+    };
+  }, [isScanQrOpen]);
+
+  useEffect(() => {
+    if (!mapSearchKeyword.trim() || mapSearchKeyword.startsWith('#')) {
+      setMapSearchSuggestions([]);
+      return;
+    }
+    const timer = setTimeout(async () => {
+      try {
+        const data = await searchPlacesByQuery(mapSearchKeyword);
+        setMapSearchSuggestions(data);
+      } catch {
+        setMapSearchSuggestions([]);
+        setNetworkErrorNotice('地名検索の通信に失敗しました。電波の良い場所で再試行してください。');
+      }
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [mapSearchKeyword, userLangCode]);
+
+  useEffect(() => {
+    if (!addressSearchQuery.trim() || addressSearchQuery.startsWith('📍')) {
+      setAddressSuggestions([]);
+      return;
+    }
+    const timer = setTimeout(async () => {
+      try {
+        const data = await searchPlacesByQuery(addressSearchQuery);
+        setAddressSuggestions(data);
+      } catch {
+        setAddressSuggestions([]);
+        setNetworkErrorNotice('住所検索の通信に失敗しました。電波の良い場所で再試行してください。');
+      }
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [addressSearchQuery, userLangCode]);
+
+  // --- 4-6. レンダー準備 ---
+  const themeAccent = mapTheme === 'dark' ? '#38bdf8' : mapTheme === 'pastel' ? '#d97706' : PIN_BLUE_COLOR;
   const currentBackgroundColor = '#ffffff';
   const headerBgColor = '#ffffff';
   const headerTextColor = '#0f172a';
@@ -4763,23 +4835,6 @@ export default function WapApp() {
   const filterButtonDisplayText = isAllModesSelected
     ? `🎛️ ${t('filterBtn')}`
     : `${t('selectedModesLabel')}: ${selectedModeLabels.join(', ')}`;
-
-  const allUniqueSeasonalTagsForEdit = useMemo(() => {
-    const seen = new Set<string>();
-    const list: SeasonNaturalTag[] = [];
-    SEASONAL_PHENOMENON_MASTER.forEach((tItem) => {
-      if (!seen.has(tItem.label)) {
-        seen.add(tItem.label);
-        list.push(tItem);
-      }
-    });
-    return list;
-  }, []);
-
-  const currentUserNameCheck = useMemo(
-    () => validateUniqueUserName(userName, spots, friendsList, myOwnerIds, remoteTakenUserNames, myFriendCode),
-    [userName, spots, friendsList, myOwnerIds, remoteTakenUserNames, myFriendCode]
-  );
 
   if (!isClient) {
     return <div style={{ background: '#ffffff', width: '100vw', height: '100dvh' }}></div>;
@@ -7944,3 +7999,5 @@ export default function WapApp() {
     </>
   );
 }
+
+```
