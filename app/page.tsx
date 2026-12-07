@@ -81,8 +81,8 @@ function createCustomSpotPlaceholder(label = 'WAP', isVideo = false): string {
 
 function hasRealMediaOrValidSpot(spot: Spot): boolean {
   if (!spot) return false;
-  const titleLower = (spot.title || '').trim().toLowerCase();
-  if (titleLower === '無題のスポット') return false;
+  const titleTrimmed = (spot.title || '').trim();
+  if (titleTrimmed === '無題のスポット') return false;
   const firstMedia = spot.mediaList && spot.mediaList.length > 0 ? spot.mediaList[0] : undefined;
   const urls = [spot.fileUrl, spot.thumbUrl, firstMedia?.fileUrl, firstMedia?.thumbUrl].filter(
     (u): u is string => Boolean(u && u.trim())
@@ -1526,7 +1526,6 @@ function spotToSupabaseRow(spot: Spot) {
     report_count: Number(spot.reportCount || 0),
   };
 }
-
 // ==========================================
 // 2. タイムライン動画専用プレイヤー
 // ==========================================
@@ -2100,7 +2099,6 @@ const LeafletMapComponent = ({
 // 4. メインコンポーネント
 // ==========================================
 export default function WapApp() {
-  // --- 4-1. すべての useState ---
   const [isClient, setIsClient] = useState<boolean>(false);
   const [isOnboarding, setIsOnboarding] = useState<boolean>(true);
   const [onboardingStep, setOnboardingStep] = useState<1 | 2 | 3 | 4>(1);
@@ -2186,7 +2184,6 @@ export default function WapApp() {
   const [selectedReportReason, setSelectedReportReason] = useState<ReportReasonId>('spam_scam');
   const [reportDetailNote, setReportDetailNote] = useState<string>('');
 
-  // 2段階ブロック用ステート（第1段階: 理由選択 / 第2段階: 最終確認）
   const [blockStageInfo, setBlockStageInfo] = useState<{
     targetIdentifier: string;
     targetDisplayName: string;
@@ -2293,7 +2290,6 @@ export default function WapApp() {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [translatedDescriptions, setTranslatedDescriptions] = useState<Record<string, string>>({});
 
-  // --- 4-2. refs ---
   const lastPostTimestampRef = useRef<number>(0);
   const lastCommentTimestampRef = useRef<number>(0);
   const lastCommentTextRef = useRef<string>('');
@@ -2311,7 +2307,6 @@ export default function WapApp() {
   const onboardingAvatarInputRef = useRef<HTMLInputElement>(null);
   const appendMoreMediaInputRef = useRef<HTMLInputElement>(null);
 
-  // --- 4-3. すべての useMemo ---
   const displayName = useMemo(() => {
     return (nickname || '').trim() || (userName || '').trim() || 'traveler';
   }, [nickname, userName]);
@@ -2604,7 +2599,6 @@ export default function WapApp() {
     [userName, spots, friendsList, myOwnerIds, remoteTakenUserNames, myFriendCode]
   );
 
-  // --- 4-4. すべての関数定義 ---
   const t = (key: string) => dict[key] || DICTIONARIES.ja[key] || key;
 
   const isMyOwnedSpot = (s: Spot) => {
@@ -4109,7 +4103,6 @@ export default function WapApp() {
     );
   };
 
-  // 2段階ブロック開始（第1段階: 理由選択モーダルを開く）
   const startTwoStageBlockUser = (targetIdentifier: string, targetDisplayName?: string) => {
     if (
       !targetIdentifier ||
@@ -4131,7 +4124,6 @@ export default function WapApp() {
     });
   };
 
-  // 第2段階（最終確認）を実行してブロック確定
   const finalizeTwoStageBlockUser = () => {
     if (!blockStageInfo) return;
     const { targetIdentifier, targetDisplayName, reason, note } = blockStageInfo;
@@ -4722,7 +4714,6 @@ export default function WapApp() {
     }
   };
 
-  // --- 4-5. すべての useEffect ---
   useEffect(() => {
     setActiveFilterSeason(currentCountrySeason);
   }, [currentCountrySeason]);
@@ -5011,7 +5002,6 @@ export default function WapApp() {
     return () => clearTimeout(timer);
   }, [addressSearchQuery, userLangCode]);
 
-  // --- 4-6. レンダー準備 ---
   const themeAccent = mapTheme === 'dark' ? '#38bdf8' : mapTheme === 'pastel' ? '#d97706' : PIN_BLUE_COLOR;
   const currentBackgroundColor = '#ffffff';
   const headerBgColor = '#ffffff';
@@ -5153,7 +5143,6 @@ export default function WapApp() {
           </div>
         )}
 
-        {/* 2段階ブロック確認モーダル（第1段階: 理由選択 / 第2段階: 最終確認） */}
         {blockStageInfo && (
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.72)', zIndex: 100008, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '18px', touchAction: 'manipulation' }}>
             <div style={{ background: '#ffffff', color: '#0f172a', borderRadius: '22px', maxWidth: '390px', width: '100%', padding: '22px', boxShadow: '0 24px 60px rgba(0,0,0,0.35)' }}>
@@ -6674,7 +6663,6 @@ export default function WapApp() {
                         <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(to top, rgba(0,0,0,0.9) 0%, transparent 55%, rgba(0,0,0,0.35) 100%)', pointerEvents: 'none' }}></div>
                       </div>
 
-                      {/* 投稿左上の投稿者アイコン・ユーザーネーム・バッジ表示 */}
                       <div
                         onClick={(e) => e.stopPropagation()}
                         style={{
@@ -6827,7 +6815,7 @@ export default function WapApp() {
                       </div>
 
                       {isCommentsOpen && (
-                        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 99990, display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', animation: 'fadeIn 0.2s ease', touchAction: 'none' }} onClick={(e) => { e.stopPropagation(); setOpenCommentsForSpot(prev => ({ ...prev, [spot.id]: false })); }}>
+                        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 99990, display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', touchAction: 'none' }} onClick={(e) => { e.stopPropagation(); setOpenCommentsForSpot(prev => ({ ...prev, [spot.id]: false })); }}>
                           <div style={{ background: '#ffffff', color: '#0f172a', width: '100%', maxHeight: '72vh', borderTopLeftRadius: '24px', borderTopRightRadius: '24px', display: 'flex', flexDirection: 'column', boxShadow: '0 -10px 40px rgba(0,0,0,0.3)', padding: '16px', paddingBottom: isKeyboardOpen ? '16px' : 'calc(92px + env(safe-area-inset-bottom, 0px))', boxSizing: 'border-box', touchAction: 'pan-y' }} onClick={(e) => e.stopPropagation()}>
                             <div style={{ width: '40px', height: '4px', background: '#cbd5e1', borderRadius: '2px', alignSelf: 'center', marginBottom: '12px' }}></div>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
@@ -7757,7 +7745,6 @@ export default function WapApp() {
                   );
                 })()}
 
-                {/* 詳細画面左上の投稿者アイコン・ユーザーネーム・バッジ表示 */}
                 <div
                   style={{
                     position: 'absolute',
@@ -8437,5 +8424,3 @@ export default function WapApp() {
     </>
   );
 }
-
-```
