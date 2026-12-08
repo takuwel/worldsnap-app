@@ -517,7 +517,6 @@ function resolveMediaSrc(
   return createCustomSpotPlaceholder(fallbackLabel, isVideo);
 }
 
-// キャプション・本文翻訳ヘルパー（23言語対応・再タップで原文に戻す）
 function buildTranslatedSpotText(text: string, langCode: string): string {
   const stripped = (text || '')
     .replace(/^\[[^\]]+\]\s*\n?/, '')
@@ -1521,12 +1520,12 @@ Article 3 (Safety, Reporting, Blocking & Account Deletion)
       step2Title: isTw ? 'Step 2: 選擇基準國家' : 'Step 2: 选择基准国家',
       step3Title: isTw ? 'Step 3: 基本資料與個人檔案' : 'Step 3: 基本信息与个人资料',
       step3TitleEula: isTw ? 'Step 4: 使用條款與定位政策' : 'Step 4: 使用条款与定位政策',
-      next: '下一步',
-      back: '返回',
+      next: isTw ? '下一步' : '下一步',
+      back: isTw ? '返回' : '返回',
       startApp: isTw ? '🚀 開始使用 wap' : '🚀 开始使用 wap',
       map: isTw ? '地圖' : '地图',
       feed: isTw ? '動態時間軸' : '动态时间轴',
-      ranking: '排行榜',
+      ranking: isTw ? '排行榜' : '排行榜',
       profile: isTw ? '個人主頁' : '我的主页',
       addPhoto: isTw ? '新增照片 / 影片' : '添加照片 / 视频',
       filterBtn: isTw ? '篩選圖釘' : '筛选图钉',
@@ -4380,7 +4379,6 @@ export default function WapApp() {
     }
   };
 
-  // 新規アカウント作成時は以前のローカル投稿を残さず初期公式スポットのみにする
   const handleCompleteOnboarding = async () => {
     const validProfile = await handleSaveProfileWithValidation(false);
     if (!validProfile) return;
@@ -4793,7 +4791,6 @@ export default function WapApp() {
     showToast(`🚫 ${targetDisplayName}`);
   };
 
-  // 投稿キャプション・本文翻訳処理
   const handleTranslateDescription = (spotId: string, originalText: string) => {
     if (translatedDescriptions[spotId]) {
       setTranslatedDescriptions((prev) => {
@@ -5799,7 +5796,6 @@ export default function WapApp() {
           paddingTop: 'env(safe-area-inset-top, 0px)',
         }}
       >
-        {/* 処理に時間がかかるときのローディング／リロード画面 */}
         {isBusyLoading && (
           <div
             style={{
@@ -5821,7 +5817,7 @@ export default function WapApp() {
                 width: '38px',
                 height: '38px',
                 borderRadius: '50%',
-                border: `4px solid #e2e8f0`,
+                border: '4px solid #e2e8f0',
                 borderTopColor: PIN_BLUE_COLOR,
                 animation: 'wapSpin 0.8s linear infinite',
               }}
@@ -5859,7 +5855,6 @@ export default function WapApp() {
           </div>
         )}
 
-        {/* コンパクトな通知バナー */}
         {toastMessage && (
           <div
             onClick={() => {
@@ -5872,7 +5867,6 @@ export default function WapApp() {
           </div>
         )}
 
-        {/* フルスクリーン画像・動画ビューア */}
         {fullscreenMediaInfo && (() => {
           const curItem = fullscreenMediaInfo.items[fullscreenMediaInfo.index] || fullscreenMediaInfo.items[0];
           const totalItems = fullscreenMediaInfo.items.length;
@@ -6011,7 +6005,6 @@ export default function WapApp() {
           );
         })()}
 
-        {/* 通知センターモーダル */}
         {isNotificationsOpen && (
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.65)', zIndex: 100015, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', touchAction: 'manipulation' }}>
             <div className="scrollable-content" style={{ background: '#ffffff', color: '#0f172a', borderRadius: '22px', maxWidth: '410px', width: '100%', maxHeight: '82vh', overflowY: 'auto', padding: '20px', boxShadow: '0 24px 60px rgba(0,0,0,0.35)', boxSizing: 'border-box' }}>
@@ -6132,7 +6125,6 @@ export default function WapApp() {
         <input type="file" ref={onboardingAvatarInputRef} accept="image/*" onChange={handleAvatarFileSelect} style={{ display: 'none' }} />
         <input type="file" ref={appendMoreMediaInputRef} accept="image/*,video/*" multiple onChange={handleAppendMoreMedia} style={{ display: 'none' }} />
 
-        {/* 引き継ぎコード入力・復元モーダル */}
         {isTransferModalOpen && (
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.72)', zIndex: 100025, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', touchAction: 'pan-y' }}>
             <div className="scrollable-content" style={{ background: '#ffffff', color: '#0f172a', borderRadius: '22px', maxWidth: '410px', width: '100%', maxHeight: '86vh', overflowY: 'auto', padding: '20px', paddingBottom: 'calc(36px + env(safe-area-inset-bottom, 0px))', boxShadow: '0 24px 60px rgba(0,0,0,0.35)', boxSizing: 'border-box' }}>
@@ -6799,7 +6791,6 @@ export default function WapApp() {
                   <div style={{ textAlign: 'left', touchAction: 'pan-y' }}>
                     <h3 style={{ fontSize: '15px', margin: '0 0 10px 0', color: '#0f172a' }}>{t('step3Title')}</h3>
 
-                    {/* 引き継ぎコード欄＆専用入力画面へ遷移するボタン */}
                     <div style={{ background: '#f0f9ff', border: '1px solid #bae6fd', borderRadius: '12px', padding: '10px 12px', marginBottom: '14px' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
                         <span style={{ fontSize: '11px', fontWeight: '900', color: PIN_BLUE_COLOR }}>
@@ -8677,7 +8668,6 @@ export default function WapApp() {
           </div>
         )}
 
-        {/* 詳細モーダル */}
         {selectedSpot && (() => {
           const detailMediaItems = getSpotMediaItems(selectedSpot);
           const safeIdx = activeMediaIndex % detailMediaItems.length;
@@ -9050,7 +9040,6 @@ export default function WapApp() {
           );
         })()}
 
-        {/* 投稿作成モーダル */}
         {pendingUploads.length > 0 && (
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.75)', zIndex: 4000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '14px', paddingBottom: 'calc(24px + env(safe-area-inset-bottom, 0px))', touchAction: 'pan-y' }}>
             <div className="scrollable-content" style={{ background: '#ffffff', color: '#0f172a', padding: '18px', paddingBottom: '24px', borderRadius: '20px', maxWidth: '460px', width: '100%', maxHeight: '90dvh', overflowY: 'auto', touchAction: 'pan-y', WebkitOverflowScrolling: 'touch', boxSizing: 'border-box' }}>
@@ -9454,5 +9443,3 @@ export default function WapApp() {
     </>
   );
 }
-
-```
