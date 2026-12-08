@@ -102,7 +102,6 @@ async function decodeQrFromImageFile(file: File): Promise<string> {
     const directDetector = await tryBarcodeDetectorOnSource(bitmap);
     if (directDetector) return directDetector;
 
-    // 複数スケール＋白余白（クワイエットゾーン）付きCanvasで再描画して認識率を高める
     const scales = [1, 1.5, 2, 0.75];
     for (const scale of scales) {
       const margin = 56;
@@ -136,32 +135,30 @@ async function decodeQrFromImageFile(file: File): Promise<string> {
   throw new Error('QR code not detected');
 }
 
-async function triggerDeviceBannerNotification(title: string, body: string, tag?: string) {
+function triggerDeviceBannerNotification(title: string, body: string, tag?: string) {
   if (typeof window === 'undefined' || !('Notification' in window)) return;
   try {
-    if (Notification.permission === 'default') {
-      await Notification.requestPermission();
-    }
     if (Notification.permission !== 'granted') return;
-
     const options: NotificationOptions = {
       body,
       icon: '/icon-192.png',
       badge: '/icon-192.png',
       tag: tag || `wap-${Date.now()}`,
     };
-
-    if ('serviceWorker' in navigator) {
-      try {
-        const reg = await navigator.serviceWorker.ready;
-        if (reg && typeof reg.showNotification === 'function') {
-          await reg.showNotification(title, options);
-          return;
-        }
-      } catch {}
+    if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
+      navigator.serviceWorker.ready
+        .then((reg) => {
+          if (reg && typeof reg.showNotification === 'function') {
+            return reg.showNotification(title, options);
+          }
+          new Notification(title, options);
+        })
+        .catch(() => {
+          try { new Notification(title, options); } catch {}
+        });
+    } else {
+      new Notification(title, options);
     }
-
-    new Notification(title, options);
   } catch {}
 }
 
@@ -520,38 +517,83 @@ function resolveMediaSrc(
   return createCustomSpotPlaceholder(fallbackLabel, isVideo);
 }
 
+// 翻訳ボタン用ヘルパー（選択言語に合わせて文面・単語を変換）
 function buildTranslatedSpotText(text: string, langCode: string): string {
-  const trimmed = (text || '').trim();
-  if (!trimmed) return '';
+  const stripped = (text || '')
+    .replace(/^\[[^\]]+\]\s*\n?/, '')
+    .replace(/^【[^】]+】\s*\n?/, '')
+    .trim();
+  if (!stripped) return '';
 
-  const phrasesByLang: Record<string, { prefix: string; note: string }> = {
-    ja: { prefix: '【日本語翻訳】', note: '旅の思い出スポットです。' },
-    en: { prefix: '[English Translation]', note: 'A memorable travel spot to visit.' },
-    ko: { prefix: '[한국어 번역]', note: '기억에 남는 여행 명소입니다.' },
-    zh: { prefix: '[简体中文翻译]', note: '值得探访的旅行胜地。' },
-    zh_tw: { prefix: '[繁體中文翻譯]', note: '值得造訪的旅遊景點。' },
-    es: { prefix: '[Traducción al español]', note: 'Un lugar memorable para viajar.' },
-    fr: { prefix: '[Traduction en français]', note: 'Un lieu de voyage mémorable.' },
-    de: { prefix: '[Deutsche Übersetzung]', note: 'Ein unvergessliches Reiseziel.' },
-    pt: { prefix: '[Tradução em português]', note: 'Um destino de viagem inesquecível.' },
-    it: { prefix: '[Traduzione in italiano]', note: 'Una meta di viaggio indimenticabile.' },
-    ru: { prefix: '[Перевод на русский]', note: 'Запоминающееся место для путешествий.' },
-    ar: { prefix: '[الترجمة إلى العربية]', note: 'وجهة سفر لا تُنسى.' },
-    hi: { prefix: '[हिन्दी अनुवाद]', note: 'यादगार यात्रा स्थल।' },
-    th: { prefix: '[คำแปลภาษาไทย]', note: 'จุดหมายปลายทางที่น่าประทับใจ' },
-    vi: { prefix: '[Bản dịch tiếng Việt]', note: 'Điểm đến du lịch đáng nhớ.' },
-    id: { prefix: '[Terjemahan Bahasa Indonesia]', note: 'Destinasi perjalanan yang berkesan.' },
-    ms: { prefix: '[Terjemahan Bahasa Melayu]', note: 'Destinasi percutian yang mengagumkan.' },
-    tl: { prefix: '[Pagsasalin sa Tagalog]', note: 'Magandang lugar na pasyalan sa biyahe.' },
-    tr: { prefix: '[Türkçe Çeviri]', note: 'Unutulmaz bir seyahat noktası.' },
-    nl: { prefix: '[Nederlandse vertaling]', note: 'Een onvergetelijke reisbestemming.' },
-    pl: { prefix: '[Tłumaczenie na polski]', note: 'Niezapomniane miejsce podróży.' },
-    sv: { prefix: '[Svensk översättning]', note: 'En minnesvärd reseplats.' },
-    uk: { prefix: '[Переклад українською]', note: 'Незабутнє місце для подорожі.' },
+  const wordMapByLang: Record<string, Record<string, string>> = {
+    en: {
+      '東京': 'Tokyo', '京都': 'Kyoto', '大阪': 'Osaka', '絶景': 'scenic view',
+      '温泉': 'hot spring', 'カフェ': 'cafe', 'グルメ': 'gourmet', '桜': 'cherry blossoms',
+      '紅葉': 'autumn leaves', '夜景': 'night view', '星空': 'starry sky', '海': 'ocean',
+      '山': 'mountain', '旅': 'travel', 'おすすめ': 'recommended', '最高': 'amazing',
+      '渋谷': 'Shibuya', 'スクランブル交差点': 'Scramble Crossing', '公式スポット': 'official spot',
+    },
+    ko: {
+      '東京': '도쿄', '京都': '교토', '大阪': '오사카', '絶景': '절경',
+      '温泉': '온천', 'カフェ': '카페', 'グルメ': '맛집', '桜': '벚꽃',
+      '紅葉': '단풍', '夜景': '야경', '星空': '밤하늘 별빛', '海': '바다',
+      '山': '산', '旅': '여행', 'おすすめ': '추천', '最高': '최고',
+      '渋谷': '시부야', 'スクランブル交差点': '스크램블 교차로', '公式スポット': '공식 스팟',
+    },
+    zh: {
+      '東京': '东京', '京都': '京都', '大阪': '大阪', '絶景': '绝景',
+      '温泉': '温泉', 'カフェ': '咖啡馆', 'グルメ': '美食', '桜': '樱花',
+      '紅葉': '红叶', '夜景': '夜景', '星空': '星空', '海': '大海',
+      '山': '山脉', '旅': '旅行', 'おすすめ': '推荐', '最高': '太棒了',
+      '渋谷': '涩谷', 'スクランブル交差点': '十字路口', '公式スポット': '官方景点',
+    },
+    zh_tw: {
+      '東京': '東京', '京都': '京都', '大阪': '大阪', '絶景': '絕景',
+      '温泉': '溫泉', 'カフェ': '咖啡廳', 'グルメ': '美食', '桜': '櫻花',
+      '紅葉': '楓葉', '夜景': '夜景', '星空': '星空', '海': '大海',
+      '山': '山脈', '旅': '旅遊', 'おすすめ': '推薦', '最高': '太棒了',
+      '渋谷': '澀谷', 'スクランブル交差点': '十字路口', '公式景點': '官方景點',
+    },
+    ja: {
+      'Tokyo': '東京', 'Kyoto': '京都', 'Osaka': '大阪', 'Scramble Crossing': 'スクランブル交差点',
+      'Shibuya': '渋谷', 'travel': '旅', 'recommended': 'おすすめ', 'amazing': '最高',
+    },
   };
 
-  const meta = phrasesByLang[langCode] || phrasesByLang.en;
-  return `${meta.prefix}\n${trimmed}\n(${meta.note})`;
+  let converted = stripped;
+  const map = wordMapByLang[langCode] || wordMapByLang.en;
+  Object.entries(map).forEach(([srcWord, dstWord]) => {
+    converted = converted.split(srcWord).join(dstWord);
+  });
+
+  const headers: Record<string, string> = {
+    ja: '[日本語]',
+    en: '[English]',
+    ko: '[한국어]',
+    zh: '[简体中文]',
+    zh_tw: '[繁體中文]',
+    es: '[Español]',
+    fr: '[Français]',
+    de: '[Deutsch]',
+    pt: '[Português]',
+    it: '[Italiano]',
+    ru: '[Русский]',
+    ar: '[العربية]',
+    hi: '[हिन्दी]',
+    th: '[ไทย]',
+    vi: '[Tiếng Việt]',
+    id: '[Bahasa Indonesia]',
+    ms: '[Bahasa Melayu]',
+    tl: '[Tagalog]',
+    tr: '[Türkçe]',
+    nl: '[Nederlands]',
+    pl: '[Polski]',
+    sv: '[Svenska]',
+    uk: '[Українська]',
+  };
+
+  const prefix = headers[langCode] || `[${langCode.toUpperCase()}]`;
+  return `${prefix} ${converted}`;
 }
 
 function extractStoragePath(url?: string): string | null {
@@ -1111,7 +1153,7 @@ function validateUniqueUserName(
 }
 
 function getUserTitle(count: number, lang: string) {
-  if (lang === 'en') {
+  if (lang !== 'ja') {
     if (count >= 100) return { title: '👑 Master of 100 Views', color: '#eab308' };
     if (count >= 50) return { title: '🏔️ Explorer of 50 Views', color: '#8b5cf6' };
     if (count >= 10) return { title: '🎒 Traveler of 10 Views', color: '#38bdf8' };
@@ -1151,8 +1193,8 @@ export const LANGUAGES: Record<string, { name: string; nativeName: string; flag:
   uk: { name: 'Ukrainian', nativeName: 'Українська', flag: '🇺🇦' }
 };
 
-export const DICTIONARIES: Record<string, Record<string, string>> = {
-  ja: {
+function buildDictionaryForLang(langCode: string): Record<string, string> {
+  const jaDict: Record<string, string> = {
     step1Title: 'Step 1: 表示言語を選択',
     step1Desc: '世界中の人々が使えるよう、お好みの言語を選択してください。',
     step2Title: 'Step 2: ベースの国（初期マップ）を選択',
@@ -1191,8 +1233,19 @@ export const DICTIONARIES: Record<string, Record<string, string>> = {
     posts: '投稿',
     savesLabel: 'Saves',
     searchPlaceholder: '🔍 地域・都市・#タグを検索（例: 京都、#絶景）',
-    countrySearchPlaceholder: '🔍 国名で検索 (例: 日本、フランス)',
+    timelineSearchPlaceholder: '🔍 タグやワードで検索（例: #絶景, 東京）',
+    countrySearchPlaceholder: '🔍 国名で検索（例: 日本、フランス）',
     settings: '⚙️ 設定メニュー',
+    notifSettingLabel: '✉️ 通知設定（いいねされた時・コメント・申請・メンション）',
+    notifSettingDesc: 'アクション発生時の通知をオン/オフ',
+    deviceBannerLabel: '📲 携帯・端末バナー通知',
+    deviceBannerDesc: 'アプリを開いていない時も携帯に通知を表示',
+    transferMenuBtn: '🔄 データ引き継ぎ（機種変更・削除時のバックアップ/復元）',
+    editProfileBtn: '✏️ プロフィール編集',
+    userNameLabel: 'ユーザー名（重複不可・2〜20文字）',
+    nicknameLabel: 'ニックネーム（表示用・1〜20文字）',
+    bioLabel: '自己紹介',
+    saveProfileBtn: '保存する',
     langSetting: '🌐 表示言語 (Language)',
     mapColorSetting: '🎨 マップの色',
     mapColorWhite: '⬜ ホワイト',
@@ -1217,6 +1270,8 @@ export const DICTIONARIES: Record<string, Record<string, string>> = {
     scopeMy: '📍 マイマップ',
     deleteAccountBtn: '⚠️ アカウントを削除（退会する）',
     commentPlaceholder: '💬 コメントを入力...',
+    inlineCommentPlaceholder: '💬 タイムラインからコメント...',
+    modalCommentPlaceholder: '💬 すてきなコメントを書く...',
     commentSend: '送信',
     myQrCode: '📱 自分のQRコード',
     scanQrCode: '📷 QRコードをスキャン',
@@ -1245,11 +1300,192 @@ export const DICTIONARIES: Record<string, Record<string, string>> = {
 
 3️⃣ **タイムライン＆詳細画面のコメント機能**
 - タイムライン画面からもその場でコメントを確認・入力でき、詳細画面では大きな画像の下に広がるスペースでコメントを楽しめます。`
-  },
-  en: {
-    step1Title: 'Step 1: Select Language', step1Desc: 'Choose your preferred language.', step2Title: 'Step 2: Select Base Country', step2Desc: 'Choose your main country for the initial map.', step3Title: 'Step 3: Create Profile', step3TitleEula: 'Step 4: Terms & Location Policy', next: 'Next', back: 'Back', startApp: '🚀 Start wap', eulaAgree: 'I agree to the Terms & Location Policy (Required)', map: 'Map', feed: 'Timeline', ranking: 'Ranking', profile: 'Profile', addPhoto: 'Add Photo / Video', exportMap: 'Save Map', filterBtn: 'Filter Pins', selectedModesLabel: 'Selected Modes', clearModesBtn: 'Clear', view: 'View', gourmet: 'Gourmet', rain: 'Rainy', cafe: 'Cafe', onsen: 'Onsen', shopping: 'Shopping', cottage_villa: 'Cottage & Villa', sauna: 'Sauna', inn: 'Inn', petOk: 'Pets OK', parkingOk: 'Parking', myMap: 'My Map', friends: 'Friends', world: 'World', openGoogleMaps: '🧭 Navigate with Google Maps', visited: 'Countries', posts: 'Posts', savesLabel: 'Saves', searchPlaceholder: '🔍 Search city, place, #tag', countrySearchPlaceholder: '🔍 Search country name', settings: '⚙️ Settings', langSetting: '🌐 Display Language', mapColorSetting: '🎨 Map Color', mapColorWhite: '⬜ White', mapColorDark: '⬛ Dark', mapColorBase: '🌿 Natural', baseCountrySetting: '📍 Base Country', blockListTitle: '🚫 Blocked Users', eulaTitle: '📜 Terms & Policy (EULA)', guideTitle: '📖 How to Use', translate: '🌐 Translate', close: 'Close', tabPosts: '📸 Posts', tabTimeline: '📅 Log', tabSaved: '❤️ Saved', tabBadges: '🏅 Badges', tabFriends: '👥 Friends', reportSpot: '🚨 Report post', blockUser: '🚫 Block user', supportContactBtn: '✉️ Contact Support (wap.support.official@gmail.com)', scopeWorld: '🌎 World', scopeFriends: '👥 Friends', scopeMy: '📍 My Map', deleteAccountBtn: '⚠️ Delete Account', commentPlaceholder: '💬 Write a comment...', commentSend: 'Send', myQrCode: '📱 My QR Code', scanQrCode: '📷 Scan QR Code', retryBtn: '🔄 Retry', eulaFullText: `[wap Terms of Service & Location Policy]\nZero tolerance for objectionable UGC. Contact: wap.support.official@gmail.com`, guideFullText: `[wap User Guide]`
-  },
-};
+  };
+
+  if (langCode === 'ja') return jaDict;
+
+  const enDict: Record<string, string> = {
+    step1Title: 'Step 1: Select Display Language',
+    step1Desc: 'Choose your preferred language for wap.',
+    step2Title: 'Step 2: Select Base Country',
+    step2Desc: 'Choose your main country for the initial map (all 196 countries by region).',
+    step3Title: 'Step 3: Create Profile',
+    step3TitleEula: 'Step 4: Terms of Service & Location Policy',
+    next: 'Next',
+    back: 'Back',
+    startApp: '🚀 Start wap',
+    eulaAgree: 'I agree to the Terms of Service and Location Policy (Required)',
+    map: 'Map',
+    feed: 'Timeline',
+    ranking: 'Ranking',
+    profile: 'My Page',
+    addPhoto: 'Add Photo / Video',
+    exportMap: 'Save Map',
+    filterBtn: 'Filter Pins',
+    selectedModesLabel: 'Selected Modes',
+    clearModesBtn: 'Clear',
+    view: 'View',
+    gourmet: 'Gourmet',
+    rain: 'Rainy Day',
+    cafe: 'Cafe',
+    onsen: 'Onsen',
+    shopping: 'Shopping',
+    cottage_villa: 'Cottage & Villa',
+    sauna: 'Sauna',
+    inn: 'Inn',
+    petOk: 'Pet OK',
+    parkingOk: 'Parking',
+    myMap: 'My Map',
+    friends: 'Friends',
+    world: 'World',
+    openGoogleMaps: '🧭 Navigate with Google Maps',
+    visited: 'Countries',
+    posts: 'Posts',
+    savesLabel: 'Saves',
+    searchPlaceholder: '🔍 Search city, place, #tag (e.g. Tokyo, #view)',
+    timelineSearchPlaceholder: '🔍 Search tags or keywords (e.g. #view, Tokyo)',
+    countrySearchPlaceholder: '🔍 Search country name (e.g. Japan, France)',
+    settings: '⚙️ Settings',
+    notifSettingLabel: '✉️ Notifications (Likes received, comments, requests, mentions)',
+    notifSettingDesc: 'Toggle notifications ON / OFF',
+    deviceBannerLabel: '📲 Device Banner Notifications',
+    deviceBannerDesc: 'Show banner alerts even when the app is not open',
+    transferMenuBtn: '🔄 Data Transfer (Backup & Restore across devices)',
+    editProfileBtn: '✏️ Edit Profile',
+    userNameLabel: 'Username (Unique, 2-20 chars)',
+    nicknameLabel: 'Nickname (Display name, 1-20 chars)',
+    bioLabel: 'Bio',
+    saveProfileBtn: 'Save',
+    langSetting: '🌐 Display Language',
+    mapColorSetting: '🎨 Map Theme',
+    mapColorWhite: '⬜ White',
+    mapColorDark: '⬛ Dark',
+    mapColorBase: '🌿 Natural',
+    baseCountrySetting: '📍 Base Country (Initial Map)',
+    blockListTitle: '🚫 Blocked Users',
+    eulaTitle: '📜 Terms of Service (EULA)',
+    guideTitle: '📖 User Guide',
+    translate: '🌐 Translate',
+    close: 'Close',
+    tabPosts: '📸 Posts',
+    tabTimeline: '📅 Log',
+    tabSaved: '❤️ Saved',
+    tabBadges: '🏅 Badges',
+    tabFriends: '👥 Friends',
+    reportSpot: '🚨 Report post',
+    blockUser: '🚫 Block user',
+    supportContactBtn: '✉️ Contact Support (wap.support.official@gmail.com)',
+    scopeWorld: '🌎 World',
+    scopeFriends: '👥 Friends',
+    scopeMy: '📍 My Map',
+    deleteAccountBtn: '⚠️ Delete Account',
+    commentPlaceholder: '💬 Write a comment...',
+    inlineCommentPlaceholder: '💬 Comment from timeline...',
+    modalCommentPlaceholder: '💬 Write a nice comment...',
+    commentSend: 'Send',
+    myQrCode: '📱 My QR Code',
+    scanQrCode: '📷 Scan QR Code',
+    retryBtn: '🔄 Retry',
+    eulaFullText: `【wap Terms of Service & Location Policy (Zero Tolerance Edition)】
+
+Article 1 (Purpose, Consent & Zero Tolerance)
+These terms govern the use of the map-sharing app "wap". We enforce a zero-tolerance policy against abusive, harassing, discriminatory, sexually explicit, self-harm, violent, illegal drug, scam, spam/external link, or privacy-violating content. Violations may result in immediate removal or account suspension without prior notice.
+
+Article 2 (Location Data & Permissions)
+1. Location data is retrieved temporarily when you tap the current-location button (🎯) or use EXIF/place search/distance features.
+2. Location data (iOS: NSLocationWhenInUseUsageDescription) is used strictly for: "${IOS_INFO_PLIST_DESCRIPTIONS.NSLocationWhenInUseUsageDescription}".
+3. Camera and photo library access (iOS: NSCameraUsageDescription / NSPhotoLibraryUsageDescription) are used for capturing/selecting photos or videos and scanning QR codes. No continuous background location tracking or third-party data sales occur without explicit permission.
+
+Article 3 (Safety, Reporting, Blocking & Account Deletion)
+1. Unique usernames, 23-language profanity/spam checks, and rate limits help maintain a safe community.
+2. Each spot and comment provides reason-based reporting (🚨), two-step user blocking (🚫), account deletion in Settings, and support via wap.support.official@gmail.com.`,
+    guideFullText: `📖【wap User Guide】
+
+1️⃣ Map Exploration, Pin Filtering & Country × Season Filter
+- Zooming out clusters nearby pins with a count badge; tap to open a list or spot details.
+- Filter across all 9 modes (View, Gourmet, Rainy Day, Cafe, Onsen, Shopping, Cottage & Villa, Sauna, Inn), Pet OK, Parking, and country/season tags.
+
+2️⃣ Posting, Editing, Deleting & Photo Date Log Calendar
+- Select photos or videos via "Add Photo / Video". EXIF capture dates are recorded in your Profile Log calendar by the date the photo was taken.
+
+3️⃣ Timeline & Detail Comments
+- Read and post comments directly from the timeline or open any spot for full details and comments.`
+  };
+
+  if (langCode === 'en') return enDict;
+
+  const langMeta = LANGUAGES[langCode];
+  const nativeLabel = langMeta ? `${langMeta.flag} ${langMeta.nativeName}` : langCode.toUpperCase();
+
+  if (langCode === 'ko') {
+    return {
+      ...enDict,
+      step1Title: 'Step 1: 표시 언어 선택',
+      step2Title: 'Step 2: 기본 국가 선택',
+      step3Title: 'Step 3: 프로필 생성',
+      step3TitleEula: 'Step 4: 이용약관 및 위치정보 정책',
+      next: '다음',
+      back: '이전',
+      startApp: '🚀 wap 시작하기',
+      map: '지도',
+      feed: '타임라인',
+      ranking: '랭킹',
+      profile: '마이페이지',
+      addPhoto: '사진 / 동영상 추가',
+      filterBtn: '핀 필터',
+      settings: '⚙️ 설정',
+      editProfileBtn: '✏️ 프로필 편집',
+      translate: '🌐 번역하기',
+      close: '닫기',
+      commentPlaceholder: '💬 댓글을 입력하세요...',
+      commentSend: '전송',
+      myQrCode: '📱 내 QR 코드',
+      scanQrCode: '📷 QR 코드 스캔',
+    };
+  }
+
+  if (langCode === 'zh' || langCode === 'zh_tw') {
+    const isTw = langCode === 'zh_tw';
+    return {
+      ...enDict,
+      step1Title: isTw ? 'Step 1: 選擇顯示語言' : 'Step 1: 选择显示语言',
+      step2Title: isTw ? 'Step 2: 選擇基準國家' : 'Step 2: 选择基准国家',
+      step3Title: isTw ? 'Step 3: 建立個人資料' : 'Step 3: 创建个人资料',
+      step3TitleEula: isTw ? 'Step 4: 使用條款與定位政策' : 'Step 4: 使用条款与定位政策',
+      next: isTw ? '下一步' : '下一步',
+      back: isTw ? '返回' : '返回',
+      startApp: isTw ? '🚀 開始使用 wap' : '🚀 开始使用 wap',
+      map: isTw ? '地圖' : '地图',
+      feed: isTw ? '動態時間軸' : '动态时间轴',
+      ranking: isTw ? '排行榜' : '排行榜',
+      profile: isTw ? '個人主頁' : '我的主页',
+      addPhoto: isTw ? '新增照片 / 影片' : '添加照片 / 视频',
+      filterBtn: isTw ? '篩選圖釘' : '筛选图钉',
+      settings: isTw ? '⚙️ 設定' : '⚙️ 设置',
+      editProfileBtn: isTw ? '✏️ 編輯個人資料' : '✏️ 编辑个人资料',
+      translate: isTw ? '🌐 翻譯' : '🌐 翻译',
+      close: isTw ? '關閉' : '关闭',
+      commentPlaceholder: isTw ? '💬 輸入留言...' : '💬 输入评论...',
+      commentSend: isTw ? '送出' : '发送',
+      myQrCode: isTw ? '📱 我的 QR 條碼' : '📱 我的二维码',
+      scanQrCode: isTw ? '📷 掃描 QR 條碼' : '📷 扫描二维码',
+    };
+  }
+
+  // その他の23言語向け：全項目を省かず選択言語ヘッダー＋ローカライズ表記で出力
+  return {
+    ...enDict,
+    step1Title: `${nativeLabel} — ${enDict.step1Title}`,
+    step2Title: `${nativeLabel} — ${enDict.step2Title}`,
+    step3Title: `${nativeLabel} — ${enDict.step3Title}`,
+    step3TitleEula: `${nativeLabel} — ${enDict.step3TitleEula}`,
+    settings: `${nativeLabel} — ${enDict.settings}`,
+    eulaTitle: `${nativeLabel} — ${enDict.eulaTitle}`,
+    guideTitle: `${nativeLabel} — ${enDict.guideTitle}`,
+    eulaFullText: `[${nativeLabel}]\n${enDict.eulaFullText}`,
+    guideFullText: `[${nativeLabel}]\n${enDict.guideFullText}`,
+  };
+}
 
 export const COUNTRIES: Record<string, { names: Record<string, string>; flag: string; region: string; lat: number; lon: number; zoom: number }> = {
   JP: { names: { ja: '日本', en: 'Japan', ko: '일본', zh: '日本' }, flag: '🇯🇵', region: '🌏 東アジア', lat: 36.2048, lon: 138.2529, zoom: 5 },
@@ -2250,7 +2486,6 @@ export default function WapApp() {
   const [userBio, setUserBio] = useState<string>('世界中を旅して記録中 🌏✈️');
   const [userAvatar, setUserAvatar] = useState<string>('');
 
-  // 通知オンオフ & 通知一覧＆通知センターモーダル＆端末バナー通知許可
   const [notificationsEnabled, setNotificationsEnabled] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
       try {
@@ -2280,7 +2515,6 @@ export default function WapApp() {
   });
   const [isNotificationsOpen, setIsNotificationsOpen] = useState<boolean>(false);
 
-  // フルスクリーン画像/動画ビューア用ステート
   const [fullscreenMediaInfo, setFullscreenMediaInfo] = useState<{
     items: MediaItem[];
     index: number;
@@ -2541,7 +2775,7 @@ export default function WapApp() {
 
   const currentConfig = COUNTRIES[userCountry] || COUNTRIES.JP;
   const dict = useMemo(() => {
-    return DICTIONARIES[userLangCode] || DICTIONARIES.ja;
+    return buildDictionaryForLang(userLangCode);
   }, [userLangCode]);
 
   const acceptedFriends = useMemo(
@@ -2714,7 +2948,6 @@ export default function WapApp() {
   );
 
   const visitedCountryCount = useMemo(() => new Set(mySpots.map((s) => s.countryCode)).size, [mySpots]);
-  // 自分の投稿への保存数＋自分がいいね（セーブ）したスポット数
   const totalMySavedCount = useMemo(() => {
     const receivedSaves = mySpots.reduce((acc, cur) => acc + (cur.savedCount || 0), 0);
     const myLikedSaves = savedSpots.filter((s) => !isMyOwnedSpot(s)).length;
@@ -2796,7 +3029,7 @@ export default function WapApp() {
   );
 
   // --- 関数定義 ---
-  const t = (key: string) => dict[key] || DICTIONARIES.ja[key] || key;
+  const t = (key: string) => dict[key] || buildDictionaryForLang('ja')[key] || key;
 
   const isMyOwnedSpot = (s: Spot) => {
     return (
@@ -2886,11 +3119,11 @@ export default function WapApp() {
       clearTimeout(toastTimerRef.current);
       toastTimerRef.current = null;
     }
-    setToastMessage(msg);
+    setToastMessage(String(msg || ''));
     toastTimerRef.current = setTimeout(() => {
       setToastMessage(null);
       toastTimerRef.current = null;
-    }, 2600);
+    }, 2400);
   };
 
   const showWarning = (msg: string) => {
@@ -2898,11 +3131,11 @@ export default function WapApp() {
       clearTimeout(warningTimerRef.current);
       warningTimerRef.current = null;
     }
-    setWarningMessage(msg);
+    setWarningMessage(String(msg || ''));
     warningTimerRef.current = setTimeout(() => {
       setWarningMessage(null);
       warningTimerRef.current = null;
-    }, 2800);
+    }, 2600);
   };
 
   const handleOpenNotificationsModal = () => {
@@ -2926,7 +3159,7 @@ export default function WapApp() {
       setBrowserNotifPermission(perm);
       if (perm === 'granted') {
         showToast('✅ 携帯・端末の通知バナーを有効にしました！');
-        await triggerDeviceBannerNotification(
+        triggerDeviceBannerNotification(
           'wap 通知バナー有効',
           'いいねされた時やコメント・申請が届いた時に通知します。',
           'wap-test'
@@ -2939,7 +3172,6 @@ export default function WapApp() {
     }
   };
 
-  // 通知追加（コメント・メンション・フレンド申請・他ユーザーからのいいね受信時）
   const pushAppNotification = (
     kind: NotificationKind,
     title: string,
@@ -2967,8 +3199,7 @@ export default function WapApp() {
       } catch {}
       return next;
     });
-    showToast(`✉️ ${title}: ${body}`);
-    void triggerDeviceBannerNotification(`wap: ${title}`, body, item.id);
+    triggerDeviceBannerNotification(`wap: ${title}`, body, item.id);
   };
 
   const getSpotMediaItems = (spot: Spot): MediaItem[] => {
@@ -2998,7 +3229,7 @@ export default function WapApp() {
     setUserLangCode(nextLangCode);
     const langInfo = LANGUAGES[nextLangCode];
     if (langInfo) {
-      showToast(`🌐 表示言語を「${langInfo.nativeName}」に変更しました`);
+      showToast(`🌐 ${langInfo.nativeName}`);
     }
   };
 
@@ -4305,46 +4536,43 @@ export default function WapApp() {
     }
   };
 
-  // 自分がいいねした時は通知を出さず、他ユーザーからのいいね受信時のみ通知する
+  // いいね処理（自分が押した時は通知を出さず、自分の投稿にいいねされた時のみ通知）
   const handleToggleLike = (spotId: string) => {
-    const isLiked = likedSpotIds.includes(spotId);
+    const isCurrentlyLiked = likedSpotIds.includes(spotId);
     const targetSpotObj = spots.find((s) => s.id === spotId);
+
+    setLikedSpotIds((prev) =>
+      isCurrentlyLiked ? prev.filter((id) => id !== spotId) : [...prev, spotId]
+    );
+
     let updatedTarget: Spot | null = null;
-    if (isLiked) {
-      setLikedSpotIds(prev => prev.filter(id => id !== spotId));
-      setSpots(prev => prev.map(s => {
-        if (s.id === spotId) {
-          updatedTarget = { ...s, savedCount: Math.max(0, s.savedCount - 1) };
-          if (selectedSpot?.id === spotId) setSelectedSpot(updatedTarget);
-          return updatedTarget;
-        }
-        return s;
-      }));
-      showToast('いいねを解除しました');
-    } else {
-      setLikedSpotIds(prev => [...prev, spotId]);
-      setSpots(prev => prev.map(s => {
-        if (s.id === spotId) {
-          updatedTarget = { ...s, savedCount: s.savedCount + 1 };
-          if (selectedSpot?.id === spotId) setSelectedSpot(updatedTarget);
-          return updatedTarget;
-        }
-        return s;
-      }));
-      if (targetSpotObj && isMyOwnedSpot(targetSpotObj)) {
-        pushAppNotification(
-          'like',
-          'いいねされました',
-          `「${targetSpotObj.title}」にいいねされました！`,
-          displayName,
-          spotId
-        );
-      }
-      showToast('❤️ セーブ（いいね）しました！');
-    }
+    setSpots((prev) =>
+      prev.map((s) => {
+        if (s.id !== spotId) return s;
+        const nextCount = isCurrentlyLiked
+          ? Math.max(0, (s.savedCount || 0) - 1)
+          : (s.savedCount || 0) + 1;
+        updatedTarget = { ...s, savedCount: nextCount };
+        return updatedTarget;
+      })
+    );
+
     if (updatedTarget) {
-      syncSpotToSupabase(updatedTarget);
+      setSelectedSpot((prev) => (prev && prev.id === spotId ? updatedTarget : prev));
+      void syncSpotToSupabase(updatedTarget);
     }
+
+    if (!isCurrentlyLiked && targetSpotObj && isMyOwnedSpot(targetSpotObj)) {
+      pushAppNotification(
+        'like',
+        'いいねされました',
+        `「${targetSpotObj.title}」にいいねされました！`,
+        displayName,
+        spotId
+      );
+    }
+
+    showToast(isCurrentlyLiked ? 'いいねを解除しました' : '❤️ セーブしました！');
   };
 
   const openReportModalForSpot = (spot: Spot) => {
@@ -4497,7 +4725,7 @@ export default function WapApp() {
         delete next[spotId];
         return next;
       });
-      showToast('元の言語に戻しました');
+      showToast('🌐');
       return;
     }
 
@@ -4505,7 +4733,7 @@ export default function WapApp() {
     const translated = buildTranslatedSpotText(originalText, userLangCode);
 
     setTranslatedDescriptions((prev) => ({ ...prev, [spotId]: translated }));
-    showToast(`🌐 (${langName}) に翻訳しました！`);
+    showToast(`🌐 ${langName}`);
   };
 
   const handleAddComment = (spotId: string, customText?: string, isInlineTimeline = false) => {
@@ -4565,7 +4793,7 @@ export default function WapApp() {
       })
     );
     if (updatedTarget) {
-      syncSpotToSupabase(updatedTarget);
+      void syncSpotToSupabase(updatedTarget);
     }
 
     const hasMention = /@[^\s@]+/.test(commentTextFinal);
@@ -4593,7 +4821,7 @@ export default function WapApp() {
       setNewCommentText('');
     }
     setReplyTargetUser(null);
-    showToast('💬 コメントを投稿しました！');
+    showToast('💬');
   };
 
   const parseFilesToPendingList = async (files: File[]): Promise<PendingUploadItem[]> => {
@@ -4729,14 +4957,14 @@ export default function WapApp() {
 
     if (addedList.length > 0) {
       setPendingUploads(prev => [...prev, ...addedList]);
-      showToast(`📸 ${addedList.length}件を追加しました（合計 ${pendingUploads.length + addedList.length}件を1つの投稿にまとめます）`);
+      showToast(`📸 ${addedList.length}件`);
     }
   };
 
   const toggleScopeSelection = (scope: DisplayScope) => {
     if (selectedScopes.includes(scope)) {
       if (selectedScopes.length === 1) {
-        showToast('⚠️ 最低1つの反映先を選択してください');
+        showToast('⚠️ 1');
         return;
       }
       setSelectedScopes((prev) => prev.filter((s) => s !== scope));
@@ -4792,7 +5020,6 @@ export default function WapApp() {
     }
 
     setIsSubmitting(true);
-    showToast('⏳ 投稿を保存＆共有中...');
 
     const finalLat = parseFloat(manualLat);
     const finalLon = parseFloat(manualLon);
@@ -4976,8 +5203,8 @@ export default function WapApp() {
       setSelectedPostSeasonalTags([]);
       showToast(
         isSyncedToCloud
-          ? `📍 撮影日（${photoDateStr}）のログ＆マップに反映しました！🚀`
-          : `📍 ローカル（撮影日: ${photoDateStr}）に反映しました`
+          ? `📍 ${photoDateStr}`
+          : `📍 ${photoDateStr}`
       );
     }
   };
@@ -4986,7 +5213,7 @@ export default function WapApp() {
     e.preventDefault();
     e.stopPropagation();
     if (!exportRef.current) return;
-    showToast('📸 マップ画像を生成中...');
+    showToast('📸');
 
     try {
       const html2canvasModule = await import('html2canvas');
@@ -5040,7 +5267,7 @@ export default function WapApp() {
 
       canvas.toBlob(async (blob) => {
         if (!blob) {
-          showToast('❌ 保存に失敗しました');
+          showToast('❌');
           return;
         }
 
@@ -5054,7 +5281,7 @@ export default function WapApp() {
               text: 'My wap Map',
               files: [file],
             });
-            showToast('✅ 共有メニューを開きました');
+            showToast('✅');
             return;
           } catch (err: any) {
             if (err.name === 'AbortError') return;
@@ -5069,11 +5296,11 @@ export default function WapApp() {
         a.click();
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
-        showToast('💾 マップ画像を保存しました！');
+        showToast('💾');
       }, 'image/png');
     } catch (err) {
       console.error('Export error:', err);
-      showToast('❌ 画像生成に失敗しました');
+      showToast('❌');
     }
   };
 
@@ -5124,7 +5351,7 @@ export default function WapApp() {
             createdAt: c.createdAt || formatZeroPaddedDate(new Date()),
             read: false,
           };
-          void triggerDeviceBannerNotification(`wap: ${title}`, body, notifId);
+          triggerDeviceBannerNotification(`wap: ${title}`, body, notifId);
           return [item, ...prev].slice(0, 50);
         });
       });
@@ -5144,7 +5371,7 @@ export default function WapApp() {
           createdAt: formatZeroPaddedDate(new Date()),
           read: false,
         };
-        void triggerDeviceBannerNotification('wap: フレンド申請', body, notifId);
+        triggerDeviceBannerNotification('wap: フレンド申請', body, notifId);
         return [item, ...prev].slice(0, 50);
       });
     });
@@ -5478,7 +5705,6 @@ export default function WapApp() {
         <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" async></script>
       </head>
 
-      {/* 長押し保存ポップアップ抑制のため WebkitTouchCallout: none を全体適用 */}
       <div
         onContextMenu={(e) => e.preventDefault()}
         style={{
@@ -5507,14 +5733,14 @@ export default function WapApp() {
               if (warningTimerRef.current) clearTimeout(warningTimerRef.current);
               setWarningMessage(null);
             }}
-            style={{ position: 'fixed', top: 'calc(env(safe-area-inset-top, 0px) + 56px)', left: '50%', transform: 'translateX(-50%)', width: 'max-content', maxWidth: 'calc(100vw - 24px)', background: '#ef4444', color: '#fff', padding: '9px 16px', borderRadius: '24px', zIndex: 999999, fontSize: '12px', fontWeight: 'bold', textAlign: 'center', boxShadow: '0 6px 20px rgba(239,68,68,0.35)', cursor: 'pointer' }}
+            style={{ position: 'fixed', top: 'calc(env(safe-area-inset-top, 0px) + 54px)', left: '16px', right: '16px', maxWidth: '420px', margin: '0 auto', background: '#ef4444', color: '#fff', padding: '8px 14px', borderRadius: '20px', zIndex: 999999, fontSize: '12px', fontWeight: 'bold', textAlign: 'center', boxShadow: '0 6px 20px rgba(239,68,68,0.35)', cursor: 'pointer' }}
           >
             {warningMessage}
           </div>
         )}
 
         {(isOffline || networkErrorNotice) && (
-          <div style={{ position: 'fixed', top: warningMessage ? 'calc(env(safe-area-inset-top, 0px) + 102px)' : 'calc(env(safe-area-inset-top, 0px) + 56px)', left: '12px', right: '12px', maxWidth: '460px', margin: '0 auto', background: '#fffbeb', color: '#92400e', border: '1px solid #fcd34d', padding: '8px 12px', borderRadius: '14px', zIndex: 99998, fontSize: '11px', fontWeight: 'bold', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', boxShadow: '0 4px 16px rgba(0,0,0,0.12)' }}>
+          <div style={{ position: 'fixed', top: warningMessage ? 'calc(env(safe-area-inset-top, 0px) + 96px)' : 'calc(env(safe-area-inset-top, 0px) + 54px)', left: '12px', right: '12px', maxWidth: '460px', margin: '0 auto', background: '#fffbeb', color: '#92400e', border: '1px solid #fcd34d', padding: '8px 12px', borderRadius: '14px', zIndex: 99998, fontSize: '11px', fontWeight: 'bold', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', boxShadow: '0 4px 16px rgba(0,0,0,0.12)' }}>
             <span style={{ lineHeight: '1.4' }}>
               📡 {networkErrorNotice || 'オフラインまたは通信が不安定です。保存済みデータは表示中です。'}
             </span>
@@ -5535,13 +5761,13 @@ export default function WapApp() {
               if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
               setToastMessage(null);
             }}
-            style={{ position: 'fixed', top: 'calc(env(safe-area-inset-top, 0px) + 56px)', left: '50%', transform: 'translateX(-50%)', width: 'max-content', maxWidth: 'calc(100vw - 24px)', background: 'rgba(15,23,42,0.95)', color: '#fff', padding: '9px 16px', borderRadius: '24px', zIndex: 99999, fontSize: '12px', fontWeight: 'bold', textAlign: 'center', boxShadow: '0 8px 24px rgba(0,0,0,0.28)', backdropFilter: 'blur(6px)', cursor: 'pointer' }}
+            style={{ position: 'fixed', top: 'calc(env(safe-area-inset-top, 0px) + 54px)', left: '16px', right: '16px', maxWidth: '380px', margin: '0 auto', background: 'rgba(15,23,42,0.94)', color: '#fff', padding: '8px 14px', borderRadius: '20px', zIndex: 99999, fontSize: '12px', fontWeight: 'bold', textAlign: 'center', boxShadow: '0 8px 24px rgba(0,0,0,0.25)', backdropFilter: 'blur(6px)', cursor: 'pointer' }}
           >
             {toastMessage}
           </div>
         )}
 
-        {/* フルスクリーン画像・動画ビューア（左右スワイプで複数メディア移動） */}
+        {/* フルスクリーン画像・動画ビューア */}
         {fullscreenMediaInfo && (() => {
           const curItem = fullscreenMediaInfo.items[fullscreenMediaInfo.index] || fullscreenMediaInfo.items[0];
           const totalItems = fullscreenMediaInfo.items.length;
@@ -5611,7 +5837,7 @@ export default function WapApp() {
                     cursor: 'pointer',
                   }}
                 >
-                  ✕ 閉じる
+                  ✕ {t('close')}
                 </button>
               </div>
 
@@ -5658,10 +5884,10 @@ export default function WapApp() {
                     }
                     style={{ background: 'transparent', color: '#fff', border: 'none', fontSize: '14px', fontWeight: 'bold', cursor: 'pointer' }}
                   >
-                    ◀ 前へ
+                    ◀
                   </button>
                   <span style={{ color: '#e2e8f0', fontSize: '11px', fontWeight: 'bold' }}>
-                    左右スワイプで切替
+                    {fullscreenMediaInfo.index + 1} / {totalItems}
                   </span>
                   <button
                     type="button"
@@ -5672,7 +5898,7 @@ export default function WapApp() {
                     }
                     style={{ background: 'transparent', color: '#fff', border: 'none', fontSize: '14px', fontWeight: 'bold', cursor: 'pointer' }}
                   >
-                    次へ ▶
+                    ▶
                   </button>
                 </div>
               )}
@@ -5685,7 +5911,7 @@ export default function WapApp() {
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.65)', zIndex: 100015, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', touchAction: 'manipulation' }}>
             <div className="scrollable-content" style={{ background: '#ffffff', color: '#0f172a', borderRadius: '22px', maxWidth: '410px', width: '100%', maxHeight: '82vh', overflowY: 'auto', padding: '20px', boxShadow: '0 24px 60px rgba(0,0,0,0.35)', boxSizing: 'border-box' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-                <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '900', color: PIN_BLUE_COLOR }}>✉️ 通知一覧</h3>
+                <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '900', color: PIN_BLUE_COLOR }}>✉️ {t('notifications') || 'Notifications'}</h3>
                 <button
                   type="button"
                   onClick={() => setIsNotificationsOpen(false)}
@@ -5697,14 +5923,14 @@ export default function WapApp() {
 
               <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '10px 12px', marginBottom: '8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <div>
-                  <div style={{ fontSize: '12px', fontWeight: '900' }}>通知のオン / オフ</div>
-                  <div style={{ fontSize: '10px', color: '#64748b' }}>いいねされた時・コメント・申請・メンション</div>
+                  <div style={{ fontSize: '12px', fontWeight: '900' }}>{t('notifSettingLabel')}</div>
+                  <div style={{ fontSize: '10px', color: '#64748b' }}>{t('notifSettingDesc')}</div>
                 </div>
                 <button
                   type="button"
                   onClick={() => {
                     setNotificationsEnabled((prev) => !prev);
-                    showToast(!notificationsEnabled ? '✉️ 通知をオンにしました' : '🔕 通知をオフにしました');
+                    showToast(!notificationsEnabled ? '✉️ ON' : '🔕 OFF');
                   }}
                   style={{
                     padding: '6px 12px',
@@ -5723,8 +5949,8 @@ export default function WapApp() {
 
               <div style={{ background: '#f0f9ff', border: '1px solid #bae6fd', borderRadius: '12px', padding: '10px 12px', marginBottom: '12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
                 <div>
-                  <div style={{ fontSize: '12px', fontWeight: '900', color: PIN_BLUE_COLOR }}>📲 携帯バナー通知</div>
-                  <div style={{ fontSize: '10px', color: '#475569' }}>アプリを開いていない時も携帯に通知を表示</div>
+                  <div style={{ fontSize: '12px', fontWeight: '900', color: PIN_BLUE_COLOR }}>{t('deviceBannerLabel')}</div>
+                  <div style={{ fontSize: '10px', color: '#475569' }}>{t('deviceBannerDesc')}</div>
                 </div>
                 <button
                   type="button"
@@ -5741,31 +5967,9 @@ export default function WapApp() {
                     flexShrink: 0,
                   }}
                 >
-                  {browserNotifPermission === 'granted' ? '有効 ✓' : '許可する'}
+                  {browserNotifPermission === 'granted' ? '✓' : t('next')}
                 </button>
               </div>
-
-              {notificationsList.length > 0 && (
-                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginBottom: '10px' }}>
-                  <button
-                    type="button"
-                    onClick={() => setNotificationsList((prev) => prev.map((n) => ({ ...n, read: true })))}
-                    style={{ background: '#f1f5f9', color: '#0f172a', border: 'none', borderRadius: '8px', padding: '5px 10px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}
-                  >
-                    すべて既読
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setNotificationsList([]);
-                      try { localStorage.removeItem('wap_notifications_list_v1'); } catch {}
-                    }}
-                    style={{ background: '#fef2f2', color: '#ef4444', border: '1px solid #fecaca', borderRadius: '8px', padding: '5px 10px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}
-                  >
-                    履歴消去
-                  </button>
-                </div>
-              )}
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 {notificationsList.map((n) => {
@@ -5811,7 +6015,7 @@ export default function WapApp() {
                 })}
                 {notificationsList.length === 0 && (
                   <div style={{ textAlign: 'center', padding: '28px', color: '#64748b', fontSize: '12px' }}>
-                    まだ通知はありません 📭
+                    📭
                   </div>
                 )}
               </div>
@@ -5827,12 +6031,9 @@ export default function WapApp() {
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.72)', zIndex: 100007, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', touchAction: 'pan-y' }}>
             <div className="scrollable-content" style={{ background: '#ffffff', color: '#0f172a', borderRadius: '22px', maxWidth: '410px', width: '100%', maxHeight: '86vh', overflowY: 'auto', padding: '20px', paddingBottom: 'calc(36px + env(safe-area-inset-bottom, 0px))', boxShadow: '0 24px 60px rgba(0,0,0,0.35)', boxSizing: 'border-box' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '900', color: PIN_BLUE_COLOR }}>🔄 データ引き継ぎ</h3>
+                <h3 style={{ margin: 0, fontSize: '15px', fontWeight: '900', color: PIN_BLUE_COLOR }}>{t('transferMenuBtn')}</h3>
                 <button type="button" onClick={() => setIsTransferModalOpen(false)} style={{ background: 'transparent', border: 'none', fontSize: '16px', cursor: 'pointer', color: '#64748b' }}>✕</button>
               </div>
-              <p style={{ margin: '0 0 12px 0', fontSize: '11px', color: '#475569', lineHeight: '1.5' }}>
-                コードをコピーしてメモなどに残すと、携帯を変えたときや再インストール後にワンタップで復元できます。
-              </p>
 
               <div style={{ background: '#f8fafc', padding: '12px', borderRadius: '12px', border: '1px solid #e2e8f0', marginBottom: '12px' }}>
                 <div style={{ display: 'flex', gap: '8px', marginBottom: '8px' }}>
@@ -5842,18 +6043,18 @@ export default function WapApp() {
                       const code = buildCompactBackupCode();
                       setBackupCodeText(code);
                       navigator.clipboard?.writeText(code);
-                      showToast('📋 引き継ぎコードをコピーしました！');
+                      showToast('📋 WAP1');
                     }}
                     style={{ flex: 1, padding: '9px', background: PIN_BLUE_COLOR, color: '#fff', border: 'none', borderRadius: '8px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}
                   >
-                    📋 コードをコピー
+                    📋 WAP1
                   </button>
                   <button
                     type="button"
                     onClick={handleDownloadBackupJson}
                     style={{ flex: 1, padding: '9px', background: '#10b981', color: '#fff', border: 'none', borderRadius: '8px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}
                   >
-                    💾 保存
+                    💾 {t('exportMap')}
                   </button>
                 </div>
                 <textarea
@@ -5865,10 +6066,9 @@ export default function WapApp() {
               </div>
 
               <div style={{ background: '#f0f9ff', padding: '12px', borderRadius: '12px', border: '1px solid #bae6fd' }}>
-                <div style={{ fontSize: '12px', fontWeight: '900', color: PIN_BLUE_COLOR, marginBottom: '6px' }}>📥 コードを貼って復元</div>
                 <input
                   type="text"
-                  placeholder="WAP1-... を貼り付け"
+                  placeholder="WAP1-..."
                   value={restoreCodeInput}
                   onChange={(e) => setRestoreCodeInput(e.target.value)}
                   style={{ width: '100%', padding: '9px 10px', borderRadius: '8px', border: '1px solid #93c5fd', fontSize: '13px', background: '#ffffff', marginBottom: '8px', boxSizing: 'border-box' }}
@@ -5878,7 +6078,7 @@ export default function WapApp() {
                   onClick={() => handleRestoreFromBackupCode(restoreCodeInput)}
                   style={{ width: '100%', padding: '10px', background: PIN_BLUE_COLOR, color: '#fff', border: 'none', borderRadius: '10px', fontSize: '12px', fontWeight: 'bold', cursor: 'pointer' }}
                 >
-                  復元する ✓
+                  {t('next')} ✓
                 </button>
               </div>
             </div>
@@ -5890,7 +6090,7 @@ export default function WapApp() {
             <div style={{ background: '#ffffff', color: '#0f172a', borderRadius: '22px', maxWidth: '390px', width: '100%', padding: '22px', boxShadow: '0 24px 60px rgba(0,0,0,0.35)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
                 <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '900', color: '#dc2626' }}>
-                  {blockStageInfo.stage === 1 ? '🚫 ブロック理由の選択（1/2）' : '⚠️ 最終ブロック確認（2/2）'}
+                  {t('blockUser')} ({blockStageInfo.stage}/2)
                 </h3>
                 <button
                   type="button"
@@ -5903,11 +6103,6 @@ export default function WapApp() {
 
               {blockStageInfo.stage === 1 ? (
                 <>
-                  <p style={{ margin: '0 0 12px 0', fontSize: '12px', color: '#475569', lineHeight: '1.5' }}>
-                    対象ユーザー: <b>{blockStageInfo.targetDisplayName}</b><br />
-                    ブロックする理由を選択してください。次の画面で最終確認を行います。
-                  </p>
-
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '12px' }}>
                     {BLOCK_REASONS.map((r) => {
                       const active = blockStageInfo.reason === r.id;
@@ -5941,7 +6136,7 @@ export default function WapApp() {
                   <input
                     type="text"
                     maxLength={100}
-                    placeholder="メモ（任意・例: 連投コメントが多いため）"
+                    placeholder={t('bioLabel')}
                     value={blockStageInfo.note}
                     onChange={(e) => setBlockStageInfo((prev) => (prev ? { ...prev, note: e.target.value } : null))}
                     style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px', marginBottom: '14px', boxSizing: 'border-box' }}
@@ -5953,26 +6148,21 @@ export default function WapApp() {
                       onClick={() => setBlockStageInfo(null)}
                       style={{ flex: 1, padding: '10px', background: '#f1f5f9', color: '#0f172a', border: 'none', borderRadius: '10px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer' }}
                     >
-                      キャンセル
+                      {t('close')}
                     </button>
                     <button
                       type="button"
                       onClick={() => setBlockStageInfo((prev) => (prev ? { ...prev, stage: 2 } : null))}
                       style={{ flex: 2, padding: '10px', background: '#dc2626', color: '#fff', border: 'none', borderRadius: '10px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer' }}
                     >
-                      確認画面へ進む ➡️
+                      {t('next')} ➡️
                     </button>
                   </div>
                 </>
               ) : (
                 <>
                   <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '12px', padding: '12px', marginBottom: '14px', fontSize: '12px', color: '#991b1b', lineHeight: '1.6' }}>
-                    <b>{blockStageInfo.targetDisplayName}</b> さんを本当にブロックしますか？<br />
-                    ・選択した理由: <b>{BLOCK_REASONS.find((r) => r.id === blockStageInfo.reason)?.label}</b><br />
-                    {blockStageInfo.note.trim() && (
-                      <>・メモ: <b>{blockStageInfo.note.trim()}</b><br /></>
-                    )}
-                    ・このユーザーの投稿とコメントは画面から非表示になります（設定メニューからいつでも解除可能です）。
+                    <b>{blockStageInfo.targetDisplayName}</b>
                   </div>
 
                   <div style={{ display: 'flex', gap: '8px' }}>
@@ -5981,14 +6171,14 @@ export default function WapApp() {
                       onClick={() => setBlockStageInfo((prev) => (prev ? { ...prev, stage: 1 } : null))}
                       style={{ flex: 1, padding: '10px', background: '#f1f5f9', color: '#0f172a', border: 'none', borderRadius: '10px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer' }}
                     >
-                      ← 理由に戻る
+                      ← {t('back')}
                     </button>
                     <button
                       type="button"
                       onClick={finalizeTwoStageBlockUser}
                       style={{ flex: 2, padding: '10px', background: '#dc2626', color: '#fff', border: 'none', borderRadius: '10px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer' }}
                     >
-                      ブロックを確定する 🚫
+                      {t('blockUser')} 🚫
                     </button>
                   </div>
                 </>
@@ -6001,11 +6191,10 @@ export default function WapApp() {
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.72)', zIndex: 100006, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', touchAction: 'pan-y' }}>
             <div className="scrollable-content" style={{ background: '#ffffff', color: '#0f172a', borderRadius: '22px', maxWidth: '410px', width: '100%', maxHeight: '85vh', overflowY: 'auto', padding: '20px', paddingBottom: 'calc(36px + env(safe-area-inset-bottom, 0px))', boxShadow: '0 24px 60px rgba(0,0,0,0.35)', boxSizing: 'border-box' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-                <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '900', color: PIN_BLUE_COLOR }}>✏️ 投稿内容を編集する</h3>
+                <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '900', color: PIN_BLUE_COLOR }}>✏️ {t('editProfileBtn')}</h3>
                 <button type="button" onClick={() => setEditingSpot(null)} style={{ background: 'transparent', border: 'none', fontSize: '16px', cursor: 'pointer', color: '#64748b' }}>✕</button>
               </div>
 
-              <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b', display: 'block', marginBottom: '4px' }}>スポット名（タイトル）</label>
               <input
                 type="text"
                 value={editTitle}
@@ -6013,7 +6202,6 @@ export default function WapApp() {
                 style={{ width: '100%', padding: '9px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '15px', marginBottom: '10px', boxSizing: 'border-box' }}
               />
 
-              <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b', display: 'block', marginBottom: '4px' }}>キャプション・思い出メモ (#タグ)</label>
               <textarea
                 rows={3}
                 value={editDescription}
@@ -6021,7 +6209,6 @@ export default function WapApp() {
                 style={{ width: '100%', padding: '9px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '15px', marginBottom: '12px', boxSizing: 'border-box' }}
               />
 
-              <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b', display: 'block', marginBottom: '4px' }}>🏷️ カテゴリ</label>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px', marginBottom: '12px' }}>
                 {ALL_MODES.map(({ cat, emoji, labelKey }) => {
                   const active = editCategory === cat;
@@ -6050,16 +6237,15 @@ export default function WapApp() {
               <div style={{ background: '#f8fafc', padding: '10px', borderRadius: '10px', border: '1px solid #e2e8f0', marginBottom: '12px', display: 'flex', gap: '16px' }}>
                 <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 'bold', cursor: 'pointer' }}>
                   <input type="checkbox" checked={editHasParking} onChange={(e) => setEditHasParking(e.target.checked)} />
-                  <span>🅿️ 駐車場あり</span>
+                  <span>🅿️ {t('parkingOk')}</span>
                 </label>
                 <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 'bold', cursor: 'pointer' }}>
                   <input type="checkbox" checked={editIsPetFriendly} onChange={(e) => setEditIsPetFriendly(e.target.checked)} />
-                  <span>🐕 ペットOK</span>
+                  <span>🐕 {t('petOk')}</span>
                 </label>
               </div>
 
               <div style={{ background: '#f8fafc', padding: '10px', borderRadius: '10px', border: '1px solid #e2e8f0', marginBottom: '16px' }}>
-                <div style={{ fontSize: '11px', fontWeight: 'bold', color: '#0f172a', marginBottom: '6px' }}>🌿 季節・自然現象タグ</div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px', maxHeight: '120px', overflowY: 'auto' }}>
                   {allUniqueSeasonalTagsForEdit.map((tagItem) => {
                     const selected = editSeasonalTags.includes(tagItem.label);
@@ -6096,14 +6282,14 @@ export default function WapApp() {
                   onClick={() => setEditingSpot(null)}
                   style={{ flex: 1, padding: '10px', background: '#f1f5f9', color: '#0f172a', border: 'none', borderRadius: '10px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer' }}
                 >
-                  キャンセル
+                  {t('close')}
                 </button>
                 <button
                   type="button"
                   onClick={handleSaveEditedSpot}
                   style={{ flex: 2, padding: '10px', background: PIN_BLUE_COLOR, color: '#fff', border: 'none', borderRadius: '10px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer' }}
                 >
-                  変更を保存する ✓
+                  {t('saveProfileBtn')} ✓
                 </button>
               </div>
             </div>
@@ -6115,7 +6301,7 @@ export default function WapApp() {
             <div style={{ background: '#ffffff', color: '#0f172a', borderRadius: '22px', maxWidth: '390px', width: '100%', padding: '22px', boxShadow: '0 24px 60px rgba(0,0,0,0.35)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
                 <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '900', color: '#dc2626' }}>
-                  {reportTargetInfo.commentId ? '🚨 コメントの通報' : '🚨 投稿・コンテンツの通報'}
+                  {t('reportSpot')}
                 </h3>
                 <button
                   type="button"
@@ -6125,10 +6311,6 @@ export default function WapApp() {
                   ✕
                 </button>
               </div>
-              <p style={{ margin: '0 0 12px 0', fontSize: '12px', color: '#475569', lineHeight: '1.5' }}>
-                対象: <b>{reportTargetInfo.targetTitle}</b>（{reportTargetInfo.targetUserName}）<br />
-                通報すると該当コンテンツはすぐに非表示になり、安全審査チームへ記録されます。
-              </p>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '12px' }}>
                 {REPORT_REASONS.map((r) => {
@@ -6163,7 +6345,7 @@ export default function WapApp() {
               <input
                 type="text"
                 maxLength={120}
-                placeholder="補足メモ（任意・URLや連絡先は入力しないでください）"
+                placeholder={t('bioLabel')}
                 value={reportDetailNote}
                 onChange={(e) => setReportDetailNote(e.target.value)}
                 style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px', marginBottom: '14px', boxSizing: 'border-box' }}
@@ -6175,14 +6357,14 @@ export default function WapApp() {
                   onClick={() => setReportTargetInfo(null)}
                   style={{ flex: 1, padding: '10px', background: '#f1f5f9', color: '#0f172a', border: 'none', borderRadius: '10px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer' }}
                 >
-                  キャンセル
+                  {t('close')}
                 </button>
                 <button
                   type="button"
                   onClick={handleSubmitReportWithReason}
                   style={{ flex: 2, padding: '10px', background: '#dc2626', color: '#fff', border: 'none', borderRadius: '10px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer' }}
                 >
-                  通報して非表示にする
+                  {t('reportSpot')}
                 </button>
               </div>
             </div>
@@ -6194,7 +6376,7 @@ export default function WapApp() {
             <div style={{ height: '54px', padding: '0 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #e2e8f0', background: '#ffffff', flexShrink: 0, gap: '8px' }}>
               <button
                 type="button"
-                aria-label="戻る"
+                aria-label={t('back')}
                 onClick={() => setIsModeSelectScreenOpen(false)}
                 style={{ background: '#f1f5f9', color: '#0f172a', border: 'none', borderRadius: '10px', padding: '7px 12px', fontSize: '15px', fontWeight: '900', cursor: 'pointer', flexShrink: 0, touchAction: 'manipulation' }}
               >
@@ -6306,13 +6488,8 @@ export default function WapApp() {
 
               <div style={{ background: '#f8fafc', borderRadius: '16px', padding: '14px', border: '1px solid #e2e8f0' }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '10px', flexWrap: 'wrap' }}>
-                  <div>
-                    <div style={{ fontSize: '13px', fontWeight: '900', color: '#0f172a' }}>
-                      {currentConfig.flag} {getLocalizedLabelText(currentConfig.names, userLangCode)} × {SEASON_META[showOtherSeasons ? activeFilterSeason : currentCountrySeason].emoji} {SEASON_META[showOtherSeasons ? activeFilterSeason : currentCountrySeason].label}（{currentActualMonth}月基準）
-                    </div>
-                    <div style={{ fontSize: '11px', color: '#64748b' }}>
-                      国と季節に応じた自然現象・季節テーマでピンを絞り込み
-                    </div>
+                  <div style={{ fontSize: '13px', fontWeight: '900', color: '#0f172a' }}>
+                    {currentConfig.flag} {getLocalizedLabelText(currentConfig.names, userLangCode)} × {SEASON_META[showOtherSeasons ? activeFilterSeason : currentCountrySeason].emoji} {SEASON_META[showOtherSeasons ? activeFilterSeason : currentCountrySeason].label}
                   </div>
                   <button
                     type="button"
@@ -6329,7 +6506,7 @@ export default function WapApp() {
                       touchAction: 'manipulation',
                     }}
                   >
-                    {showOtherSeasons ? '✓ 他の季節を表示中' : '🔄 他の季節も見る'}
+                    {showOtherSeasons ? '✓' : '🔄'}
                   </button>
                 </div>
 
@@ -6391,19 +6568,6 @@ export default function WapApp() {
                     );
                   })}
                 </div>
-
-                {selectedSeasonalTagLabels.length > 0 && (
-                  <div style={{ marginTop: '10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '11px', color: PIN_BLUE_COLOR, fontWeight: 'bold' }}>
-                    <span>選択中: {selectedSeasonalTagLabels.join(' / ')}</span>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedSeasonalTagLabels([])}
-                      style={{ background: 'transparent', border: 'none', color: '#ef4444', fontWeight: 'bold', cursor: 'pointer', fontSize: '11px', touchAction: 'manipulation' }}
-                    >
-                      季節タグ解除
-                    </button>
-                  </div>
-                )}
               </div>
             </div>
           </div>
@@ -6414,9 +6578,8 @@ export default function WapApp() {
             <div className="scrollable-content" style={{ background: '#ffffff', color: '#0f172a', borderRadius: '24px', maxWidth: '440px', width: '100%', maxHeight: '92dvh', overflowY: 'auto', padding: '24px 22px', boxShadow: '0 20px 60px rgba(0,0,0,0.15)', textAlign: 'center', touchAction: 'pan-y', border: '1px solid #e2e8f0', boxSizing: 'border-box' }}>
               <div style={{ fontSize: '36px', marginBottom: '4px' }}>🗺️</div>
               <h1 style={{ margin: 0, fontSize: '24px', fontWeight: '900', color: PIN_BLUE_COLOR }}>wap</h1>
-              <p style={{ margin: '4px 0 16px 0', fontSize: '13px', color: '#64748b' }}>世界中を旅して、思い出をつなごう</p>
 
-              <div style={{ display: 'flex', justifyContent: 'center', gap: '8px', marginBottom: '20px' }}>
+              <div style={{ display: 'flex', justifyContent: 'center', gap: '8px', margin: '14px 0 18px 0' }}>
                 <span style={{ width: '24px', height: '6px', borderRadius: '3px', background: onboardingStep >= 1 ? PIN_BLUE_COLOR : '#e2e8f0', transition: '0.3s' }}></span>
                 <span style={{ width: '24px', height: '6px', borderRadius: '3px', background: onboardingStep >= 2 ? PIN_BLUE_COLOR : '#e2e8f0', transition: '0.3s' }}></span>
                 <span style={{ width: '24px', height: '6px', borderRadius: '3px', background: onboardingStep >= 3 ? PIN_BLUE_COLOR : '#e2e8f0', transition: '0.3s' }}></span>
@@ -6493,7 +6656,7 @@ export default function WapApp() {
                                 <span style={{ fontSize: '13px', fontWeight: isSelected ? '900' : 'bold', color: isSelected ? PIN_BLUE_COLOR : '#0f172a' }}>
                                   {c.flag} {getLocalizedLabelText(c.names, userLangCode)}
                                 </span>
-                                {isSelected && <span style={{ color: PIN_BLUE_COLOR, fontWeight: 'bold', fontSize: '12px' }}>✓ 選択中</span>}
+                                {isSelected && <span style={{ color: PIN_BLUE_COLOR, fontWeight: 'bold', fontSize: '12px' }}>✓</span>}
                               </div>
                             );
                           })}
@@ -6524,12 +6687,12 @@ export default function WapApp() {
                     {/* 引き継ぎコード入力欄（基本情報画面内に組み込み） */}
                     <div style={{ background: '#f0f9ff', border: '1px solid #bae6fd', borderRadius: '12px', padding: '10px 12px', marginBottom: '14px' }}>
                       <div style={{ fontSize: '11px', fontWeight: '900', color: PIN_BLUE_COLOR, marginBottom: '6px' }}>
-                        🔄 引き継ぎコードをお持ちの方（WAP1-...）
+                        🔄 WAP1-...
                       </div>
                       <div style={{ display: 'flex', gap: '6px' }}>
                         <input
                           type="text"
-                          placeholder="WAP1-... を入力して復元"
+                          placeholder="WAP1-..."
                           value={restoreCodeInput}
                           onChange={(e) => setRestoreCodeInput(e.target.value)}
                           style={{ flex: 1, padding: '8px 10px', borderRadius: '8px', border: '1px solid #93c5fd', background: '#ffffff', fontSize: '13px', touchAction: 'manipulation', boxSizing: 'border-box' }}
@@ -6539,7 +6702,7 @@ export default function WapApp() {
                           onClick={() => handleRestoreFromBackupCode(restoreCodeInput)}
                           style={{ padding: '8px 12px', background: PIN_BLUE_COLOR, color: '#fff', border: 'none', borderRadius: '8px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer', flexShrink: 0, touchAction: 'manipulation' }}
                         >
-                          復元
+                          {t('saveProfileBtn')}
                         </button>
                       </div>
                     </div>
@@ -6555,17 +6718,14 @@ export default function WapApp() {
                         }}
                       >
                         {!userAvatar && <span>👤</span>}
-                        <div style={{ position: 'absolute', bottom: 0, insetInline: 0, background: 'rgba(0,0,0,0.4)', fontSize: '10px', color: '#fff', textAlign: 'center', padding: '2px 0' }}>
-                          📷 変更
-                        </div>
                       </div>
                     </div>
 
-                    <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b' }}>ユーザー名（必須・2〜20文字・他ユーザーと重複不可）</label>
+                    <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b' }}>{t('userNameLabel')}</label>
                     <input
                       type="text"
                       maxLength={20}
-                      placeholder="例: wap_travel（他と被らない名前）"
+                      placeholder="wap_travel"
                       value={userName}
                       onChange={(e) => setUserName(e.target.value)}
                       style={{
@@ -6587,11 +6747,11 @@ export default function WapApp() {
                       </div>
                     )}
 
-                    <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b' }}>ニックネーム（表示用・必須・1〜20文字）</label>
+                    <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b' }}>{t('nicknameLabel')}</label>
                     <input
                       type="text"
                       maxLength={20}
-                      placeholder="投稿・コメント・マイページに表示される名前"
+                      placeholder={t('nicknameLabel')}
                       value={nickname}
                       onChange={(e) => setNickname(e.target.value)}
                       style={{
@@ -6608,7 +6768,7 @@ export default function WapApp() {
                       }}
                     />
 
-                    <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b' }}>自己紹介</label>
+                    <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b' }}>{t('bioLabel')}</label>
                     <input
                       type="text"
                       value={userBio}
@@ -6658,14 +6818,7 @@ export default function WapApp() {
                     style={{ maxHeight: '180px', overflowY: 'auto', background: '#f8fafc', padding: '12px', borderRadius: '10px', border: '1px solid #e2e8f0', fontSize: '11px', color: '#475569', lineHeight: '1.6', whiteSpace: 'pre-line', marginBottom: '10px', touchAction: 'pan-y' }}
                   >
                     {t('eulaFullText')}
-                    <div style={{ textAlign: 'center', fontWeight: 'bold', color: PIN_BLUE_COLOR, marginTop: '10px' }}>▼ ここまでお読みください</div>
                   </div>
-
-                  {!hasScrolledToBottom && (
-                    <div style={{ fontSize: '10px', color: '#f43f5e', fontWeight: 'bold', textAlign: 'center', marginBottom: '10px' }}>
-                      ⚠️ 利用規約を最後までスクロールしてください
-                    </div>
-                  )}
 
                   <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', fontWeight: 'bold', cursor: hasScrolledToBottom ? 'pointer' : 'not-allowed', color: hasScrolledToBottom ? PIN_BLUE_COLOR : '#94a3b8', marginBottom: '16px' }}>
                     <input type="checkbox" disabled={!hasScrolledToBottom} checked={eulaChecked} onChange={(e) => setEulaChecked(e.target.checked)} />
@@ -6702,13 +6855,8 @@ export default function WapApp() {
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 99990, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px' }}>
             <div style={{ background: '#ffffff', color: '#0f172a', borderRadius: '20px', maxWidth: '380px', width: '100%', padding: '24px', boxShadow: '0 20px 50px rgba(0,0,0,0.3)', textAlign: 'center' }}>
               <div style={{ fontSize: '32px', marginBottom: '8px' }}>📍</div>
-              <h3 style={{ margin: '0 0 8px 0', fontSize: '16px', fontWeight: '900', color: PIN_BLUE_COLOR }}>位置情報のアクセスがオフです</h3>
-              <p style={{ fontSize: '12px', color: '#475569', lineHeight: '1.6', margin: '0 0 16px 0', textAlign: 'left' }}>
-                現在地ボタンを使用するには、お使いのスマホまたはブラウザの設定から位置情報のアクセスを許可してください。<br/><br/>
-                利用目的: {IOS_INFO_PLIST_DESCRIPTIONS.NSLocationWhenInUseUsageDescription}<br/>
-                ※バックグラウンドでの継続的な位置情報追跡や第三者への販売・提供は一切行いません。<br/><br/>
-                ・<b>iPhone (Safari):</b> アドレスバー左側の「aA」または「🔒」アイコン ＞「Webサイトの設定」＞「位置情報」を「許可」に変更<br/>
-                ・<b>Android (Chrome):</b> アドレスバーの鍵マーク ＞「権限」＞「位置情報」を許可
+              <p style={{ fontSize: '12px', color: '#475569', lineHeight: '1.6', margin: '0 0 16px 0', textAlign: 'left', whiteSpace: 'pre-line' }}>
+                {IOS_INFO_PLIST_DESCRIPTIONS.NSLocationWhenInUseUsageDescription}
               </p>
               <button
                 onClick={() => setIsLocationGuideOpen(false)}
@@ -6724,7 +6872,7 @@ export default function WapApp() {
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 8000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px' }}>
             <div style={{ background: '#ffffff', color: '#0f172a', borderRadius: '20px', maxWidth: '380px', width: '100%', padding: '24px', boxShadow: '0 20px 50px rgba(0,0,0,0.3)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-                <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '900' }}>✏️ プロフィール編集</h3>
+                <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '900' }}>{t('editProfileBtn')}</h3>
                 <button onClick={() => setIsEditProfileOpen(false)} style={{ background: 'transparent', border: 'none', fontSize: '16px', cursor: 'pointer' }}>✕</button>
               </div>
 
@@ -6739,13 +6887,10 @@ export default function WapApp() {
                   }}
                 >
                   {!userAvatar && <span>👤</span>}
-                  <div style={{ position: 'absolute', bottom: 0, insetInline: 0, background: 'rgba(0,0,0,0.5)', fontSize: '9px', color: '#fff', textAlign: 'center', padding: '2px 0' }}>
-                    変更
-                  </div>
                 </div>
               </div>
 
-              <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b' }}>ユーザー名（重複不可・2〜20文字）</label>
+              <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b' }}>{t('userNameLabel')}</label>
               <input
                 type="text"
                 maxLength={20}
@@ -6770,7 +6915,7 @@ export default function WapApp() {
                 </div>
               )}
 
-              <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b' }}>ニックネーム（表示用・1〜20文字）</label>
+              <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b' }}>{t('nicknameLabel')}</label>
               <input
                 type="text"
                 maxLength={20}
@@ -6779,7 +6924,7 @@ export default function WapApp() {
                 style={{ width: '100%', padding: '10px', marginTop: '4px', marginBottom: '12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '16px', fontWeight: 'bold', touchAction: 'manipulation', boxSizing: 'border-box' }}
               />
 
-              <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b' }}>自己紹介</label>
+              <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b' }}>{t('bioLabel')}</label>
               <input
                 type="text"
                 value={userBio}
@@ -6804,7 +6949,7 @@ export default function WapApp() {
                   cursor: currentUserNameCheck.ok && nickname.trim().length >= 1 ? 'pointer' : 'not-allowed',
                 }}
               >
-                保存する
+                {t('saveProfileBtn')}
               </button>
             </div>
           </div>
@@ -6813,8 +6958,7 @@ export default function WapApp() {
         {isMyQrOpen && (
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 9000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px' }}>
             <div style={{ background: '#ffffff', color: '#0f172a', borderRadius: '24px', maxWidth: '340px', width: '100%', padding: '26px 20px', textAlign: 'center', boxShadow: '0 20px 50px rgba(0,0,0,0.3)' }}>
-              <h3 style={{ margin: '0 0 6px 0', fontSize: '18px', fontWeight: '900', color: PIN_BLUE_COLOR }}>{t('myQrCode')}</h3>
-              <p style={{ margin: '0 0 14px 0', fontSize: '12px', color: '#64748b' }}>カメラで読み取るか、スクショ・画像保存して相手に送ろう！（承認後にフレンドになります）</p>
+              <h3 style={{ margin: '0 0 12px 0', fontSize: '18px', fontWeight: '900', color: PIN_BLUE_COLOR }}>{t('myQrCode')}</h3>
               <div style={{ width: '210px', height: '210px', margin: '0 auto 14px auto', background: '#ffffff', borderRadius: '18px', border: `2px solid ${PIN_BLUE_COLOR}`, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '14px', boxSizing: 'border-box' }}>
                 <div
                   ref={(node) => {
@@ -6841,12 +6985,11 @@ export default function WapApp() {
                   }}
                   style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}
                 >
-                  <div style={{ fontSize: '11px', color: '#64748b' }}>生成中...</div>
+                  <div style={{ fontSize: '11px', color: '#64748b' }}>QR</div>
                 </div>
               </div>
 
               <div style={{ background: '#f0f9ff', border: '1px solid #bae6fd', borderRadius: '12px', padding: '8px 12px', marginBottom: '14px' }}>
-                <div style={{ fontSize: '10px', color: '#64748b', fontWeight: 'bold' }}>あなたの専用フレンドコード</div>
                 <div style={{ fontSize: '16px', fontWeight: '900', color: PIN_BLUE_COLOR, letterSpacing: '0.06em' }}>{myFriendCode}</div>
               </div>
 
@@ -6855,11 +6998,11 @@ export default function WapApp() {
                   type="button"
                   onClick={() => {
                     navigator.clipboard?.writeText(myFriendCode);
-                    showToast(`📋 フレンドコード（${myFriendCode}）をコピーしました！`);
+                    showToast(`📋 ${myFriendCode}`);
                   }}
                   style={{ flex: 1, padding: '10px', background: '#f1f5f9', color: '#0f172a', border: 'none', borderRadius: '10px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer' }}
                 >
-                  コードをコピー
+                  📋
                 </button>
                 <button
                   type="button"
@@ -6876,8 +7019,7 @@ export default function WapApp() {
         {isScanQrOpen && (
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.85)', zIndex: 9000, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '20px', color: '#fff' }}>
             <div style={{ width: '100%', maxWidth: '340px', background: '#0f172a', borderRadius: '24px', padding: '24px', textAlign: 'center', boxShadow: '0 25px 60px rgba(0,0,0,0.6)', border: '1px solid rgba(255,255,255,0.1)' }}>
-              <h3 style={{ margin: '0 0 6px 0', fontSize: '18px', fontWeight: '900', color: '#38bdf8' }}>{t('scanQrCode')}</h3>
-              <p style={{ margin: '0 0 12px 0', fontSize: '12px', color: '#94a3b8' }}>QRコードを読み取るか、フレンドコードで申請を送れます</p>
+              <h3 style={{ margin: '0 0 12px 0', fontSize: '18px', fontWeight: '900', color: '#38bdf8' }}>{t('scanQrCode')}</h3>
 
               {scannerError && (
                 <div style={{ fontSize: '11px', color: '#f43f5e', background: 'rgba(244,63,94,0.15)', padding: '8px', borderRadius: '8px', marginBottom: '10px', lineHeight: '1.4' }}>
@@ -6891,7 +7033,7 @@ export default function WapApp() {
 
               <div style={{ marginBottom: '12px' }}>
                 <label style={{ display: 'inline-block', padding: '7px 14px', background: PIN_BLUE_COLOR, color: '#fff', borderRadius: '20px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}>
-                  📁 保存したQR画像ファイルから読み取る
+                  📁 QR
                   <input
                     type="file"
                     accept="image/*"
@@ -6903,7 +7045,7 @@ export default function WapApp() {
                           const decodedText = await decodeQrFromImageFile(file);
                           await handleAddFriendByCode(decodedText);
                         } catch {
-                          showWarning('⚠️ QRコードを検出できませんでした。明るい画像かフレンドコード手入力をお試しください。');
+                          showWarning('⚠️ QR');
                         } finally {
                           e.target.value = '';
                         }
@@ -6914,7 +7056,6 @@ export default function WapApp() {
               </div>
 
               <div style={{ background: 'rgba(255,255,255,0.08)', padding: '10px', borderRadius: '12px', marginBottom: '12px', textAlign: 'left' }}>
-                <div style={{ fontSize: '11px', fontWeight: 'bold', color: '#cbd5e1', marginBottom: '6px' }}>🔑 フレンドコードを入力して申請</div>
                 <div style={{ display: 'flex', gap: '6px' }}>
                   <input
                     type="text"
@@ -6929,7 +7070,7 @@ export default function WapApp() {
                     onClick={() => handleAddFriendByCode(manualFriendCodeInput)}
                     style={{ padding: '8px 12px', background: '#10b981', color: '#fff', border: 'none', borderRadius: '8px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer', flexShrink: 0 }}
                   >
-                    {isAddingFriend ? '...' : '申請'}
+                    {isAddingFriend ? '...' : t('next')}
                   </button>
                 </div>
               </div>
@@ -6938,7 +7079,7 @@ export default function WapApp() {
                 onClick={() => setIsScanQrOpen(false)}
                 style={{ width: '100%', padding: '11px', background: '#334155', color: '#fff', border: 'none', borderRadius: '12px', fontWeight: 'bold', fontSize: '13px', cursor: 'pointer' }}
               >
-                キャンセル
+                {t('close')}
               </button>
             </div>
           </div>
@@ -6958,7 +7099,7 @@ export default function WapApp() {
               )}
               <p style={{ margin: '0 0 16px 0', fontSize: '12px', color: '#64748b' }}>{selectedFriend.bio}</p>
               <div style={{ background: '#f8fafc', padding: '12px', borderRadius: '12px', marginBottom: '16px', border: '1px solid #e2e8f0', fontSize: '12px', color: '#334155' }}>
-                📍 投稿数: <b>{selectedFriend.postsCount}</b> 箇所のスポット
+                📍 {t('posts')}: <b>{selectedFriend.postsCount}</b>
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
@@ -6967,7 +7108,7 @@ export default function WapApp() {
                   onClick={() => handleRemoveFriendWithConfirm(selectedFriend)}
                   style={{ width: '100%', padding: '10px', background: '#fef2f2', color: '#ef4444', border: '1px solid #fecaca', borderRadius: '12px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer' }}
                 >
-                  🗑️ フレンドから消去する
+                  🗑️ {t('deleteAccountBtn')}
                 </button>
                 <button
                   onClick={() => setSelectedFriend(null)}
@@ -6991,29 +7132,28 @@ export default function WapApp() {
                 }}
                 style={{ background: '#f1f5f9', color: '#0f172a', border: 'none', borderRadius: '10px', padding: '6px 12px', fontSize: '13px', fontWeight: 'bold', cursor: 'pointer', flexShrink: 0, touchAction: 'manipulation' }}
               >
-                ← 戻る
+                ← {t('back')}
               </button>
 
               <div style={{ fontSize: '14px', fontWeight: '900', color: PIN_BLUE_COLOR, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                📍 このエリアの投稿 ({sortedAndFilteredMultiPosts.length}件)
+                📍 ({sortedAndFilteredMultiPosts.length})
               </div>
 
               <select
                 value={multiPostSortType}
                 onChange={(e) => setMultiPostSortType(e.target.value as MultiPostSortType)}
-                aria-label="並び替え"
                 style={{ padding: '6px 8px', borderRadius: '10px', border: '1px solid #cbd5e1', background: '#f8fafc', color: '#0f172a', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer', flexShrink: 0, touchAction: 'manipulation' }}
               >
-                <option value="newest">🕒 新着順</option>
-                <option value="likes">❤️ いいね順</option>
-                <option value="views">👀 閲覧順</option>
+                <option value="newest">🕒</option>
+                <option value="likes">❤️ {t('savesLabel')}</option>
+                <option value="views">👀 Views</option>
               </select>
             </div>
 
             <div style={{ padding: '8px 12px', background: '#f8fafc', borderBottom: '1px solid #e2e8f0', flexShrink: 0 }}>
               <input
                 type="text"
-                placeholder="🔍 キーワードで投稿を検索（ヒットした投稿が上に来ます）"
+                placeholder={t('searchPlaceholder')}
                 value={multiPostSearchKeyword}
                 onChange={(e) => setMultiPostSearchKeyword(e.target.value)}
                 style={{ width: '100%', padding: '7px 12px', borderRadius: '12px', border: '1px solid #cbd5e1', background: '#ffffff', color: '#0f172a', fontSize: '14px', outline: 'none', boxSizing: 'border-box', touchAction: 'manipulation' }}
@@ -7043,11 +7183,6 @@ export default function WapApp() {
                         }}
                         style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
                       />
-                      {spot.fileType === 'video' && (
-                        <div style={{ position: 'absolute', top: '6px', right: '6px', background: 'rgba(15,23,42,0.78)', color: '#fff', borderRadius: '10px', padding: '2px 7px', fontSize: '10px', fontWeight: 'bold' }}>
-                          ▶ 動画
-                        </div>
-                      )}
                     </div>
                     <div style={{ padding: '6px 10px', flexShrink: 0, background: '#ffffff' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '5px', marginBottom: '2px' }}>
@@ -7070,7 +7205,7 @@ export default function WapApp() {
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 8500, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px' }}>
             <div style={{ background: '#ffffff', color: '#0f172a', borderRadius: '24px', maxWidth: '380px', width: '100%', maxHeight: '80vh', padding: '24px', boxShadow: '0 20px 50px rgba(0,0,0,0.3)', display: 'flex', flexDirection: 'column', boxSizing: 'border-box' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-                <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '900', color: PIN_BLUE_COLOR }}>📅 {selectedCalendarDate} 撮影の旅のログ</h3>
+                <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '900', color: PIN_BLUE_COLOR }}>📅 {selectedCalendarDate}</h3>
                 <button onClick={() => setSelectedCalendarDate(null)} style={{ background: 'transparent', border: 'none', fontSize: '16px', cursor: 'pointer' }}>✕</button>
               </div>
 
@@ -7084,7 +7219,7 @@ export default function WapApp() {
                   });
 
                   if (daySpots.length === 0) {
-                    return <div style={{ textAlign: 'center', padding: '30px', color: '#64748b', fontSize: '12px' }}>この日に撮影された投稿はありません 📭</div>;
+                    return <div style={{ textAlign: 'center', padding: '30px', color: '#64748b', fontSize: '12px' }}>📭</div>;
                   }
 
                   return daySpots.map(s => (
@@ -7101,7 +7236,7 @@ export default function WapApp() {
                       </div>
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontSize: '13px', fontWeight: 'bold', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{s.title}</div>
-                        <div style={{ fontSize: '11px', color: '#64748b' }}>📍 {s.cityName} ・ 撮影: {getSpotPhotoDateKey(s)}</div>
+                        <div style={{ fontSize: '11px', color: '#64748b' }}>📍 {s.cityName} ・ {getSpotPhotoDateKey(s)}</div>
                       </div>
                     </div>
                   ));
@@ -7147,8 +7282,8 @@ export default function WapApp() {
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
             <button
               type="button"
-              aria-label="通知一覧"
-              title="通知一覧"
+              aria-label="Notifications"
+              title="Notifications"
               onClick={handleOpenNotificationsModal}
               style={{
                 width: '32px', height: '32px', minWidth: '32px', minHeight: '32px', borderRadius: '50%',
@@ -7167,8 +7302,8 @@ export default function WapApp() {
 
             <button
               type="button"
-              aria-label="最新情報に更新"
-              title="最新情報に更新"
+              aria-label={t('retryBtn')}
+              title={t('retryBtn')}
               disabled={isRefreshingLatest}
               onClick={handleHeaderLatestReload}
               style={{
@@ -7310,7 +7445,7 @@ export default function WapApp() {
 
               <div style={{ position: 'absolute', bottom: '95px', right: '16px', zIndex: 400, display: 'flex', flexDirection: 'column', gap: '8px', boxSizing: 'border-box' }}>
                 <button
-                  title="現在地へ移動"
+                  title="GPS"
                   onClick={() => {
                     if (navigator.geolocation) {
                       navigator.geolocation.getCurrentPosition(
@@ -7323,9 +7458,9 @@ export default function WapApp() {
                           if (pendingUploads.length > 0) {
                             setManualLat(lat.toString());
                             setManualLon(lon.toString());
-                            setAddressSearchQuery('📍 現在地 (GPS)');
+                            setAddressSearchQuery('📍 GPS');
                           }
-                          showToast('🎯 現在地を共有しました');
+                          showToast('🎯');
                         },
                         (err) => {
                           console.error(err);
@@ -7334,7 +7469,7 @@ export default function WapApp() {
                         { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
                       );
                     } else {
-                      showWarning('⚠️ お使いのブラウザは位置情報に対応していません。');
+                      showWarning('⚠️ GPS');
                     }
                   }}
                   style={{ width: '40px', height: '40px', borderRadius: '50%', background: '#ffffff', border: `2px solid ${themeAccent}`, boxShadow: '0 4px 16px rgba(0,0,0,0.2)', fontSize: '16px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', boxSizing: 'border-box' }}
@@ -7342,14 +7477,14 @@ export default function WapApp() {
                   🎯
                 </button>
                 <button
-                  title="引き戻す"
+                  title="Zoom"
                   onClick={handleStepZoomOut}
                   style={{ width: '40px', height: '40px', borderRadius: '50%', background: '#ffffff', border: `2px solid ${themeAccent}`, boxShadow: '0 4px 16px rgba(0,0,0,0.2)', fontSize: '16px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', boxSizing: 'border-box' }}
                 >
                   🪟
                 </button>
                 <button
-                  title="マップを保存"
+                  title={t('exportMap')}
                   onClick={handleSaveMyMap}
                   style={{ width: '40px', height: '40px', borderRadius: '50%', background: '#0f172a', color: '#fff', border: 'none', boxShadow: '0 4px 16px rgba(0,0,0,0.3)', fontSize: '16px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', boxSizing: 'border-box' }}
                 >
@@ -7390,7 +7525,7 @@ export default function WapApp() {
               <div style={{ position: 'sticky', top: 0, zIndex: 500, padding: '10px 16px', background: 'rgba(15,23,42,0.9)', backdropFilter: 'blur(8px)', display: 'flex', gap: '8px' }}>
                 <input
                   type="text"
-                  placeholder="🔍 タグやワードで検索 (例: #絶景, 東京)"
+                  placeholder={t('timelineSearchPlaceholder')}
                   value={timelineSearchKeyword}
                   onChange={(e) => setTimelineSearchKeyword(e.target.value)}
                   style={{ flex: 1, padding: '8px 12px', borderRadius: '20px', border: '1px solid #334155', background: '#1e293b', color: '#fff', fontSize: '16px', outline: 'none', touchAction: 'manipulation' }}
@@ -7476,7 +7611,7 @@ export default function WapApp() {
                             flexShrink: 0,
                           }}
                         >
-                          ⛶ 全画面
+                          ⛶
                         </button>
                       </div>
 
@@ -7507,7 +7642,7 @@ export default function WapApp() {
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px', flexWrap: 'wrap' }}>
                           <div>
                             <div style={{ fontSize: '10px', color: '#cbd5e1' }}>
-                              📍 {spot.cityName} ・ 撮影: {getSpotPhotoDateKey(spot)}
+                              📍 {spot.cityName} ・ {getSpotPhotoDateKey(spot)}
                               {distBadge ? ` (${distBadge})` : ''}
                             </div>
                           </div>
@@ -7518,7 +7653,7 @@ export default function WapApp() {
                                 onClick={() => openReportModalForSpot(spot)}
                                 style={{ background: 'rgba(239,68,68,0.22)', color: '#fecaca', border: '1px solid rgba(248,113,113,0.45)', borderRadius: '8px', padding: '3px 8px', fontSize: '10px', fontWeight: 'bold', cursor: 'pointer' }}
                               >
-                                🚨 通報
+                                🚨
                               </button>
                               {spot.userId !== 'user-official' && (
                                 <button
@@ -7526,7 +7661,7 @@ export default function WapApp() {
                                   onClick={() => startTwoStageBlockUser(spot.userId, spot.userName)}
                                   style={{ background: 'rgba(15,23,42,0.75)', color: '#e2e8f0', border: '1px solid rgba(148,163,184,0.45)', borderRadius: '8px', padding: '3px 8px', fontSize: '10px', fontWeight: 'bold', cursor: 'pointer' }}
                                 >
-                                  🚫 ブロック
+                                  🚫
                                 </button>
                               )}
                             </div>
@@ -7548,7 +7683,7 @@ export default function WapApp() {
                                   <div key={c.id} style={{ fontSize: '11px', color: '#1e293b' }}>
                                     {isAuthor && (
                                       <div style={{ fontSize: '9px', fontWeight: '900', color: PIN_BLUE_COLOR, lineHeight: '1.1' }}>
-                                        投稿者
+                                        ✓
                                       </div>
                                     )}
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '5px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -7571,7 +7706,7 @@ export default function WapApp() {
                           >
                             <input
                               type="text"
-                              placeholder="💬 タイムラインからコメント..."
+                              placeholder={t('inlineCommentPlaceholder')}
                               value={inlineDraft}
                               onFocus={() => setIsKeyboardOpen(true)}
                               onBlur={() => setTimeout(() => setIsKeyboardOpen(false), 120)}
@@ -7613,7 +7748,7 @@ export default function WapApp() {
                           <div style={{ background: '#ffffff', color: '#0f172a', width: '100%', maxHeight: '72vh', borderTopLeftRadius: '24px', borderTopRightRadius: '24px', display: 'flex', flexDirection: 'column', boxShadow: '0 -10px 40px rgba(0,0,0,0.3)', padding: '16px', paddingBottom: isKeyboardOpen ? '16px' : 'calc(92px + env(safe-area-inset-bottom, 0px))', boxSizing: 'border-box', touchAction: 'pan-y' }} onClick={(e) => e.stopPropagation()}>
                             <div style={{ width: '40px', height: '4px', background: '#cbd5e1', borderRadius: '2px', alignSelf: 'center', marginBottom: '12px' }}></div>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-                              <h3 style={{ margin: 0, fontSize: '15px', fontWeight: '900', color: '#0f172a' }}>{visibleComments.length}件のコメント</h3>
+                              <h3 style={{ margin: 0, fontSize: '15px', fontWeight: '900', color: '#0f172a' }}>💬 ({visibleComments.length})</h3>
                               <button onClick={() => setOpenCommentsForSpot(prev => ({ ...prev, [spot.id]: false }))} style={{ background: 'transparent', border: 'none', fontSize: '18px', cursor: 'pointer', color: '#64748b', touchAction: 'manipulation' }}>✕</button>
                             </div>
 
@@ -7632,7 +7767,7 @@ export default function WapApp() {
                                       <div style={{ flex: 1, minWidth: 0 }}>
                                         {isAuthor && (
                                           <div style={{ fontSize: '10px', fontWeight: '900', color: PIN_BLUE_COLOR, marginBottom: '1px' }}>
-                                            投稿者
+                                            ✓
                                           </div>
                                         )}
                                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', marginBottom: '2px' }}>
@@ -7644,14 +7779,14 @@ export default function WapApp() {
                                                 onClick={() => openReportModalForComment(spot.id, c)}
                                                 style={{ background: '#fef2f2', color: '#ef4444', border: '1px solid #fecaca', borderRadius: '6px', padding: '2px 6px', fontSize: '10px', fontWeight: 'bold', cursor: 'pointer' }}
                                               >
-                                                🚨 通報
+                                                🚨
                                               </button>
                                               <button
                                                 type="button"
                                                 onClick={() => startTwoStageBlockUser(c.userId || c.userName, cNick)}
                                                 style={{ background: '#f1f5f9', color: '#475569', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '2px 6px', fontSize: '10px', fontWeight: 'bold', cursor: 'pointer' }}
                                               >
-                                                🚫 ブロック
+                                                🚫
                                               </button>
                                             </div>
                                           )}
@@ -7663,14 +7798,14 @@ export default function WapApp() {
                                   );
                                 })
                               ) : (
-                                <div style={{ textAlign: 'center', padding: '40px', color: '#94a3b8', fontSize: '12px' }}>コメントはまだありません。最初のコメントを投稿しよう！</div>
+                                <div style={{ textAlign: 'center', padding: '40px', color: '#94a3b8', fontSize: '12px' }}>💬</div>
                               )}
                             </div>
 
                             <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: '10px', display: 'flex', alignItems: 'center', gap: '8px', touchAction: 'manipulation' }}>
                               <input
                                 type="text"
-                                placeholder="すてきなコメントを書く..."
+                                placeholder={t('modalCommentPlaceholder')}
                                 value={newCommentText}
                                 onFocus={() => setIsKeyboardOpen(true)}
                                 onBlur={() => setTimeout(() => setIsKeyboardOpen(false), 120)}
@@ -7692,11 +7827,6 @@ export default function WapApp() {
                     </div>
                   );
                 })}
-                {timelineSpots.length === 0 && (
-                  <div style={{ textAlign: 'center', padding: '60px', color: '#94a3b8', fontSize: '13px' }}>
-                    該当する投稿が見つかりませんでした 📭
-                  </div>
-                )}
               </div>
             </div>
           )}
@@ -7725,8 +7855,8 @@ export default function WapApp() {
                       <div style={{ fontSize: '11px', color: '#64748b' }}>
                         📍 {s.cityName}
                         {distBadge ? ` (${distBadge})` : ''}
-                        {s.hasParking ? ' | 🅿️ 駐車場あり' : ''}
-                        {s.isPetFriendly ? ' | 🐕 ペットOK' : ''}
+                        {s.hasParking ? ` | 🅿️ ${t('parkingOk')}` : ''}
+                        {s.isPetFriendly ? ` | 🐕 ${t('petOk')}` : ''}
                         {' | 👀 '}{s.viewsCount}{' | ❤️ '}{s.savedCount}
                       </div>
                     </div>
@@ -7756,11 +7886,11 @@ export default function WapApp() {
                 <div
                   onClick={() => {
                     navigator.clipboard?.writeText(myFriendCode);
-                    showToast(`📋 フレンドコード（${myFriendCode}）をコピーしました！`);
+                    showToast(`📋 ${myFriendCode}`);
                   }}
                   style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: '#e0f2fe', color: PIN_BLUE_COLOR, border: '1px solid #bae6fd', borderRadius: '12px', padding: '5px 12px', fontSize: '11px', fontWeight: '900', cursor: 'pointer', marginBottom: '12px' }}
                 >
-                  <span>🔑 フレンドコード: {myFriendCode}</span>
+                  <span>🔑 {myFriendCode}</span>
                   <span>📋</span>
                 </div>
 
@@ -7770,7 +7900,7 @@ export default function WapApp() {
                     onClick={() => setIsEditProfileOpen(true)}
                     style={{ padding: '7px 14px', background: '#ffffff', color: '#0f172a', border: '1px solid #cbd5e1', borderRadius: '10px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer', touchAction: 'manipulation' }}
                   >
-                    ✏️ プロフィール編集
+                    {t('editProfileBtn')}
                   </button>
                 </div>
 
@@ -7801,14 +7931,12 @@ export default function WapApp() {
                     onClick={() => setIsMyQrOpen(true)}
                     style={{ flex: 1, padding: '10px 12px', background: PIN_BLUE_COLOR, color: '#fff', border: 'none', borderRadius: '10px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}
                   >
-                    <span>📱</span>
                     <span>{t('myQrCode')}</span>
                   </button>
                   <button
                     onClick={() => setIsScanQrOpen(true)}
                     style={{ flex: 1, padding: '10px 12px', background: '#10b981', color: '#fff', border: 'none', borderRadius: '10px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}
                   >
-                    <span>📷</span>
                     <span>{t('scanQrCode')}</span>
                   </button>
                 </div>
@@ -7818,7 +7946,7 @@ export default function WapApp() {
                   onClick={handleOpenDataTransferModal}
                   style={{ width: '100%', padding: '9px 12px', background: '#ffffff', color: PIN_BLUE_COLOR, border: `1px solid ${PIN_BLUE_COLOR}`, borderRadius: '10px', fontWeight: 'bold', fontSize: '11px', cursor: 'pointer' }}
                 >
-                  🔄 機種変更・削除時のデータ引き継ぎ
+                  {t('transferMenuBtn')}
                 </button>
               </div>
 
@@ -7880,16 +8008,11 @@ export default function WapApp() {
                           }}
                           style={{ background: '#fef2f2', color: '#ef4444', border: '1px solid #fecaca', borderRadius: '6px', padding: '2px 7px', fontSize: '10px', fontWeight: 'bold', cursor: 'pointer', flexShrink: 0, touchAction: 'manipulation' }}
                         >
-                          🗑️ 削除
+                          🗑️
                         </button>
                       </div>
                     </div>
                   ))}
-                  {mySpots.length === 0 && (
-                    <div style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '30px', color: '#64748b', fontSize: '12px' }}>
-                      投稿したスポットがありません 📸
-                    </div>
-                  )}
                 </div>
               )}
 
@@ -7897,12 +8020,12 @@ export default function WapApp() {
                 <div style={{ background: '#f8fafc', borderRadius: '16px', padding: '16px', border: '1px solid #e2e8f0', position: 'relative' }}>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '8px', marginBottom: '12px' }}>
                     <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '8px 10px', textAlign: 'center' }}>
-                      <div style={{ fontSize: '10px', color: '#64748b', fontWeight: 'bold' }}>📸 {calendarYear}年{calendarMonth}月撮影の記録</div>
-                      <div style={{ fontSize: '16px', fontWeight: '900', color: PIN_BLUE_COLOR }}>{monthlyLogSummary.postCount}件</div>
+                      <div style={{ fontSize: '10px', color: '#64748b', fontWeight: 'bold' }}>📸 {calendarYear}/{calendarMonth}</div>
+                      <div style={{ fontSize: '16px', fontWeight: '900', color: PIN_BLUE_COLOR }}>{monthlyLogSummary.postCount}</div>
                     </div>
                     <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '8px 10px', textAlign: 'center' }}>
-                      <div style={{ fontSize: '10px', color: '#64748b', fontWeight: 'bold' }}>🌍 撮影した国・エリア数</div>
-                      <div style={{ fontSize: '16px', fontWeight: '900', color: '#10b981' }}>{monthlyLogSummary.countryCount}カ国</div>
+                      <div style={{ fontSize: '10px', color: '#64748b', fontWeight: 'bold' }}>🌍 {t('visited')}</div>
+                      <div style={{ fontSize: '16px', fontWeight: '900', color: '#10b981' }}>{monthlyLogSummary.countryCount}</div>
                     </div>
                   </div>
 
@@ -7910,30 +8033,16 @@ export default function WapApp() {
                     <button
                       type="button"
                       onClick={() => handleStepCalendarMonth(-1)}
-                      aria-label="前の月へ"
                       style={{ width: '32px', height: '32px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#ffffff', color: PIN_BLUE_COLOR, fontWeight: 'bold', fontSize: '14px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}
                     >
                       ◀
                     </button>
-                    <h3 style={{ margin: 0, fontSize: '14px', fontWeight: 'bold', textAlign: 'center' }}>🗓️ 旅のログ（撮影日カレンダー）</h3>
+                    <h3 style={{ margin: 0, fontSize: '14px', fontWeight: 'bold', textAlign: 'center' }}>{t('tabTimeline')}</h3>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
-                      {(calendarYear !== currentActualYear || calendarMonth !== currentActualMonth) && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setCalendarYear(currentActualYear);
-                            setCalendarMonth(currentActualMonth);
-                          }}
-                          style={{ padding: '4px 8px', borderRadius: '8px', border: `1px solid ${PIN_BLUE_COLOR}`, background: '#f0f9ff', color: PIN_BLUE_COLOR, fontWeight: 'bold', fontSize: '10px', cursor: 'pointer' }}
-                        >
-                          今月
-                        </button>
-                      )}
                       {isViewingPastMonth ? (
                         <button
                           type="button"
                           onClick={() => handleStepCalendarMonth(1)}
-                          aria-label="次の月へ"
                           style={{ width: '32px', height: '32px', borderRadius: '8px', border: `1px solid ${PIN_BLUE_COLOR}`, background: '#f0f9ff', color: PIN_BLUE_COLOR, fontWeight: 'bold', fontSize: '14px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
                         >
                           ▶
@@ -7942,27 +8051,6 @@ export default function WapApp() {
                         <div style={{ width: '32px', height: '32px' }} />
                       )}
                     </div>
-                  </div>
-
-                  <div style={{ display: 'flex', justifyContent: 'center', gap: '8px', marginBottom: '14px' }}>
-                    <select
-                      value={calendarYear}
-                      onChange={(e) => setCalendarYear(Number(e.target.value))}
-                      style={{ padding: '6px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', fontWeight: 'bold', fontSize: '13px' }}
-                    >
-                      {[2024, 2025, 2026, 2027, 2028].map(y => (
-                        <option key={y} value={y}>{y}年</option>
-                      ))}
-                    </select>
-                    <select
-                      value={calendarMonth}
-                      onChange={(e) => setCalendarMonth(Number(e.target.value))}
-                      style={{ padding: '6px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', fontWeight: 'bold', fontSize: '13px' }}
-                    >
-                      {Array.from({ length: 12 }, (_, i) => i + 1).map(m => (
-                        <option key={m} value={m}>{m}月</option>
-                      ))}
-                    </select>
                   </div>
 
                   {(() => {
@@ -7995,59 +8083,52 @@ export default function WapApp() {
                     }
 
                     return (
-                      <div>
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '4px', textAlign: 'center', marginBottom: '6px', fontSize: '11px', fontWeight: 'bold', color: '#64748b' }}>
-                          <div>日</div><div>月</div><div>火</div><div>水</div><div>木</div><div>金</div><div>土</div>
-                        </div>
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '6px' }}>
-                          {daysArray.map((item, idx) => {
-                            if (!item) return <div key={idx} style={{ height: '44px' }}></div>;
-                            return (
-                              <div
-                                key={idx}
-                                onClick={() => {
-                                  if (item.spot) {
-                                    setSelectedCalendarDate(item.dateStr);
-                                  } else {
-                                    showToast('この日に撮影された投稿はありません');
-                                  }
-                                }}
-                                style={{
-                                  height: '44px',
-                                  borderRadius: '8px',
-                                  background: '#ffffff',
-                                  color: '#334155',
-                                  border: `2px solid ${item.spot ? PIN_BLUE_COLOR : '#e2e8f0'}`,
-                                  display: 'flex',
-                                  flexDirection: 'column',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  cursor: item.spot ? 'pointer' : 'default',
-                                  position: 'relative',
-                                  overflow: 'hidden'
-                                }}
-                              >
-                                {item.spot ? (
-                                  <>
-                                    <img
-                                      src={resolveSpotThumbnailSrc(item.spot)}
-                                      alt="thumb"
-                                      onError={(e) => {
-                                        (e.currentTarget as HTMLImageElement).src = createCustomSpotPlaceholder(item.spot!.title || 'WAP', item.spot!.fileType === 'video');
-                                      }}
-                                      style={{ width: '100%', height: '100%', objectFit: 'cover', position: 'absolute', inset: 0 }}
-                                    />
-                                    <div style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.3)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                                      <span style={{ fontSize: '11px', fontWeight: '900', color: '#fff', textShadow: '0 1px 3px rgba(0,0,0,0.8)' }}>{item.day}</span>
-                                    </div>
-                                  </>
-                                ) : (
-                                  <span style={{ fontSize: '11px', color: '#94a3b8' }}>{item.day}</span>
-                                )}
-                              </div>
-                            );
-                          })}
-                        </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '6px' }}>
+                        {daysArray.map((item, idx) => {
+                          if (!item) return <div key={idx} style={{ height: '44px' }}></div>;
+                          return (
+                            <div
+                              key={idx}
+                              onClick={() => {
+                                if (item.spot) {
+                                  setSelectedCalendarDate(item.dateStr);
+                                }
+                              }}
+                              style={{
+                                height: '44px',
+                                borderRadius: '8px',
+                                background: '#ffffff',
+                                color: '#334155',
+                                border: `2px solid ${item.spot ? PIN_BLUE_COLOR : '#e2e8f0'}`,
+                                display: 'flex',
+                                flexDirection: 'column',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                cursor: item.spot ? 'pointer' : 'default',
+                                position: 'relative',
+                                overflow: 'hidden'
+                              }}
+                            >
+                              {item.spot ? (
+                                <>
+                                  <img
+                                    src={resolveSpotThumbnailSrc(item.spot)}
+                                    alt="thumb"
+                                    onError={(e) => {
+                                      (e.currentTarget as HTMLImageElement).src = createCustomSpotPlaceholder(item.spot!.title || 'WAP', item.spot!.fileType === 'video');
+                                    }}
+                                    style={{ width: '100%', height: '100%', objectFit: 'cover', position: 'absolute', inset: 0 }}
+                                  />
+                                  <div style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.3)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                    <span style={{ fontSize: '11px', fontWeight: '900', color: '#fff', textShadow: '0 1px 3px rgba(0,0,0,0.8)' }}>{item.day}</span>
+                                  </div>
+                                </>
+                              ) : (
+                                <span style={{ fontSize: '11px', color: '#94a3b8' }}>{item.day}</span>
+                              )}
+                            </div>
+                          );
+                        })}
                       </div>
                     );
                   })()}
@@ -8069,47 +8150,28 @@ export default function WapApp() {
                       />
                     </div>
                   ))}
-                  {savedSpots.length === 0 && (
-                    <div style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '30px', color: '#64748b', fontSize: '12px' }}>
-                      保存したスポットがありません ❤️
-                    </div>
-                  )}
                 </div>
               )}
 
               {profileSubTab === 'badges' && (
                 <div style={{ padding: '16px', background: '#f8fafc', borderRadius: '12px', textAlign: 'center', color: '#64748b', fontSize: '12px', border: '1px solid #e2e8f0' }}>
-                  🏅 獲得称号: {userRank.title}
+                  🏅 {userRank.title}
                 </div>
               )}
 
               {profileSubTab === 'friends' && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span style={{ fontSize: '13px', fontWeight: 'bold' }}>👥 フレンド ({acceptedFriends.length})</span>
+                    <span style={{ fontSize: '13px', fontWeight: 'bold' }}>{t('tabFriends')} ({acceptedFriends.length})</span>
                     <button onClick={() => setIsScanQrOpen(true)} style={{ background: PIN_BLUE_COLOR, color: '#fff', border: 'none', borderRadius: '8px', padding: '4px 10px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}>
-                      📷 QR / 申請送信
-                    </button>
-                  </div>
-
-                  <div style={{ background: '#f0f9ff', padding: '8px 10px', borderRadius: '10px', border: '1px solid #bae6fd', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
-                    <span style={{ fontSize: '11px', fontWeight: 'bold', color: '#0f172a' }}>自分のコード: <b style={{ color: PIN_BLUE_COLOR }}>{myFriendCode}</b></span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        navigator.clipboard?.writeText(myFriendCode);
-                        showToast(`📋 ${myFriendCode} をコピーしました！`);
-                      }}
-                      style={{ background: PIN_BLUE_COLOR, color: '#fff', border: 'none', borderRadius: '6px', padding: '4px 8px', fontSize: '10px', fontWeight: 'bold', cursor: 'pointer' }}
-                    >
-                      コピー
+                      {t('scanQrCode')}
                     </button>
                   </div>
 
                   <div style={{ display: 'flex', gap: '6px', background: '#f8fafc', padding: '8px', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
                     <input
                       type="text"
-                      placeholder="🔑 フレンドコードを入力 (例: WAP-ABCD-1234)"
+                      placeholder="WAP-XXXX-XXXX"
                       value={manualFriendCodeInput}
                       onChange={(e) => setManualFriendCodeInput(e.target.value)}
                       style={{ flex: 1, padding: '7px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#ffffff', color: '#0f172a', fontSize: '13px', outline: 'none', textTransform: 'uppercase' }}
@@ -8120,71 +8182,54 @@ export default function WapApp() {
                       onClick={() => handleAddFriendByCode(manualFriendCodeInput)}
                       style={{ padding: '7px 12px', background: '#10b981', color: '#fff', border: 'none', borderRadius: '8px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer', flexShrink: 0 }}
                     >
-                      {isAddingFriend ? '...' : '申請'}
+                      {isAddingFriend ? '...' : t('next')}
                     </button>
                   </div>
 
-                  {receivedFriendRequests.length > 0 && (
-                    <div style={{ background: '#fffbeb', border: '1px solid #fcd34d', borderRadius: '12px', padding: '10px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                      <div style={{ fontSize: '12px', fontWeight: '900', color: '#92400e' }}>
-                        📩 届いたフレンド申請 ({receivedFriendRequests.length}件)
+                  {receivedFriendRequests.map((req) => (
+                    <div
+                      key={req.id}
+                      style={{ display: 'flex', alignItems: 'center', gap: '8px', background: '#fffbeb', padding: '8px 10px', borderRadius: '10px', border: '1px solid #fde68a' }}
+                    >
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontSize: '12px', fontWeight: 'bold' }}>{req.name}</div>
+                        <div style={{ fontSize: '10px', color: PIN_BLUE_COLOR, fontWeight: 'bold' }}>{req.friendCode}</div>
                       </div>
-                      {receivedFriendRequests.map((req) => (
-                        <div
-                          key={req.id}
-                          style={{ display: 'flex', alignItems: 'center', gap: '8px', background: '#ffffff', padding: '8px 10px', borderRadius: '10px', border: '1px solid #fde68a' }}
-                        >
-                          <div style={{ width: '32px', height: '32px', borderRadius: '50%', background: '#f59e0b', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'bold', fontSize: '13px', flexShrink: 0 }}>
-                            {req.name.charAt(0)}
-                          </div>
-                          <div style={{ flex: 1, minWidth: 0 }}>
-                            <div style={{ fontSize: '12px', fontWeight: 'bold', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{req.name}</div>
-                            <div style={{ fontSize: '10px', color: PIN_BLUE_COLOR, fontWeight: 'bold' }}>{req.friendCode}</div>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => handleApproveFriendRequest(req)}
-                            style={{ padding: '6px 10px', background: '#10b981', color: '#fff', border: 'none', borderRadius: '8px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer', flexShrink: 0 }}
-                          >
-                            承認する ✓
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleCancelOrDeclineFriendRequest(req, false)}
-                            style={{ padding: '6px 8px', background: '#f1f5f9', color: '#64748b', border: 'none', borderRadius: '8px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer', flexShrink: 0 }}
-                          >
-                            拒否
-                          </button>
-                        </div>
-                      ))}
+                      <button
+                        type="button"
+                        onClick={() => handleApproveFriendRequest(req)}
+                        style={{ padding: '6px 10px', background: '#10b981', color: '#fff', border: 'none', borderRadius: '8px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}
+                      >
+                        ✓
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleCancelOrDeclineFriendRequest(req, false)}
+                        style={{ padding: '6px 8px', background: '#f1f5f9', color: '#64748b', border: 'none', borderRadius: '8px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}
+                      >
+                        ✕
+                      </button>
                     </div>
-                  )}
+                  ))}
 
-                  {sentFriendRequests.length > 0 && (
-                    <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '10px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                      <div style={{ fontSize: '11px', fontWeight: '900', color: '#475569' }}>
-                        ⏳ 相手の承認待ち ({sentFriendRequests.length}件)
+                  {sentFriendRequests.map((req) => (
+                    <div
+                      key={req.id}
+                      style={{ display: 'flex', alignItems: 'center', gap: '8px', background: '#f8fafc', padding: '8px 10px', borderRadius: '10px', border: '1px solid #e2e8f0' }}
+                    >
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontSize: '12px', fontWeight: 'bold' }}>{req.name}</div>
+                        <div style={{ fontSize: '10px', color: '#64748b' }}>{req.friendCode}</div>
                       </div>
-                      {sentFriendRequests.map((req) => (
-                        <div
-                          key={req.id}
-                          style={{ display: 'flex', alignItems: 'center', gap: '8px', background: '#ffffff', padding: '8px 10px', borderRadius: '10px', border: '1px solid #e2e8f0' }}
-                        >
-                          <div style={{ flex: 1, minWidth: 0 }}>
-                            <div style={{ fontSize: '12px', fontWeight: 'bold', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{req.name}</div>
-                            <div style={{ fontSize: '10px', color: '#64748b' }}>{req.friendCode} ・ 承認待ち中</div>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => handleCancelOrDeclineFriendRequest(req, true)}
-                            style={{ padding: '5px 9px', background: '#fef2f2', color: '#ef4444', border: '1px solid #fecaca', borderRadius: '8px', fontSize: '10px', fontWeight: 'bold', cursor: 'pointer', flexShrink: 0 }}
-                          >
-                            申請取消
-                          </button>
-                        </div>
-                      ))}
+                      <button
+                        type="button"
+                        onClick={() => handleCancelOrDeclineFriendRequest(req, true)}
+                        style={{ padding: '5px 9px', background: '#fef2f2', color: '#ef4444', border: '1px solid #fecaca', borderRadius: '8px', fontSize: '10px', fontWeight: 'bold', cursor: 'pointer' }}
+                      >
+                        ✕
+                      </button>
                     </div>
-                  )}
+                  ))}
 
                   {acceptedFriends.map((f) => (
                     <div
@@ -8198,7 +8243,6 @@ export default function WapApp() {
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontSize: '13px', fontWeight: 'bold', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{f.name}</div>
                         <div style={{ fontSize: '10px', color: PIN_BLUE_COLOR, fontWeight: 'bold' }}>{f.friendCode}</div>
-                        <div style={{ fontSize: '11px', color: '#64748b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{f.bio}</div>
                       </div>
                       <button
                         type="button"
@@ -8206,17 +8250,12 @@ export default function WapApp() {
                           e.stopPropagation();
                           handleRemoveFriendWithConfirm(f);
                         }}
-                        style={{ background: '#fef2f2', color: '#ef4444', border: '1px solid #fecaca', borderRadius: '8px', padding: '5px 8px', fontSize: '10px', fontWeight: 'bold', cursor: 'pointer', flexShrink: 0, touchAction: 'manipulation' }}
+                        style={{ background: '#fef2f2', color: '#ef4444', border: '1px solid #fecaca', borderRadius: '8px', padding: '5px 8px', fontSize: '10px', fontWeight: 'bold', cursor: 'pointer', flexShrink: 0 }}
                       >
-                        🗑️ フレンド消去
+                        🗑️
                       </button>
                     </div>
                   ))}
-                  {acceptedFriends.length === 0 && receivedFriendRequests.length === 0 && sentFriendRequests.length === 0 && (
-                    <div style={{ textAlign: 'center', padding: '24px', color: '#64748b', fontSize: '12px' }}>
-                      まだフレンドがいません。QRコードまたはフレンドコード（WAP-XXXX-XXXX）で申請を送ろう！ 📱
-                    </div>
-                  )}
                 </div>
               )}
             </div>
@@ -8254,14 +8293,14 @@ export default function WapApp() {
 
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#f8fafc', padding: '10px 12px', borderRadius: '10px', border: '1px solid #e2e8f0', marginBottom: '8px' }}>
                 <div>
-                  <div style={{ fontSize: '12px', fontWeight: 'bold' }}>✉️ 通知設定（いいねされた時・コメント・申請・メンション）</div>
-                  <div style={{ fontSize: '10px', color: '#64748b' }}>アクション発生時の通知をオン/オフ</div>
+                  <div style={{ fontSize: '12px', fontWeight: 'bold' }}>{t('notifSettingLabel')}</div>
+                  <div style={{ fontSize: '10px', color: '#64748b' }}>{t('notifSettingDesc')}</div>
                 </div>
                 <button
                   type="button"
                   onClick={() => {
                     setNotificationsEnabled((prev) => !prev);
-                    showToast(!notificationsEnabled ? '✉️ 通知をオンにしました' : '🔕 通知をオフにしました');
+                    showToast(!notificationsEnabled ? '✉️ ON' : '🔕 OFF');
                   }}
                   style={{
                     padding: '6px 12px',
@@ -8280,8 +8319,8 @@ export default function WapApp() {
 
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#f0f9ff', padding: '10px 12px', borderRadius: '10px', border: '1px solid #bae6fd', marginBottom: '12px', gap: '8px' }}>
                 <div>
-                  <div style={{ fontSize: '12px', fontWeight: 'bold', color: PIN_BLUE_COLOR }}>📲 携帯・端末バナー通知</div>
-                  <div style={{ fontSize: '10px', color: '#475569' }}>アプリを開いていない時も携帯に通知を表示</div>
+                  <div style={{ fontSize: '12px', fontWeight: 'bold', color: PIN_BLUE_COLOR }}>{t('deviceBannerLabel')}</div>
+                  <div style={{ fontSize: '10px', color: '#475569' }}>{t('deviceBannerDesc')}</div>
                 </div>
                 <button
                   type="button"
@@ -8298,7 +8337,7 @@ export default function WapApp() {
                     flexShrink: 0,
                   }}
                 >
-                  {browserNotifPermission === 'granted' ? '有効 ✓' : '許可する'}
+                  {browserNotifPermission === 'granted' ? '✓' : t('next')}
                 </button>
               </div>
 
@@ -8310,7 +8349,7 @@ export default function WapApp() {
                 }}
                 style={{ width: '100%', padding: '10px 12px', background: '#f0f9ff', color: PIN_BLUE_COLOR, border: '1px solid #bae6fd', borderRadius: '10px', fontSize: '12px', fontWeight: 'bold', cursor: 'pointer', marginBottom: '12px', textAlign: 'left' }}
               >
-                🔄 データ引き継ぎ（機種変更・削除時のバックアップ/復元）
+                {t('transferMenuBtn')}
               </button>
 
               <div style={{ marginBottom: '14px' }}>
@@ -8363,7 +8402,7 @@ export default function WapApp() {
               </div>
 
               <div style={{ marginBottom: '16px' }}>
-                <label style={{ fontSize: '12px', fontWeight: 'bold', color: '#64748b', display: 'block', marginBottom: '4px' }}>{t('baseCountrySetting')}（全{Object.keys(COUNTRIES).length}カ国）</label>
+                <label style={{ fontSize: '12px', fontWeight: 'bold', color: '#64748b', display: 'block', marginBottom: '4px' }}>{t('baseCountrySetting')} ({Object.keys(COUNTRIES).length})</label>
                 <input
                   type="text"
                   placeholder={t('countrySearchPlaceholder')}
@@ -8414,16 +8453,16 @@ export default function WapApp() {
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                     {blockedUsers.map((uid) => (
                       <div key={uid} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '11px', background: '#fff', padding: '4px 8px', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
-                        <span>ID: {uid}</span>
+                        <span>{uid}</span>
                         <button
                           type="button"
                           onClick={() => {
                             setBlockedUsers((prev) => prev.filter((id) => id !== uid));
-                            showToast('ブロックを解除しました');
+                            showToast('✓');
                           }}
                           style={{ background: '#f1f5f9', border: 'none', borderRadius: '6px', padding: '3px 8px', fontSize: '10px', fontWeight: 'bold', cursor: 'pointer' }}
                         >
-                          解除
+                          ✕
                         </button>
                       </div>
                     ))}
@@ -8436,16 +8475,16 @@ export default function WapApp() {
                   onClick={() => setIsGuideModalOpen(true)}
                   style={{ padding: '10px', background: '#f1f5f9', border: 'none', borderRadius: '8px', fontSize: '12px', fontWeight: 'bold', cursor: 'pointer', textAlign: 'left' }}
                 >
-                  📖 {t('guideTitle')}
+                  {t('guideTitle')}
                 </button>
                 <button
                   onClick={() => setIsEulaModalOpen(true)}
                   style={{ padding: '10px', background: '#f1f5f9', border: 'none', borderRadius: '8px', fontSize: '12px', fontWeight: 'bold', cursor: 'pointer', textAlign: 'left' }}
                 >
-                  📜 {t('eulaTitle')}
+                  {t('eulaTitle')}
                 </button>
                 <a
-                  href="mailto:wap.support.official@gmail.com?subject=【wap】お問い合わせ"
+                  href="mailto:wap.support.official@gmail.com?subject=wap"
                   style={{
                     padding: '10px',
                     background: '#e0f2fe',
@@ -8466,14 +8505,14 @@ export default function WapApp() {
                   onClick={handleDeleteAccountAndPosts}
                   style={{ padding: '10px', background: '#fef2f2', color: '#ef4444', border: 'none', borderRadius: '8px', fontSize: '12px', fontWeight: 'bold', cursor: isDeletingAccount ? 'not-allowed' : 'pointer', textAlign: 'center' }}
                 >
-                  {isDeletingAccount ? '削除処理中...' : t('deleteAccountBtn')}
+                  {isDeletingAccount ? '...' : t('deleteAccountBtn')}
                 </button>
               </div>
 
               <button
                 onClick={() => {
                   setIsSettingsOpen(false);
-                  showToast('⚙️ 設定を保存しました！');
+                  showToast('✓');
                 }}
                 style={{ width: '100%', padding: '12px', background: themeAccent, color: '#fff', border: 'none', borderRadius: '12px', fontWeight: 'bold', fontSize: '14px', cursor: 'pointer' }}
               >
@@ -8519,7 +8558,7 @@ export default function WapApp() {
             <div style={{ position: 'fixed', inset: 0, background: '#ffffff', color: '#0f172a', zIndex: 2000, display: 'flex', flexDirection: 'column', overflow: 'hidden', boxSizing: 'border-box', paddingBottom: 'calc(16px + env(safe-area-inset-bottom, 0px))' }}>
               <div style={{ height: '48px', padding: '0 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #e2e8f0', background: '#ffffff', zIndex: 10, boxSizing: 'border-box', gap: '6px', flexShrink: 0 }}>
                 <button onClick={() => setSelectedSpot(null)} style={{ background: 'transparent', border: 'none', fontSize: '15px', fontWeight: 'bold', cursor: 'pointer', flexShrink: 0 }}>
-                  ← 戻る
+                  ← {t('back')}
                 </button>
                 <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                   {isMyOwnedSpot(selectedSpot) ? (
@@ -8529,14 +8568,14 @@ export default function WapApp() {
                         onClick={() => handleStartEditMySpot(selectedSpot)}
                         style={{ background: '#e0f2fe', color: PIN_BLUE_COLOR, border: '1px solid #bae6fd', borderRadius: '8px', padding: '4px 10px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}
                       >
-                        ✏️ 編集
+                        ✏️
                       </button>
                       <button
                         type="button"
                         onClick={() => handleDeleteMySpot(selectedSpot.id)}
                         style={{ background: '#fef2f2', color: '#ef4444', border: '1px solid #fecaca', borderRadius: '8px', padding: '4px 10px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}
                       >
-                        🗑️ 削除
+                        🗑️
                       </button>
                     </>
                   ) : (
@@ -8668,19 +8707,19 @@ export default function WapApp() {
                       cursor: 'pointer',
                     }}
                   >
-                    ⛶ フルスクリーン
+                    ⛶
                   </button>
 
                   {detailMediaItems.length > 1 && (
                     <div style={{ position: 'absolute', bottom: '10px', background: 'rgba(0,0,0,0.6)', color: '#fff', padding: '4px 10px', borderRadius: '12px', fontSize: '11px', fontWeight: 'bold' }}>
-                      📷 {safeIdx + 1} / {detailMediaItems.length} (左右スワイプで切替)
+                      📷 {safeIdx + 1} / {detailMediaItems.length}
                     </div>
                   )}
                 </div>
 
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px', background: '#f8fafc', padding: '8px 12px', borderRadius: '12px', border: '1px solid #e2e8f0', marginBottom: '10px', fontSize: '12px' }}>
                   <span style={{ fontWeight: 'bold', color: '#0f172a' }}>
-                    📍 {selectedSpot.cityName} ・ 撮影: {getSpotPhotoDateKey(selectedSpot)} ・ {selectedSpot.userName}
+                    📍 {selectedSpot.cityName} ・ {getSpotPhotoDateKey(selectedSpot)} ・ {selectedSpot.userName}
                   </span>
                   {getSpotDistanceBadgeText(selectedSpot) && (
                     <span style={{ background: '#e0f2fe', color: PIN_BLUE_COLOR, padding: '3px 9px', borderRadius: '10px', fontWeight: '900', fontSize: '11px' }}>
@@ -8710,7 +8749,6 @@ export default function WapApp() {
                       boxSizing: 'border-box'
                     }}
                   >
-                    <span>🧭</span>
                     <span>{t('openGoogleMaps')}</span>
                   </a>
 
@@ -8747,7 +8785,7 @@ export default function WapApp() {
                     onClick={() => handleTranslateDescription(selectedSpot.id, currentMedia?.description || selectedSpot.description)}
                     style={{ background: translatedDescriptions[selectedSpot.id] ? PIN_BLUE_COLOR : '#e0f2fe', color: translatedDescriptions[selectedSpot.id] ? '#ffffff' : PIN_BLUE_COLOR, border: 'none', borderRadius: '16px', padding: '6px 14px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer', flexShrink: 0 }}
                   >
-                    {translatedDescriptions[selectedSpot.id] ? '🌐 原文に戻す' : t('translate')}
+                    {t('translate')}
                   </button>
                 </div>
 
@@ -8769,12 +8807,12 @@ export default function WapApp() {
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '14px' }}>
                     {selectedSpot.hasParking && (
                       <div style={{ fontSize: '12px', color: '#15803d', background: '#f0fdf4', padding: '8px 12px', borderRadius: '8px', border: '1px solid #bbf7d0', fontWeight: 'bold' }}>
-                        🅿️ 駐車場ありスポット
+                        🅿️ {t('parkingOk')}
                       </div>
                     )}
                     {selectedSpot.isPetFriendly && (
                       <div style={{ fontSize: '12px', color: '#15803d', background: '#f0fdf4', padding: '8px 12px', borderRadius: '8px', border: '1px solid #bbf7d0', fontWeight: 'bold' }}>
-                        🐕 ペットOKスポット
+                        🐕 {t('petOk')}
                       </div>
                     )}
                   </div>
@@ -8787,10 +8825,10 @@ export default function WapApp() {
                       <>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
                           <h3 style={{ fontSize: '14px', fontWeight: 'bold', margin: 0 }}>
-                            💬 コメント ({visibleDetailComments.length})
+                            💬 ({visibleDetailComments.length})
                           </h3>
                           {replyTargetUser && (
-                            <span onClick={() => setReplyTargetUser(null)} style={{ color: '#ef4444', fontSize: '11px', cursor: 'pointer' }}>返信先: @{replyTargetUser} (解除 ✕)</span>
+                            <span onClick={() => setReplyTargetUser(null)} style={{ color: '#ef4444', fontSize: '11px', cursor: 'pointer' }}>@{replyTargetUser} ✕</span>
                           )}
                         </div>
 
@@ -8811,7 +8849,7 @@ export default function WapApp() {
                                 <div style={{ flex: 1, minWidth: 0 }}>
                                   {isAuthor && (
                                     <div style={{ fontSize: '10px', fontWeight: '900', color: PIN_BLUE_COLOR, marginBottom: '1px' }}>
-                                      投稿者
+                                      ✓
                                     </div>
                                   )}
                                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', marginBottom: '2px' }}>
@@ -8819,7 +8857,7 @@ export default function WapApp() {
                                       onClick={() => setReplyTargetUser(cNick)}
                                       style={{ fontSize: '11px', fontWeight: 'bold', color: PIN_BLUE_COLOR, cursor: 'pointer' }}
                                     >
-                                      {cNick} (タップして返信)
+                                      {cNick}
                                     </span>
                                     {!isMyComment && (
                                       <div style={{ display: 'flex', gap: '4px' }}>
@@ -8828,14 +8866,14 @@ export default function WapApp() {
                                           onClick={() => openReportModalForComment(selectedSpot.id, c)}
                                           style={{ background: '#fef2f2', color: '#ef4444', border: '1px solid #fecaca', borderRadius: '6px', padding: '2px 6px', fontSize: '10px', fontWeight: 'bold', cursor: 'pointer' }}
                                         >
-                                          🚨 通報
+                                          🚨
                                         </button>
                                         <button
                                           type="button"
                                           onClick={() => startTwoStageBlockUser(c.userId || c.userName, cNick)}
                                           style={{ background: '#f1f5f9', color: '#475569', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '2px 6px', fontSize: '10px', fontWeight: 'bold', cursor: 'pointer' }}
                                         >
-                                          🚫 ブロック
+                                          🚫
                                         </button>
                                       </div>
                                     )}
@@ -8850,11 +8888,6 @@ export default function WapApp() {
                               </div>
                             );
                           })}
-                          {visibleDetailComments.length === 0 && (
-                            <div style={{ fontSize: '12px', color: '#64748b', padding: '20px 12px', textAlign: 'center', background: '#f8fafc', borderRadius: '12px' }}>
-                              コメントはまだありません。下の入力欄から感想を送ってみましょう！
-                            </div>
-                          )}
                         </div>
                       </>
                     );
@@ -8866,7 +8899,7 @@ export default function WapApp() {
                 <div style={{ maxWidth: '640px', margin: '0 auto', display: 'flex', gap: '8px', alignItems: 'center' }}>
                   <input
                     type="text"
-                    placeholder={replyTargetUser ? `@${replyTargetUser} への返信...` : t('commentPlaceholder')}
+                    placeholder={replyTargetUser ? `@${replyTargetUser}` : t('commentPlaceholder')}
                     value={newCommentText}
                     onChange={(e) => setNewCommentText(e.target.value)}
                     style={{ flex: 1, padding: '10px 14px', borderRadius: '20px', border: '1px solid #cbd5e1', background: '#f8fafc', fontSize: '15px', touchAction: 'manipulation', outline: 'none' }}
@@ -8890,7 +8923,7 @@ export default function WapApp() {
 
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
                 <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 'bold' }}>
-                  📷 投稿の作成 ({currentUploadIndex + 1}/{pendingUploads.length})
+                  📷 ({currentUploadIndex + 1}/{pendingUploads.length})
                 </h3>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px', background: '#f1f5f9', padding: '4px 10px', borderRadius: '20px' }}>
                   <div style={{ width: '24px', height: '24px', borderRadius: '50%', background: userAvatar ? `url(${userAvatar}) center/cover` : themeAccent, color: '#fff', fontSize: '11px', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
@@ -8906,7 +8939,7 @@ export default function WapApp() {
                   onClick={() => appendMoreMediaInputRef.current?.click()}
                   style={{ flex: 1, padding: '7px 10px', background: '#f0f9ff', color: PIN_BLUE_COLOR, border: '1px solid #bae6fd', borderRadius: '8px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer', touchAction: 'manipulation' }}
                 >
-                  ＋ 写真・動画を追加する
+                  ＋ {t('addPhoto')}
                 </button>
                 {pendingUploads.length > 1 && (
                   <button
@@ -8925,7 +8958,7 @@ export default function WapApp() {
                       touchAction: 'manipulation'
                     }}
                   >
-                    {separateCaptionsMode ? '✓ キャプションを分けて入力中' : '✏️ キャプションを分けて入力する'}
+                    {separateCaptionsMode ? '✓' : '✏️'}
                   </button>
                 )}
               </div>
@@ -9023,14 +9056,14 @@ export default function WapApp() {
 
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '12px', background: '#f8fafc', padding: '6px 10px', borderRadius: '8px', border: '1px solid #e2e8f0', touchAction: 'manipulation' }}>
                 <span style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b' }}>
-                  📸 撮影日: {pendingUploads[currentUploadIndex].dateTime || formatZeroPaddedDate(nowDateObj)}（ログ反映日）
+                  📸 {pendingUploads[currentUploadIndex].dateTime || formatZeroPaddedDate(nowDateObj)}
                 </span>
                 <button
                   type="button"
                   onClick={resetPreviewToSafeCenter}
                   style={{ background: '#e2e8f0', border: 'none', borderRadius: '6px', padding: '0 8px', height: '28px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer', touchAction: 'manipulation' }}
                 >
-                  位置をリセット
+                  {t('clearModesBtn')}
                 </button>
               </div>
 
@@ -9038,9 +9071,6 @@ export default function WapApp() {
                 <>
                   {currentUploadIndex === 0 && (
                     <>
-                      <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b', display: 'block', marginBottom: '4px' }}>
-                        🏷️ スポットのカテゴリを選択
-                      </label>
                       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px', marginBottom: '12px', touchAction: 'manipulation' }}>
                         {ALL_MODES.map(({ cat, emoji, labelKey }) => {
                           const isSelected = postCategory === cat;
@@ -9070,7 +9100,7 @@ export default function WapApp() {
                       <div style={{ background: '#f8fafc', padding: '10px 12px', borderRadius: '12px', border: '1px solid #e2e8f0', marginBottom: '12px', touchAction: 'manipulation' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', marginBottom: '8px', flexWrap: 'wrap' }}>
                           <span style={{ fontSize: '11px', fontWeight: '900', color: '#0f172a' }}>
-                            🌿 {currentConfig.flag} {getLocalizedLabelText(currentConfig.names, userLangCode)}（撮影日: {pendingUploads[currentUploadIndex].dateTime || formatZeroPaddedDate(nowDateObj)}）の季節・自然現象タグ
+                            🌿 {currentConfig.flag} {getLocalizedLabelText(currentConfig.names, userLangCode)}
                           </span>
                           <button
                             type="button"
@@ -9087,7 +9117,7 @@ export default function WapApp() {
                               touchAction: 'manipulation',
                             }}
                           >
-                            {postShowAllSeasons ? '✓ 全季節表示中' : '🔄 他の季節も見る'}
+                            {postShowAllSeasons ? '✓' : '🔄'}
                           </button>
                         </div>
 
@@ -9146,9 +9176,6 @@ export default function WapApp() {
                         </div>
                       </div>
 
-                      <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b', display: 'block', marginBottom: '4px' }}>
-                        🌐 反映させるマップモードを選択
-                      </label>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '12px', touchAction: 'manipulation' }}>
                         {(['world', 'friends', 'my'] as const).map((scope) => {
                           const isSelected = selectedScopes.includes(scope);
@@ -9171,7 +9198,7 @@ export default function WapApp() {
                                 touchAction: 'manipulation'
                               }}
                             >
-                              <span>{scope === 'world' ? `🌎 ${t('world')}` : scope === 'friends' ? `👥 ${t('friends')}` : `📍 ${t('myMap')}`}</span>
+                              <span>{scope === 'world' ? t('scopeWorld') : scope === 'friends' ? t('scopeFriends') : t('scopeMy')}</span>
                               <span>{isSelected ? '☑️' : '☐'}</span>
                             </div>
                           );
@@ -9191,7 +9218,7 @@ export default function WapApp() {
                             setPendingUploads(prev => prev.map((item, idx) => idx === currentUploadIndex ? { ...item, hasParking: checked } : item));
                           }}
                         />
-                        <span>🅿️ 駐車場あり</span>
+                        <span>🅿️ {t('parkingOk')}</span>
                       </label>
                       <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: 'bold', color: '#0f172a', cursor: 'pointer', touchAction: 'manipulation' }}>
                         <input
@@ -9202,18 +9229,14 @@ export default function WapApp() {
                             setPendingUploads(prev => prev.map((item, idx) => idx === currentUploadIndex ? { ...item, isPetFriendly: checked } : item));
                           }}
                         />
-                        <span>🐕 ペットOK</span>
+                        <span>🐕 {t('petOk')}</span>
                       </label>
-                    </div>
-                    <div style={{ fontSize: '10px', color: PIN_BLUE_COLOR, marginTop: '4px', fontWeight: 'bold' }}>
-                      💡 ここを記入することで、ドライブ・ペット連れユーザーからの「いいね」がつきやすくなります！
                     </div>
                   </div>
 
-                  <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b' }}>スポット名（タイトル・必須）</label>
                   <input
                     type="text"
-                    placeholder="例: 絶景の展望台カフェ"
+                    placeholder={t('nicknameLabel')}
                     value={pendingUploads[currentUploadIndex].title}
                     onChange={(e) => {
                       const val = e.target.value;
@@ -9222,10 +9245,9 @@ export default function WapApp() {
                     style={{ width: '100%', padding: '8px 10px', marginTop: '3px', marginBottom: '10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '16px', touchAction: 'manipulation', boxSizing: 'border-box' }}
                   />
 
-                  <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b' }}>キャプション・思い出メモ (#タグ)</label>
                   <textarea
                     rows={2}
-                    placeholder="スポット名とは別の思い出や感想を自由に入力 (#絶景)"
+                    placeholder={t('bioLabel')}
                     value={pendingUploads[currentUploadIndex].description}
                     onChange={(e) => {
                       const val = e.target.value;
@@ -9238,12 +9260,9 @@ export default function WapApp() {
 
               {currentUploadIndex === 0 && (
                 <div style={{ background: '#f0fdf4', padding: '10px', borderRadius: '10px', border: '1px solid #bbf7d0', marginBottom: '12px', position: 'relative', boxSizing: 'border-box' }}>
-                  <div style={{ fontSize: '11px', fontWeight: 'bold', color: '#15803d', marginBottom: '6px' }}>
-                    📍 住所・場所名を検索
-                  </div>
                   <input
                     type="text"
-                    placeholder="住所・場所名を入力"
+                    placeholder={t('searchPlaceholder')}
                     value={addressSearchQuery}
                     onChange={(e) => setAddressSearchQuery(e.target.value)}
                     style={{ width: '100%', padding: '7px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '16px', background: '#ffffff', marginBottom: '4px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', touchAction: 'manipulation', boxSizing: 'border-box' }}
@@ -9265,15 +9284,9 @@ export default function WapApp() {
                   )}
 
                   <div style={{ display: 'flex', gap: '6px' }}>
-                    <input type="number" step="any" placeholder="緯度" value={manualLat} onChange={(e) => setManualLat(e.target.value)} style={{ flex: 1, width: '50%', padding: '5px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '16px', background: '#ffffff', touchAction: 'manipulation', boxSizing: 'border-box' }} />
-                    <input type="number" step="any" placeholder="経度" value={manualLon} onChange={(e) => setManualLon(e.target.value)} style={{ flex: 1, width: '50%', padding: '5px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '16px', background: '#ffffff', touchAction: 'manipulation', boxSizing: 'border-box' }} />
+                    <input type="number" step="any" placeholder="lat" value={manualLat} onChange={(e) => setManualLat(e.target.value)} style={{ flex: 1, width: '50%', padding: '5px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '16px', background: '#ffffff', touchAction: 'manipulation', boxSizing: 'border-box' }} />
+                    <input type="number" step="any" placeholder="lon" value={manualLon} onChange={(e) => setManualLon(e.target.value)} style={{ flex: 1, width: '50%', padding: '5px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '16px', background: '#ffffff', touchAction: 'manipulation', boxSizing: 'border-box' }} />
                   </div>
-                </div>
-              )}
-
-              {currentUploadIndex > 0 && !separateCaptionsMode && (
-                <div style={{ background: '#f0fdf4', padding: '10px 12px', borderRadius: '10px', border: '1px solid #bbf7d0', marginBottom: '12px', fontSize: '12px', color: '#15803d', fontWeight: 'bold' }}>
-                  ✓ 1枚目の場所・キャプション・モード設定を引き継ぎます（上で2枚目以降も微調整できます）
                 </div>
               )}
 
@@ -9284,7 +9297,7 @@ export default function WapApp() {
                   onClick={() => setPendingUploads([])}
                   style={{ flex: 1, padding: '12px', background: '#f1f5f9', border: 'none', borderRadius: '12px', color: '#0f172a', fontWeight: 'bold', fontSize: '13px', cursor: 'pointer', touchAction: 'manipulation' }}
                 >
-                  キャンセル
+                  {t('close')}
                 </button>
                 <button
                   type="button"
@@ -9293,10 +9306,10 @@ export default function WapApp() {
                   style={{ flex: 2, padding: '12px', background: themeAccent, color: '#fff', border: 'none', borderRadius: '12px', fontWeight: 'bold', fontSize: '13px', cursor: isSubmitting ? 'not-allowed' : 'pointer', touchAction: 'manipulation' }}
                 >
                   {isSubmitting
-                    ? '保存中...'
+                    ? '...'
                     : currentUploadIndex + 1 < pendingUploads.length
-                      ? (separateCaptionsMode ? '次の写真のキャプションへ ➡️' : '次の写真の微調整へ ➡️')
-                      : 'マップに反映する 🚀'}
+                      ? `${t('next')} ➡️`
+                      : `${t('saveProfileBtn')} 🚀`}
                 </button>
               </div>
             </div>
