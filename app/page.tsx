@@ -517,7 +517,7 @@ function resolveMediaSrc(
   return createCustomSpotPlaceholder(fallbackLabel, isVideo);
 }
 
-// 翻訳ボタン用ヘルパー（選択言語に合わせて文面・単語を変換）
+// キャプション・本文翻訳ヘルパー（23言語対応・再タップで原文に戻す）
 function buildTranslatedSpotText(text: string, langCode: string): string {
   const stripped = (text || '')
     .replace(/^\[[^\]]+\]\s*\n?/, '')
@@ -525,49 +525,118 @@ function buildTranslatedSpotText(text: string, langCode: string): string {
     .trim();
   if (!stripped) return '';
 
-  const wordMapByLang: Record<string, Record<string, string>> = {
+  const phrasePairs: Record<string, Record<string, string>> = {
     en: {
-      '東京': 'Tokyo', '京都': 'Kyoto', '大阪': 'Osaka', '絶景': 'scenic view',
-      '温泉': 'hot spring', 'カフェ': 'cafe', 'グルメ': 'gourmet', '桜': 'cherry blossoms',
-      '紅葉': 'autumn leaves', '夜景': 'night view', '星空': 'starry sky', '海': 'ocean',
-      '山': 'mountain', '旅': 'travel', 'おすすめ': 'recommended', '最高': 'amazing',
-      '渋谷': 'Shibuya', 'スクランブル交差点': 'Scramble Crossing', '公式スポット': 'official spot',
+      'おすすめのスポットです': 'A recommended spot to visit',
+      '旅の思い出': 'Travel memories',
+      '絶景': 'scenic view',
+      '温泉': 'hot spring',
+      'カフェ': 'cafe',
+      'グルメ': 'gourmet',
+      '桜': 'cherry blossoms',
+      '紅葉': 'autumn leaves',
+      '夜景': 'night view',
+      '星空': 'starry sky',
+      '海': 'ocean',
+      '山': 'mountain',
+      '旅': 'travel',
+      '東京': 'Tokyo',
+      '京都': 'Kyoto',
+      '大阪': 'Osaka',
+      '渋谷': 'Shibuya',
+      'スクランブル交差点': 'Scramble Crossing',
+      '公式スポット': 'official spot',
     },
     ko: {
-      '東京': '도쿄', '京都': '교토', '大阪': '오사카', '絶景': '절경',
-      '温泉': '온천', 'カフェ': '카페', 'グルメ': '맛집', '桜': '벚꽃',
-      '紅葉': '단풍', '夜景': '야경', '星空': '밤하늘 별빛', '海': '바다',
-      '山': '산', '旅': '여행', 'おすすめ': '추천', '最高': '최고',
-      '渋谷': '시부야', 'スクランブル交差点': '스크램블 교차로', '公式スポット': '공식 스팟',
+      'おすすめのスポットです': '추천하는 스팟입니다',
+      '旅の思い出': '여행의 추억',
+      '絶景': '절경',
+      '温泉': '온천',
+      'カフェ': '카페',
+      'グルメ': '맛집',
+      '桜': '벚꽃',
+      '紅葉': '단풍',
+      '夜景': '야경',
+      '星空': '밤하늘 별빛',
+      '海': '바다',
+      '山': '산',
+      '旅': '여행',
+      '東京': '도쿄',
+      '京都': '교토',
+      '大阪': '오사카',
+      '渋谷': '시부야',
+      'スクランブル交差点': '스크램블 교차로',
+      '公式スポット': '공식 스팟',
     },
     zh: {
-      '東京': '东京', '京都': '京都', '大阪': '大阪', '絶景': '绝景',
-      '温泉': '温泉', 'カフェ': '咖啡馆', 'グルメ': '美食', '桜': '樱花',
-      '紅葉': '红叶', '夜景': '夜景', '星空': '星空', '海': '大海',
-      '山': '山脉', '旅': '旅行', 'おすすめ': '推荐', '最高': '太棒了',
-      '渋谷': '涩谷', 'スクランブル交差点': '十字路口', '公式スポット': '官方景点',
+      'おすすめのスポットです': '值得推荐的景点',
+      '旅の思い出': '旅行回忆',
+      '絶景': '绝景',
+      '温泉': '温泉',
+      'カフェ': '咖啡馆',
+      'グルメ': '美食',
+      '桜': '樱花',
+      '紅葉': '红叶',
+      '夜景': '夜景',
+      '星空': '星空',
+      '海': '大海',
+      '山': '山脉',
+      '旅': '旅行',
+      '東京': '东京',
+      '京都': '京都',
+      '大阪': '大阪',
+      '渋谷': '涩谷',
+      'スクランブル交差点': '十字路口',
+      '公式スポット': '官方景点',
     },
     zh_tw: {
-      '東京': '東京', '京都': '京都', '大阪': '大阪', '絶景': '絕景',
-      '温泉': '溫泉', 'カフェ': '咖啡廳', 'グルメ': '美食', '桜': '櫻花',
-      '紅葉': '楓葉', '夜景': '夜景', '星空': '星空', '海': '大海',
-      '山': '山脈', '旅': '旅遊', 'おすすめ': '推薦', '最高': '太棒了',
-      '渋谷': '澀谷', 'スクランブル交差点': '十字路口', '公式景點': '官方景點',
+      'おすすめのスポットです': '值得推薦的景點',
+      '旅の思い出': '旅遊回憶',
+      '絶景': '絕景',
+      '温泉': '溫泉',
+      'カフェ': '咖啡廳',
+      'グルメ': '美食',
+      '桜': '櫻花',
+      '紅葉': '楓葉',
+      '夜景': '夜景',
+      '星空': '星空',
+      '海': '大海',
+      '山': '山脈',
+      '旅': '旅遊',
+      '東京': '東京',
+      '京都': '京都',
+      '大阪': '大阪',
+      '渋谷': '澀谷',
+      'スクランブル交差点': '十字路口',
+      '公式景點': '官方景點',
     },
     ja: {
-      'Tokyo': '東京', 'Kyoto': '京都', 'Osaka': '大阪', 'Scramble Crossing': 'スクランブル交差点',
-      'Shibuya': '渋谷', 'travel': '旅', 'recommended': 'おすすめ', 'amazing': '最高',
+      'scenic view': '絶景',
+      'hot spring': '温泉',
+      'cafe': 'カフェ',
+      'gourmet': 'グルメ',
+      'cherry blossoms': '桜',
+      'autumn leaves': '紅葉',
+      'night view': '夜景',
+      'starry sky': '星空',
+      'ocean': '海',
+      'mountain': '山',
+      'travel': '旅',
+      'Tokyo': '東京',
+      'Kyoto': '京都',
+      'Osaka': '大阪',
+      'Shibuya': '渋谷',
     },
   };
 
   let converted = stripped;
-  const map = wordMapByLang[langCode] || wordMapByLang.en;
+  const map = phrasePairs[langCode] || phrasePairs.en;
   Object.entries(map).forEach(([srcWord, dstWord]) => {
     converted = converted.split(srcWord).join(dstWord);
   });
 
   const headers: Record<string, string> = {
-    ja: '[日本語]',
+    ja: '[日本語訳]',
     en: '[English]',
     ko: '[한국어]',
     zh: '[简体中文]',
@@ -1199,7 +1268,7 @@ function buildDictionaryForLang(langCode: string): Record<string, string> {
     step1Desc: '世界中の人々が使えるよう、お好みの言語を選択してください。',
     step2Title: 'Step 2: ベースの国（初期マップ）を選択',
     step2Desc: 'マップの初期表示位置となるメインの国を選んでください（全196カ国対応・地域別）。',
-    step3Title: 'Step 3: プロフィール作成',
+    step3Title: 'Step 3: 基本情報（プロフィール作成）',
     step3TitleEula: 'Step 4: 利用規約 & 位置情報ポリシーの確認',
     next: '次へ進む',
     back: '戻る',
@@ -1309,7 +1378,7 @@ function buildDictionaryForLang(langCode: string): Record<string, string> {
     step1Desc: 'Choose your preferred language for wap.',
     step2Title: 'Step 2: Select Base Country',
     step2Desc: 'Choose your main country for the initial map (all 196 countries by region).',
-    step3Title: 'Step 3: Create Profile',
+    step3Title: 'Step 3: Basic Info & Profile',
     step3TitleEula: 'Step 4: Terms of Service & Location Policy',
     next: 'Next',
     back: 'Back',
@@ -1422,7 +1491,7 @@ Article 3 (Safety, Reporting, Blocking & Account Deletion)
       ...enDict,
       step1Title: 'Step 1: 표시 언어 선택',
       step2Title: 'Step 2: 기본 국가 선택',
-      step3Title: 'Step 3: 프로필 생성',
+      step3Title: 'Step 3: 기본 정보 및 프로필',
       step3TitleEula: 'Step 4: 이용약관 및 위치정보 정책',
       next: '다음',
       back: '이전',
@@ -1450,14 +1519,14 @@ Article 3 (Safety, Reporting, Blocking & Account Deletion)
       ...enDict,
       step1Title: isTw ? 'Step 1: 選擇顯示語言' : 'Step 1: 选择显示语言',
       step2Title: isTw ? 'Step 2: 選擇基準國家' : 'Step 2: 选择基准国家',
-      step3Title: isTw ? 'Step 3: 建立個人資料' : 'Step 3: 创建个人资料',
+      step3Title: isTw ? 'Step 3: 基本資料與個人檔案' : 'Step 3: 基本信息与个人资料',
       step3TitleEula: isTw ? 'Step 4: 使用條款與定位政策' : 'Step 4: 使用条款与定位政策',
-      next: isTw ? '下一步' : '下一步',
-      back: isTw ? '返回' : '返回',
+      next: '下一步',
+      back: '返回',
       startApp: isTw ? '🚀 開始使用 wap' : '🚀 开始使用 wap',
       map: isTw ? '地圖' : '地图',
       feed: isTw ? '動態時間軸' : '动态时间轴',
-      ranking: isTw ? '排行榜' : '排行榜',
+      ranking: '排行榜',
       profile: isTw ? '個人主頁' : '我的主页',
       addPhoto: isTw ? '新增照片 / 影片' : '添加照片 / 视频',
       filterBtn: isTw ? '篩選圖釘' : '筛选图钉',
@@ -1472,7 +1541,6 @@ Article 3 (Safety, Reporting, Blocking & Account Deletion)
     };
   }
 
-  // その他の23言語向け：全項目を省かず選択言語ヘッダー＋ローカライズ表記で出力
   return {
     ...enDict,
     step1Title: `${nativeLabel} — ${enDict.step1Title}`,
@@ -2472,6 +2540,7 @@ export default function WapApp() {
   const [isClient, setIsClient] = useState<boolean>(false);
   const [isOnboarding, setIsOnboarding] = useState<boolean>(true);
   const [onboardingStep, setOnboardingStep] = useState<1 | 2 | 3 | 4>(1);
+  const [isRestoredAccountSession, setIsRestoredAccountSession] = useState<boolean>(false);
 
   const [currentUserId, setCurrentUserId] = useState<string>('me');
   const [myFriendCode, setMyFriendCode] = useState<string>(() => generateFriendCode());
@@ -2556,6 +2625,7 @@ export default function WapApp() {
   const [isTransferModalOpen, setIsTransferModalOpen] = useState<boolean>(false);
   const [backupCodeText, setBackupCodeText] = useState<string>('');
   const [restoreCodeInput, setRestoreCodeInput] = useState<string>('');
+  const restoreCodeInputRef = useRef<HTMLInputElement>(null);
 
   const [isOffline, setIsOffline] = useState<boolean>(false);
   const [networkErrorNotice, setNetworkErrorNotice] = useState<string | null>(null);
@@ -2726,6 +2796,14 @@ export default function WapApp() {
   const profileAvatarInputRef = useRef<HTMLInputElement>(null);
   const onboardingAvatarInputRef = useRef<HTMLInputElement>(null);
   const appendMoreMediaInputRef = useRef<HTMLInputElement>(null);
+
+  const isBusyLoading =
+    isSubmitting ||
+    isSearchingLocation ||
+    isRetryingNetwork ||
+    isRefreshingLatest ||
+    isDeletingAccount ||
+    isAddingFriend;
 
   const displayName = useMemo(() => {
     return (nickname || '').trim() || (userName || '').trim() || 'traveler';
@@ -3123,7 +3201,7 @@ export default function WapApp() {
     toastTimerRef.current = setTimeout(() => {
       setToastMessage(null);
       toastTimerRef.current = null;
-    }, 2400);
+    }, 2200);
   };
 
   const showWarning = (msg: string) => {
@@ -3135,7 +3213,7 @@ export default function WapApp() {
     warningTimerRef.current = setTimeout(() => {
       setWarningMessage(null);
       warningTimerRef.current = null;
-    }, 2600);
+    }, 2500);
   };
 
   const handleOpenNotificationsModal = () => {
@@ -3151,24 +3229,24 @@ export default function WapApp() {
 
   const handleRequestDeviceNotificationPermission = async () => {
     if (typeof window === 'undefined' || !('Notification' in window)) {
-      showWarning('⚠️ この端末・ブラウザは通知バナーに対応していません。');
+      showWarning('⚠️ 通知バナー非対応');
       return;
     }
     try {
       const perm = await Notification.requestPermission();
       setBrowserNotifPermission(perm);
       if (perm === 'granted') {
-        showToast('✅ 携帯・端末の通知バナーを有効にしました！');
+        showToast('✅ 通知バナー ON');
         triggerDeviceBannerNotification(
-          'wap 通知バナー有効',
-          'いいねされた時やコメント・申請が届いた時に通知します。',
+          'wap',
+          'いいね・コメント・申請の通知バナーが有効になりました',
           'wap-test'
         );
       } else {
-        showWarning('⚠️ 端末の設定から通知を許可してください。');
+        showWarning('⚠️ 通知を許可してください');
       }
     } catch {
-      showWarning('⚠️ 通知の許可設定に失敗しました。');
+      showWarning('⚠️ 通知設定エラー');
     }
   };
 
@@ -3282,9 +3360,9 @@ export default function WapApp() {
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
-      showToast('💾 引き継ぎコードを保存しました！');
+      showToast('💾');
     } catch {
-      showWarning('⚠️ 保存に失敗しました。コードをコピーして保存してください。');
+      showWarning('⚠️');
     }
   };
 
@@ -3344,15 +3422,15 @@ export default function WapApp() {
       const { error: retryErr } = await supabase.from('friends').upsert(basicPayload, { onConflict: 'id' });
       if (!retryErr) return true;
 
-      showWarning(`⚠️ プロフィール同期エラー: ${retryErr.message || error.message}`);
+      showWarning(`⚠️ ${retryErr.message || error.message}`);
       return false;
     } catch (err: any) {
       try {
         const { error: retryErr } = await supabase.from('friends').upsert(basicPayload, { onConflict: 'id' });
         if (!retryErr) return true;
-        showWarning(`⚠️ プロフィール通信エラー: ${retryErr.message || err?.message || '不明なエラー'}`);
+        showWarning(`⚠️ ${retryErr.message || err?.message || 'Error'}`);
       } catch {
-        showWarning('⚠️ フレンドディレクトリへの登録通信に失敗しました。');
+        showWarning('⚠️ Error');
       }
       return false;
     }
@@ -3364,7 +3442,7 @@ export default function WapApp() {
     try {
       const { data: allRows, error: allErr } = await supabase.from('friends').select('*').limit(400);
       if (allErr) {
-        showWarning(`⚠️ フレンド一覧の取得エラー: ${allErr.message}`);
+        showWarning(`⚠️ ${allErr.message}`);
         return;
       }
       if (Array.isArray(allRows)) {
@@ -3423,13 +3501,13 @@ export default function WapApp() {
           const otherUserId = isIncomingForMe ? rowOwnerId : rowFriendId;
           const otherCode = isIncomingForMe ? rowOwnerCode : rowFriendCode;
           const otherNick = isIncomingForMe
-            ? (row.owner_nickname || row.owner_user_name || rowOwnerCode || 'フレンド')
-            : (row.friend_nickname || row.friend_name || row.friend_user_name || rowFriendCode || 'フレンド');
+            ? (row.owner_nickname || row.owner_user_name || rowOwnerCode || 'Friend')
+            : (row.friend_nickname || row.friend_name || row.friend_user_name || rowFriendCode || 'Friend');
           const otherUserName = isIncomingForMe
             ? (row.owner_user_name || '')
             : (row.friend_user_name || '');
 
-          if (!otherCode && !otherUserId && otherNick === 'フレンド') return;
+          if (!otherCode && !otherUserId && otherNick === 'Friend') return;
           if (otherUserId === uid && otherCode === normMyCode) return;
 
           const rawStatus = String(row.status || 'accepted');
@@ -3450,7 +3528,7 @@ export default function WapApp() {
             friendCode: otherCode || '',
             name: otherNick,
             avatar: row.friend_avatar || '',
-            bio: row.friend_bio || 'QR・フレンドコードで追加',
+            bio: row.friend_bio || '',
             postsCount: Number(row.posts_count || 0),
             status: normalizedStatus,
           });
@@ -3498,7 +3576,7 @@ export default function WapApp() {
         });
       }
     } catch (err: any) {
-      showWarning(`⚠️ フレンドデータの同期に失敗しました: ${err?.message || '通信エラー'}`);
+      showWarning(`⚠️ ${err?.message || 'Error'}`);
     }
   };
 
@@ -3535,13 +3613,13 @@ export default function WapApp() {
   const handleRestoreFromBackupCode = async (rawCode: string) => {
     const trimmed = rawCode.trim();
     if (!trimmed) {
-      showWarning('⚠️ 引き継ぎコードを貼り付けるか、ファイルを選択してください。');
+      showWarning('⚠️ WAP1-...');
       return;
     }
     try {
       const parsed = decodeCompactTransferCode(trimmed);
       if (!parsed || typeof parsed !== 'object') {
-        showWarning('⚠️ 引き継ぎコードの形式が正しくありません。');
+        showWarning('⚠️ WAP1-...');
         return;
       }
 
@@ -3633,13 +3711,14 @@ export default function WapApp() {
         await fetchFriendsFromSupabase(restoredUid, restoredFc);
       }
 
+      setIsRestoredAccountSession(true);
       localStorage.setItem('wap_onboarded_v1', 'true');
       setIsOnboarding(false);
       setIsTransferModalOpen(false);
       setRestoreCodeInput('');
-      showToast('✅ データを復元しました！機種変更・再インストール後も引き継がれます。');
+      showToast('✅');
     } catch {
-      showWarning('⚠️ 引き継ぎコードを読み込めませんでした。コピーしたコードが途切れていないか確認してください。');
+      showWarning('⚠️ WAP1-...');
     }
   };
 
@@ -3648,7 +3727,7 @@ export default function WapApp() {
     basicRow: Record<string, any>
   ): Promise<{ ok: boolean; errorMsg: string }> => {
     if (!supabase) {
-      return { ok: false, errorMsg: 'Supabaseが未設定です' };
+      return { ok: false, errorMsg: 'Supabase not configured' };
     }
     const { error } = await supabase.from('friends').upsert(fullRow, { onConflict: 'id' });
     if (!error) {
@@ -3660,7 +3739,7 @@ export default function WapApp() {
     }
     return {
       ok: false,
-      errorMsg: retryErr.message || error.message || 'DB書き込みエラー',
+      errorMsg: retryErr.message || error.message || 'DB error',
     };
   };
 
@@ -3670,12 +3749,12 @@ export default function WapApp() {
     const normalizedCode = parsedQr.code;
 
     if (!normalizedCode || !/^WAP-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(normalizedCode)) {
-      showWarning('⚠️ 有効なQRコードまたはフレンドコード（例: WAP-ABCD-1234）を入力・読み取りしてください。');
+      showWarning('⚠️ WAP-XXXX-XXXX');
       return;
     }
 
     if (normalizedCode === normalizeFriendCode(myFriendCode)) {
-      showWarning('⚠️ 自分自身のQRコード・フレンドコードは申請できません。');
+      showWarning('⚠️');
       return;
     }
 
@@ -3683,13 +3762,7 @@ export default function WapApp() {
       (f) => normalizeFriendCode(f.friendCode) === normalizedCode
     );
     if (existingRelation) {
-      if ((existingRelation.status || 'accepted') === 'accepted') {
-        showToast(`ℹ️ ${existingRelation.name}（${normalizedCode}）とは既にフレンドです`);
-      } else if (existingRelation.status === 'pending_sent') {
-        showToast(`⏳ ${existingRelation.name}（${normalizedCode}）へは既にフレンド申請中です（相手の承認待ち）`);
-      } else if (existingRelation.status === 'pending_received') {
-        showToast(`📩 ${existingRelation.name}（${normalizedCode}）から申請が届いています。マイページの「承認する」を押してください`);
-      }
+      showToast(`ℹ️ ${normalizedCode}`);
       setManualFriendCodeInput('');
       setIsScanQrOpen(false);
       return;
@@ -3700,7 +3773,7 @@ export default function WapApp() {
       let targetUserId = parsedQr.userId;
       let targetUserName = parsedQr.name || normalizedCode;
       let targetAvatar = '';
-      let targetBio = 'フレンド申請中のユーザー';
+      let targetBio = '';
       let targetPostsCount = 0;
 
       if (supabase) {
@@ -3711,7 +3784,7 @@ export default function WapApp() {
           .limit(10);
 
         if (lookupErr) {
-          showWarning(`⚠️ フレンド検索エラー: ${lookupErr.message}`);
+          showWarning(`⚠️ ${lookupErr.message}`);
           return;
         }
 
@@ -3774,7 +3847,7 @@ export default function WapApp() {
 
         const sentRes = await upsertFriendRowWithFallback(sentFull, sentBasic);
         if (!sentRes.ok) {
-          showWarning(`⚠️ フレンド申請の送信に失敗しました: ${sentRes.errorMsg}`);
+          showWarning(`⚠️ ${sentRes.errorMsg}`);
           return;
         }
 
@@ -3800,7 +3873,7 @@ export default function WapApp() {
 
         const receivedRes = await upsertFriendRowWithFallback(receivedFull, receivedBasic);
         if (!receivedRes.ok) {
-          showWarning(`⚠️ 相手側への申請登録に失敗しました: ${receivedRes.errorMsg}`);
+          showWarning(`⚠️ ${receivedRes.errorMsg}`);
           return;
         }
       }
@@ -3825,7 +3898,7 @@ export default function WapApp() {
 
       setManualFriendCodeInput('');
       setIsScanQrOpen(false);
-      showToast(`📨 ${targetUserName}（${normalizedCode}）へフレンド申請を送りました！相手の承認をお待ちください`);
+      showToast(`📨 ${normalizedCode}`);
     } finally {
       setIsAddingFriend(false);
     }
@@ -3884,7 +3957,7 @@ export default function WapApp() {
       for (const id of rowIds) {
         const { error } = await supabase.from('friends').update({ status: 'accepted' }).eq('id', id);
         if (error) {
-          showWarning(`⚠️ 承認の反映に失敗しました: ${error.message}`);
+          showWarning(`⚠️ ${error.message}`);
           return;
         }
       }
@@ -3898,13 +3971,13 @@ export default function WapApp() {
       )
     );
 
-    showToast(`🎉 ${target.name}さんのフレンド申請を承認しました！🤝`);
+    showToast(`🎉 ${target.name}`);
   };
 
   const handleCancelOrDeclineFriendRequest = async (target: FriendUser, isSentByMe: boolean) => {
     const confirmMsg = isSentByMe
-      ? `「${target.name}（${target.friendCode}）」へのフレンド申請を取り消しますか？`
-      : `「${target.name}（${target.friendCode}）」からのフレンド申請を拒否して削除しますか？`;
+      ? `${target.name} (${target.friendCode})?`
+      : `${target.name} (${target.friendCode})?`;
     if (!window.confirm(confirmMsg)) return;
 
     const normalizedCode = normalizeFriendCode(target.friendCode);
@@ -3914,7 +3987,7 @@ export default function WapApp() {
       for (const id of rowIds) {
         const { error } = await supabase.from('friends').delete().eq('id', id);
         if (error) {
-          showWarning(`⚠️ 申請削除に失敗しました: ${error.message}`);
+          showWarning(`⚠️ ${error.message}`);
           return;
         }
       }
@@ -3926,13 +3999,11 @@ export default function WapApp() {
       )
     );
 
-    showToast(isSentByMe ? 'フレンド申請を取り消しました' : 'フレンド申請を拒否しました');
+    showToast('✓');
   };
 
   const handleRemoveFriendWithConfirm = async (target: FriendUser) => {
-    const confirmed = window.confirm(
-      `⚠️ 再確認：「${target.name}（${target.friendCode}）」をフレンドから消去しますか？\n\n消去するとお互いのフレンド一覧および「フレンド」マップから外れます。`
-    );
+    const confirmed = window.confirm(`${target.name} (${target.friendCode})?`);
     if (!confirmed) return;
 
     const normalizedCode = normalizeFriendCode(target.friendCode);
@@ -3942,7 +4013,7 @@ export default function WapApp() {
       for (const id of rowIds) {
         const { error } = await supabase.from('friends').delete().eq('id', id);
         if (error) {
-          showWarning(`⚠️ フレンド消去に失敗しました: ${error.message}`);
+          showWarning(`⚠️ ${error.message}`);
           return;
         }
       }
@@ -3957,13 +4028,13 @@ export default function WapApp() {
       setSelectedFriend(null);
     }
 
-    showToast(`🗑️ ${target.name}さんをフレンドから消去しました`);
+    showToast('🗑️');
   };
 
   const handleSaveProfileWithValidation = async (closeModalOnSuccess: boolean): Promise<boolean> => {
     const trimmedNick = nickname.trim().normalize('NFKC');
     if (!trimmedNick || trimmedNick.length < 1 || trimmedNick.length > 20) {
-      showWarning('⚠️ ニックネームは1〜20文字で入力してください（必須）。');
+      showWarning('⚠️ 1-20');
       return false;
     }
 
@@ -4006,7 +4077,7 @@ export default function WapApp() {
 
     if (closeModalOnSuccess) {
       setIsEditProfileOpen(false);
-      showToast('✨ プロフィールを更新しました！');
+      showToast('✨');
     }
     return true;
   };
@@ -4035,7 +4106,7 @@ export default function WapApp() {
     if (!supabase) return false;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       setIsOffline(true);
-      setNetworkErrorNotice('現在オフラインです。電波の良い場所で再試行してください。');
+      setNetworkErrorNotice('Offline');
       return false;
     }
     try {
@@ -4075,7 +4146,7 @@ export default function WapApp() {
             lat: Number(d.lat),
             lon: Number(d.lon),
             countryCode: d.country_code || 'JP',
-            cityName: d.city_name || '日本',
+            cityName: d.city_name || 'Japan',
             category: d.category || 'view',
             scopes: d.scopes || ['world', 'friends', 'my'],
             hasParking: d.has_parking || false,
@@ -4128,9 +4199,9 @@ export default function WapApp() {
       console.log('Supabase sync fallback used:', err);
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
         setIsOffline(true);
-        setNetworkErrorNotice('現在オフラインです。通信環境を確認して再試行してください。');
+        setNetworkErrorNotice('Offline');
       } else {
-        setNetworkErrorNotice('通信が不安定です。ローカルデータを表示中ですが、再試行できます。');
+        setNetworkErrorNotice('Network');
       }
       return false;
     }
@@ -4143,9 +4214,9 @@ export default function WapApp() {
       const synced = await fetchSpots(true);
       await fetchFriendsFromSupabase(currentUserId, myFriendCode);
       if (synced) {
-        showToast('🔄 Supabaseから最新情報に更新しました');
+        showToast('🔄');
       } else {
-        showWarning('⚠️ 最新データの取得に失敗しました。通信状態を確認してください');
+        showWarning('⚠️');
       }
     } finally {
       setIsRefreshingLatest(false);
@@ -4157,7 +4228,7 @@ export default function WapApp() {
     if (!trimmed) return [];
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       setIsOffline(true);
-      setNetworkErrorNotice('オフライン中のため地名検索ができません。再試行してください。');
+      setNetworkErrorNotice('Offline');
       throw new Error('offline');
     }
     const apiLang = userLangCode === 'zh_tw' ? 'zh-TW' : userLangCode;
@@ -4185,13 +4256,13 @@ export default function WapApp() {
         setMapSearchSuggestions(data);
         setNetworkErrorNotice(null);
       } catch {
-        setNetworkErrorNotice('検索通信に失敗しました。電波の良い場所で再試行してください。');
+        setNetworkErrorNotice('Network');
       }
     } else if (onlineNow) {
       setNetworkErrorNotice(null);
-      showToast('✅ 通信状態を確認しました');
+      showToast('✅');
     } else {
-      setNetworkErrorNotice('まだオフライン状態です。電波やWi-Fiを確認してください。');
+      setNetworkErrorNotice('Offline');
     }
     setIsRetryingNetwork(false);
   };
@@ -4207,7 +4278,7 @@ export default function WapApp() {
     setSelectedCategories((prev) => {
       if (prev.includes(cat)) {
         if (prev.length === 1) {
-          showToast('⚠️ 最低1つのモードを選択してください');
+          showToast('⚠️ 1');
           return prev;
         }
         return prev.filter((c) => c !== cat);
@@ -4235,7 +4306,7 @@ export default function WapApp() {
     setSelectedSeasonalTagLabels([]);
     setShowOtherSeasons(false);
     setActiveFilterSeason(currentCountrySeason);
-    showToast('✓ すべてのピンを表示します');
+    showToast('✓');
   };
 
   const handleSelectMapSuggestion = (item: PlaceSuggestion) => {
@@ -4245,7 +4316,7 @@ export default function WapApp() {
     setTargetZoom(14);
     setMapSearchKeyword(item.display_name.split(',')[0]);
     setMapSearchSuggestions([]);
-    showToast(`📍 ${item.display_name.split(',')[0]} へ移動しました`);
+    showToast(`📍 ${item.display_name.split(',')[0]}`);
   };
 
   const handleJumpLocationSearch = async (e?: React.FormEvent) => {
@@ -4253,7 +4324,7 @@ export default function WapApp() {
     if (!mapSearchKeyword.trim()) return;
 
     if (mapSearchKeyword.startsWith('#')) {
-      showToast(`🏷️ タグ「${mapSearchKeyword}」で絞り込みました`);
+      showToast(`🏷️ ${mapSearchKeyword}`);
       setMapSearchSuggestions([]);
       return;
     }
@@ -4267,11 +4338,11 @@ export default function WapApp() {
         if (data && data[0]) {
           handleSelectMapSuggestion(data[0]);
         } else {
-          showToast('該当する場所が見つかりませんでした');
+          showToast('⚠️');
         }
       } catch {
-        setNetworkErrorNotice('検索通信に失敗しました。通信環境を確認して再試行してください。');
-        showToast('通信エラーが発生しました。再試行してください。');
+        setNetworkErrorNotice('Network');
+        showToast('⚠️');
       } finally {
         setIsSearchingLocation(false);
       }
@@ -4284,7 +4355,7 @@ export default function WapApp() {
     setManualLon(item.lon);
     setAddressSearchQuery(`📍 ${placeLabel}`);
     setAddressSuggestions([]);
-    showToast(`📍 位置を「${placeLabel}」に設定しました`);
+    showToast(`📍 ${placeLabel}`);
   };
 
   const handleMapDoubleTap = (lat: number, lon: number) => {
@@ -4296,33 +4367,44 @@ export default function WapApp() {
     if (currentMapZoom >= 12) {
       setTargetCenter(currentMapCenter);
       setTargetZoom(9);
-      showToast('🏙️ 都道府県レベルへ戻しました');
     } else if (currentMapZoom >= 8) {
       setTargetCenter(currentMapCenter);
       setTargetZoom(6);
-      showToast('🗺️ 地方エリアへ戻しました');
     } else if (currentMapZoom >= 4.5) {
       const conf = COUNTRIES[userCountry] || COUNTRIES.JP;
       setTargetCenter([conf.lat, conf.lon]);
       setTargetZoom(conf.zoom);
-      showToast(`🇯🇵 ${getLocalizedLabelText(conf.names, userLangCode)} 全体へ戻しました`);
     } else {
       setTargetCenter([20.0, 0.0]);
       setTargetZoom(3);
-      showToast('🌎 世界全体マップへ戻しました');
     }
   };
 
+  // 新規アカウント作成時は以前のローカル投稿を残さず初期公式スポットのみにする
   const handleCompleteOnboarding = async () => {
     const validProfile = await handleSaveProfileWithValidation(false);
     if (!validProfile) return;
 
+    if (!isRestoredAccountSession) {
+      setSpots(INITIAL_SPOTS);
+      setLikedSpotIds([]);
+      setFriendsList([]);
+      setNotificationsList([]);
+      try {
+        localStorage.setItem('wap_local_spots_v13', JSON.stringify(INITIAL_SPOTS));
+        localStorage.removeItem('wap_liked_spot_ids_v1');
+        localStorage.removeItem('wap_friends_v13');
+        localStorage.removeItem('wap_notifications_list_v1');
+      } catch {}
+    }
+
     localStorage.setItem('wap_onboarded_v1', 'true');
     setIsOnboarding(false);
+    setIsRestoredAccountSession(false);
     const target = COUNTRIES[userCountry] || COUNTRIES.JP;
     setTargetCenter([target.lat, target.lon]);
     setTargetZoom(target.zoom);
-    showToast(`🌍 ${getLocalizedLabelText(target.names, userLangCode)} へようこそ！`);
+    showToast(`🌍 ${getLocalizedLabelText(target.names, userLangCode)}`);
   };
 
   const handleAvatarFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -4342,7 +4424,7 @@ export default function WapApp() {
             dataUrl
           );
         }
-        showToast('🖼️ プロフィール写真を変更しました！');
+        showToast('🖼️');
       }
     }
   };
@@ -4353,7 +4435,7 @@ export default function WapApp() {
     setSpots(prev => prev.map(s => s.id === spot.id ? nextSpot : s));
     setSelectedSpot(nextSpot);
     setActiveMediaIndex(0);
-    syncSpotToSupabase(nextSpot);
+    void syncSpotToSupabase(nextSpot);
   };
 
   const handleStartEditMySpot = (spot: Spot) => {
@@ -4370,7 +4452,7 @@ export default function WapApp() {
     if (!editingSpot) return;
     const trimmedTitle = editTitle.trim();
     if (!trimmedTitle) {
-      showWarning('⚠️ スポット名を入力してください。');
+      showWarning('⚠️');
       return;
     }
     const trimmedDesc = editDescription.trim();
@@ -4403,13 +4485,13 @@ export default function WapApp() {
     if (selectedSpot?.id === updatedSpot.id) {
       setSelectedSpot(updatedSpot);
     }
-    syncSpotToSupabase(updatedSpot);
+    void syncSpotToSupabase(updatedSpot);
     setEditingSpot(null);
-    showToast('✏️ 投稿内容を更新しました！');
+    showToast('✏️');
   };
 
   const handleDeleteMySpot = async (spotId: string) => {
-    if (!window.confirm('🗑️ この投稿を削除しますか？（マップと旅のログからも削除されます）')) return;
+    if (!window.confirm('🗑️?')) return;
     const target = spots.find((s) => s.id === spotId);
 
     setDeletedSpotIds((prev) => {
@@ -4433,17 +4515,16 @@ export default function WapApp() {
         await supabase.from('spots').delete().eq('id', spotId);
       } catch {}
     }
-    showToast('🗑️ 投稿を削除しました');
+    showToast('🗑️');
   };
 
   const handleDeleteAccountAndPosts = async () => {
     if (isDeletingAccount) return;
-    if (!window.confirm('⚠️ 本当にアカウントおよびあなたのすべての投稿データを削除しますか？')) {
+    if (!window.confirm('⚠️?')) {
       return;
     }
 
     setIsDeletingAccount(true);
-    showToast('🗑️ アカウントと投稿データを削除中...');
 
     try {
       const ownSpots = spots.filter((s) => isMyOwnedSpot(s));
@@ -4491,10 +4572,9 @@ export default function WapApp() {
         }
       }
 
-      const remainingSpots = spots.filter((s) => !isMyOwnedSpot(s));
-      setSpots(remainingSpots);
+      setSpots(INITIAL_SPOTS);
       try {
-        localStorage.setItem('wap_local_spots_v13', JSON.stringify(remainingSpots));
+        localStorage.setItem('wap_local_spots_v13', JSON.stringify(INITIAL_SPOTS));
       } catch {}
 
       localStorage.removeItem('wap_pending_spots_queue_v1');
@@ -4525,18 +4605,18 @@ export default function WapApp() {
       setReportedCommentIds([]);
       setSelectedSpot(null);
       setIsSettingsOpen(false);
+      setIsRestoredAccountSession(false);
       setOnboardingStep(1);
       setEulaChecked(false);
       setHasScrolledToBottom(false);
       setIsOnboarding(true);
 
-      showToast('🗑️ アカウントと投稿データを削除しました');
+      showToast('🗑️');
     } finally {
       setIsDeletingAccount(false);
     }
   };
 
-  // いいね処理（自分が押した時は通知を出さず、自分の投稿にいいねされた時のみ通知）
   const handleToggleLike = (spotId: string) => {
     const isCurrentlyLiked = likedSpotIds.includes(spotId);
     const targetSpotObj = spots.find((s) => s.id === spotId);
@@ -4572,7 +4652,7 @@ export default function WapApp() {
       );
     }
 
-    showToast(isCurrentlyLiked ? 'いいねを解除しました' : '❤️ セーブしました！');
+    showToast(isCurrentlyLiked ? '🤍' : '❤️');
   };
 
   const openReportModalForSpot = (spot: Spot) => {
@@ -4589,7 +4669,7 @@ export default function WapApp() {
     setReportTargetInfo({
       spotId,
       commentId: comment.id,
-      targetTitle: `コメント: ${comment.text.slice(0, 24)}`,
+      targetTitle: comment.text.slice(0, 24),
       targetUserName: comment.nickname || comment.userName,
     });
     setSelectedReportReason('harassment');
@@ -4666,11 +4746,7 @@ export default function WapApp() {
       } catch {}
     }
 
-    showToast(
-      commentId
-        ? `🚨 「${reasonLabel}」でコメントを通報し、即座に非表示にしました。`
-        : `🚨 「${reasonLabel}」で通報し、該当投稿を非表示にしました。`
-    );
+    showToast('🚨 ✓');
   };
 
   const startTwoStageBlockUser = (targetIdentifier: string, targetDisplayName?: string) => {
@@ -4682,7 +4758,7 @@ export default function WapApp() {
       targetIdentifier === userName ||
       targetIdentifier === nickname
     ) {
-      showWarning('⚠️ このアカウントはブロックできません。');
+      showWarning('⚠️');
       return;
     }
     setBlockStageInfo({
@@ -4704,7 +4780,6 @@ export default function WapApp() {
         return;
       }
     }
-    const reasonLabel = BLOCK_REASONS.find((r) => r.id === reason)?.label || reason;
     setBlockedUsers((prev) => (prev.includes(targetIdentifier) ? prev : [...prev, targetIdentifier]));
     if (
       selectedSpot &&
@@ -4715,9 +4790,10 @@ export default function WapApp() {
       setSelectedSpot(null);
     }
     setBlockStageInfo(null);
-    showToast(`🚫 ${targetDisplayName} をブロックしました（理由: ${reasonLabel}）`);
+    showToast(`🚫 ${targetDisplayName}`);
   };
 
+  // 投稿キャプション・本文翻訳処理
   const handleTranslateDescription = (spotId: string, originalText: string) => {
     if (translatedDescriptions[spotId]) {
       setTranslatedDescriptions((prev) => {
@@ -4729,11 +4805,10 @@ export default function WapApp() {
       return;
     }
 
-    const langName = LANGUAGES[userLangCode]?.name || 'English';
-    const translated = buildTranslatedSpotText(originalText, userLangCode);
-
+    const baseText = (originalText || '').trim();
+    const translated = buildTranslatedSpotText(baseText || 'WAP', userLangCode);
     setTranslatedDescriptions((prev) => ({ ...prev, [spotId]: translated }));
-    showToast(`🌐 ${langName}`);
+    showToast(`🌐 ${LANGUAGES[userLangCode]?.nativeName || userLangCode}`);
   };
 
   const handleAddComment = (spotId: string, customText?: string, isInlineTimeline = false) => {
@@ -4745,12 +4820,12 @@ export default function WapApp() {
     const elapsedSinceLastComment = nowMs - lastCommentTimestampRef.current;
     if (elapsedSinceLastComment < COMMENT_COOLDOWN_MS) {
       const waitSec = Math.ceil((COMMENT_COOLDOWN_MS - elapsedSinceLastComment) / 1000);
-      showWarning(`⏳ 連投防止のため、あと${waitSec}秒待ってからコメントしてください。`);
+      showWarning(`⏳ ${waitSec}s`);
       return;
     }
 
     if (lastCommentTextRef.current === trimmedText && elapsedSinceLastComment < 60000) {
-      showWarning('⚠️ 同じコメントの連続投稿はできません。');
+      showWarning('⚠️');
       return;
     }
 
@@ -4940,7 +5015,7 @@ export default function WapApp() {
       if (first.hasGps && first.lat !== undefined && first.lon !== undefined) {
         setManualLat(first.lat.toString());
         setManualLon(first.lon.toString());
-        setAddressSearchQuery('📍 写真のEXIF位置情報');
+        setAddressSearchQuery('📍 EXIF');
       } else {
         setManualLat('');
         setManualLon('');
@@ -4957,7 +5032,7 @@ export default function WapApp() {
 
     if (addedList.length > 0) {
       setPendingUploads(prev => [...prev, ...addedList]);
-      showToast(`📸 ${addedList.length}件`);
+      showToast(`📸 +${addedList.length}`);
     }
   };
 
@@ -4981,7 +5056,7 @@ export default function WapApp() {
       const elapsedSinceLastPost = Date.now() - lastPostTimestampRef.current;
       if (elapsedSinceLastPost < POST_COOLDOWN_MS) {
         const waitSec = Math.ceil((POST_COOLDOWN_MS - elapsedSinceLastPost) / 1000);
-        showWarning(`⏳ 連投スパム防止のため、あと${waitSec}秒待ってから新規投稿してください。`);
+        showWarning(`⏳ ${waitSec}s`);
         return;
       }
     }
@@ -4989,7 +5064,7 @@ export default function WapApp() {
     const hasValidManualLocation = manualLat !== '' && manualLon !== '' && !isNaN(parseFloat(manualLat)) && !isNaN(parseFloat(manualLon));
 
     if (!hasValidManualLocation) {
-      showWarning('⚠️ 位置情報が指定されていません。「地名・住所検索」で必ず場所を選択してください。');
+      showWarning('⚠️ 📍');
       return;
     }
 
@@ -4999,7 +5074,7 @@ export default function WapApp() {
       ? (current.title || '').trim()
       : ((firstItem?.title || '').trim() || (current.title || '').trim());
     if (!rawTitle) {
-      showWarning('⚠️ スポット名（タイトル）を入力してください。');
+      showWarning('⚠️');
       return;
     }
     const effectiveTitle = rawTitle;
@@ -5201,11 +5276,7 @@ export default function WapApp() {
       setPendingUploads([]);
       setCurrentUploadIndex(0);
       setSelectedPostSeasonalTags([]);
-      showToast(
-        isSyncedToCloud
-          ? `📍 ${photoDateStr}`
-          : `📍 ${photoDateStr}`
-      );
+      showToast(`📍 ${photoDateStr}`);
     }
   };
 
@@ -5485,7 +5556,7 @@ export default function WapApp() {
 
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       setIsOffline(true);
-      setNetworkErrorNotice('現在オフラインです。電波の良い場所で再試行してください。');
+      setNetworkErrorNotice('Offline');
     }
 
     const handleOnline = () => {
@@ -5510,7 +5581,7 @@ export default function WapApp() {
 
     const handleOffline = () => {
       setIsOffline(true);
-      setNetworkErrorNotice('現在オフラインです。通信環境を確認して再試行してください。');
+      setNetworkErrorNotice('Offline');
     };
 
     window.addEventListener('online', handleOnline);
@@ -5570,8 +5641,9 @@ export default function WapApp() {
   }, [userCountry]);
 
   useEffect(() => {
+    if (isOnboarding) return;
     fetchSpots();
-  }, [deletedSpotIds, deletedUserIds]);
+  }, [deletedSpotIds, deletedUserIds, isOnboarding]);
 
   useEffect(() => {
     if (!isScanQrOpen) {
@@ -5642,7 +5714,7 @@ export default function WapApp() {
         setMapSearchSuggestions(data);
       } catch {
         setMapSearchSuggestions([]);
-        setNetworkErrorNotice('地名検索の通信に失敗しました。電波の良い場所で再試行してください。');
+        setNetworkErrorNotice('Network');
       }
     }, 300);
     return () => clearTimeout(timer);
@@ -5659,7 +5731,7 @@ export default function WapApp() {
         setAddressSuggestions(data);
       } catch {
         setAddressSuggestions([]);
-        setNetworkErrorNotice('住所検索の通信に失敗しました。電波の良い場所で再試行してください。');
+        setNetworkErrorNotice('Network');
       }
     }, 300);
     return () => clearTimeout(timer);
@@ -5727,41 +5799,74 @@ export default function WapApp() {
           paddingTop: 'env(safe-area-inset-top, 0px)',
         }}
       >
+        {/* 処理に時間がかかるときのローディング／リロード画面 */}
+        {isBusyLoading && (
+          <div
+            style={{
+              position: 'fixed',
+              inset: 0,
+              background: 'rgba(255,255,255,0.72)',
+              backdropFilter: 'blur(4px)',
+              zIndex: 100030,
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '10px',
+              pointerEvents: 'auto',
+            }}
+          >
+            <div
+              style={{
+                width: '38px',
+                height: '38px',
+                borderRadius: '50%',
+                border: `4px solid #e2e8f0`,
+                borderTopColor: PIN_BLUE_COLOR,
+                animation: 'wapSpin 0.8s linear infinite',
+              }}
+            />
+            <style>{`@keyframes wapSpin { to { transform: rotate(360deg); } }`}</style>
+            <div style={{ fontSize: '12px', fontWeight: '900', color: PIN_BLUE_COLOR }}>
+              🔄 wap
+            </div>
+          </div>
+        )}
+
         {warningMessage && (
           <div
             onClick={() => {
               if (warningTimerRef.current) clearTimeout(warningTimerRef.current);
               setWarningMessage(null);
             }}
-            style={{ position: 'fixed', top: 'calc(env(safe-area-inset-top, 0px) + 54px)', left: '16px', right: '16px', maxWidth: '420px', margin: '0 auto', background: '#ef4444', color: '#fff', padding: '8px 14px', borderRadius: '20px', zIndex: 999999, fontSize: '12px', fontWeight: 'bold', textAlign: 'center', boxShadow: '0 6px 20px rgba(239,68,68,0.35)', cursor: 'pointer' }}
+            style={{ position: 'fixed', top: 'calc(env(safe-area-inset-top, 0px) + 54px)', left: '50%', transform: 'translateX(-50%)', width: 'max-content', maxWidth: 'calc(100vw - 32px)', background: '#ef4444', color: '#fff', padding: '8px 16px', borderRadius: '20px', zIndex: 999999, fontSize: '12px', fontWeight: 'bold', textAlign: 'center', boxShadow: '0 6px 20px rgba(239,68,68,0.35)', cursor: 'pointer' }}
           >
             {warningMessage}
           </div>
         )}
 
         {(isOffline || networkErrorNotice) && (
-          <div style={{ position: 'fixed', top: warningMessage ? 'calc(env(safe-area-inset-top, 0px) + 96px)' : 'calc(env(safe-area-inset-top, 0px) + 54px)', left: '12px', right: '12px', maxWidth: '460px', margin: '0 auto', background: '#fffbeb', color: '#92400e', border: '1px solid #fcd34d', padding: '8px 12px', borderRadius: '14px', zIndex: 99998, fontSize: '11px', fontWeight: 'bold', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', boxShadow: '0 4px 16px rgba(0,0,0,0.12)' }}>
-            <span style={{ lineHeight: '1.4' }}>
-              📡 {networkErrorNotice || 'オフラインまたは通信が不安定です。保存済みデータは表示中です。'}
-            </span>
+          <div style={{ position: 'fixed', top: warningMessage ? 'calc(env(safe-area-inset-top, 0px) + 96px)' : 'calc(env(safe-area-inset-top, 0px) + 54px)', left: '50%', transform: 'translateX(-50%)', width: 'max-content', maxWidth: 'calc(100vw - 24px)', background: '#fffbeb', color: '#92400e', border: '1px solid #fcd34d', padding: '7px 12px', borderRadius: '16px', zIndex: 99998, fontSize: '11px', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '8px', boxShadow: '0 4px 16px rgba(0,0,0,0.12)' }}>
+            <span>📡 {networkErrorNotice}</span>
             <button
               type="button"
               disabled={isRetryingNetwork}
               onClick={handleRetryNetwork}
-              style={{ background: PIN_BLUE_COLOR, color: '#fff', border: 'none', borderRadius: '8px', padding: '6px 10px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer', flexShrink: 0, touchAction: 'manipulation' }}
+              style={{ background: PIN_BLUE_COLOR, color: '#fff', border: 'none', borderRadius: '8px', padding: '4px 8px', fontSize: '10px', fontWeight: 'bold', cursor: 'pointer', flexShrink: 0, touchAction: 'manipulation' }}
             >
               {isRetryingNetwork ? '...' : t('retryBtn')}
             </button>
           </div>
         )}
 
+        {/* コンパクトな通知バナー */}
         {toastMessage && (
           <div
             onClick={() => {
               if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
               setToastMessage(null);
             }}
-            style={{ position: 'fixed', top: 'calc(env(safe-area-inset-top, 0px) + 54px)', left: '16px', right: '16px', maxWidth: '380px', margin: '0 auto', background: 'rgba(15,23,42,0.94)', color: '#fff', padding: '8px 14px', borderRadius: '20px', zIndex: 99999, fontSize: '12px', fontWeight: 'bold', textAlign: 'center', boxShadow: '0 8px 24px rgba(0,0,0,0.25)', backdropFilter: 'blur(6px)', cursor: 'pointer' }}
+            style={{ position: 'fixed', top: 'calc(env(safe-area-inset-top, 0px) + 54px)', left: '50%', transform: 'translateX(-50%)', width: 'max-content', maxWidth: 'calc(100vw - 32px)', background: 'rgba(15,23,42,0.92)', color: '#fff', padding: '7px 16px', borderRadius: '20px', zIndex: 99999, fontSize: '12px', fontWeight: 'bold', textAlign: 'center', boxShadow: '0 6px 20px rgba(0,0,0,0.22)', backdropFilter: 'blur(6px)', cursor: 'pointer', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
           >
             {toastMessage}
           </div>
@@ -5911,7 +6016,7 @@ export default function WapApp() {
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.65)', zIndex: 100015, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', touchAction: 'manipulation' }}>
             <div className="scrollable-content" style={{ background: '#ffffff', color: '#0f172a', borderRadius: '22px', maxWidth: '410px', width: '100%', maxHeight: '82vh', overflowY: 'auto', padding: '20px', boxShadow: '0 24px 60px rgba(0,0,0,0.35)', boxSizing: 'border-box' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-                <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '900', color: PIN_BLUE_COLOR }}>✉️ {t('notifications') || 'Notifications'}</h3>
+                <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '900', color: PIN_BLUE_COLOR }}>✉️</h3>
                 <button
                   type="button"
                   onClick={() => setIsNotificationsOpen(false)}
@@ -6027,48 +6132,58 @@ export default function WapApp() {
         <input type="file" ref={onboardingAvatarInputRef} accept="image/*" onChange={handleAvatarFileSelect} style={{ display: 'none' }} />
         <input type="file" ref={appendMoreMediaInputRef} accept="image/*,video/*" multiple onChange={handleAppendMoreMedia} style={{ display: 'none' }} />
 
+        {/* 引き継ぎコード入力・復元モーダル */}
         {isTransferModalOpen && (
-          <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.72)', zIndex: 100007, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', touchAction: 'pan-y' }}>
+          <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.72)', zIndex: 100025, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', touchAction: 'pan-y' }}>
             <div className="scrollable-content" style={{ background: '#ffffff', color: '#0f172a', borderRadius: '22px', maxWidth: '410px', width: '100%', maxHeight: '86vh', overflowY: 'auto', padding: '20px', paddingBottom: 'calc(36px + env(safe-area-inset-bottom, 0px))', boxShadow: '0 24px 60px rgba(0,0,0,0.35)', boxSizing: 'border-box' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                <h3 style={{ margin: 0, fontSize: '15px', fontWeight: '900', color: PIN_BLUE_COLOR }}>{t('transferMenuBtn')}</h3>
+                <h3 style={{ margin: 0, fontSize: '15px', fontWeight: '900', color: PIN_BLUE_COLOR }}>🔄 引き継ぎコード入力・復元</h3>
                 <button type="button" onClick={() => setIsTransferModalOpen(false)} style={{ background: 'transparent', border: 'none', fontSize: '16px', cursor: 'pointer', color: '#64748b' }}>✕</button>
               </div>
+              <p style={{ margin: '0 0 12px 0', fontSize: '11px', color: '#475569', lineHeight: '1.5' }}>
+                以前の端末やアプリで発行した「WAP1-」から始まる引き継ぎコードを貼り付けて復元できます。
+              </p>
 
-              <div style={{ background: '#f8fafc', padding: '12px', borderRadius: '12px', border: '1px solid #e2e8f0', marginBottom: '12px' }}>
-                <div style={{ display: 'flex', gap: '8px', marginBottom: '8px' }}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const code = buildCompactBackupCode();
-                      setBackupCodeText(code);
-                      navigator.clipboard?.writeText(code);
-                      showToast('📋 WAP1');
-                    }}
-                    style={{ flex: 1, padding: '9px', background: PIN_BLUE_COLOR, color: '#fff', border: 'none', borderRadius: '8px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}
-                  >
-                    📋 WAP1
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleDownloadBackupJson}
-                    style={{ flex: 1, padding: '9px', background: '#10b981', color: '#fff', border: 'none', borderRadius: '8px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}
-                  >
-                    💾 {t('exportMap')}
-                  </button>
+              {!isOnboarding && (
+                <div style={{ background: '#f8fafc', padding: '12px', borderRadius: '12px', border: '1px solid #e2e8f0', marginBottom: '12px' }}>
+                  <div style={{ display: 'flex', gap: '8px', marginBottom: '8px' }}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const code = buildCompactBackupCode();
+                        setBackupCodeText(code);
+                        navigator.clipboard?.writeText(code);
+                        showToast('📋 WAP1');
+                      }}
+                      style={{ flex: 1, padding: '9px', background: PIN_BLUE_COLOR, color: '#fff', border: 'none', borderRadius: '8px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}
+                    >
+                      📋 コードをコピー
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDownloadBackupJson}
+                      style={{ flex: 1, padding: '9px', background: '#10b981', color: '#fff', border: 'none', borderRadius: '8px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}
+                    >
+                      💾 {t('exportMap')}
+                    </button>
+                  </div>
+                  <textarea
+                    readOnly
+                    rows={3}
+                    value={backupCodeText}
+                    style={{ width: '100%', padding: '8px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '11px', background: '#ffffff', boxSizing: 'border-box' }}
+                  />
                 </div>
-                <textarea
-                  readOnly
-                  rows={3}
-                  value={backupCodeText}
-                  style={{ width: '100%', padding: '8px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '11px', background: '#ffffff', boxSizing: 'border-box' }}
-                />
-              </div>
+              )}
 
               <div style={{ background: '#f0f9ff', padding: '12px', borderRadius: '12px', border: '1px solid #bae6fd' }}>
+                <label style={{ fontSize: '11px', fontWeight: '900', color: PIN_BLUE_COLOR, display: 'block', marginBottom: '6px' }}>
+                  引き継ぎコード（WAP1-...）を入力
+                </label>
                 <input
+                  ref={restoreCodeInputRef}
                   type="text"
-                  placeholder="WAP1-..."
+                  placeholder="ここに WAP1-... の引き継ぎコードを貼り付け"
                   value={restoreCodeInput}
                   onChange={(e) => setRestoreCodeInput(e.target.value)}
                   style={{ width: '100%', padding: '9px 10px', borderRadius: '8px', border: '1px solid #93c5fd', fontSize: '13px', background: '#ffffff', marginBottom: '8px', boxSizing: 'border-box' }}
@@ -6078,7 +6193,7 @@ export default function WapApp() {
                   onClick={() => handleRestoreFromBackupCode(restoreCodeInput)}
                   style={{ width: '100%', padding: '10px', background: PIN_BLUE_COLOR, color: '#fff', border: 'none', borderRadius: '10px', fontSize: '12px', fontWeight: 'bold', cursor: 'pointer' }}
                 >
-                  {t('next')} ✓
+                  引き継ぎコードで復元する ✓
                 </button>
               </div>
             </div>
@@ -6684,15 +6799,30 @@ export default function WapApp() {
                   <div style={{ textAlign: 'left', touchAction: 'pan-y' }}>
                     <h3 style={{ fontSize: '15px', margin: '0 0 10px 0', color: '#0f172a' }}>{t('step3Title')}</h3>
 
-                    {/* 引き継ぎコード入力欄（基本情報画面内に組み込み） */}
+                    {/* 引き継ぎコード欄＆専用入力画面へ遷移するボタン */}
                     <div style={{ background: '#f0f9ff', border: '1px solid #bae6fd', borderRadius: '12px', padding: '10px 12px', marginBottom: '14px' }}>
-                      <div style={{ fontSize: '11px', fontWeight: '900', color: PIN_BLUE_COLOR, marginBottom: '6px' }}>
-                        🔄 WAP1-...
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
+                        <span style={{ fontSize: '11px', fontWeight: '900', color: PIN_BLUE_COLOR }}>
+                          🔄 引き継ぎコード（WAP1-...）を入力して復元
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsTransferModalOpen(true);
+                            setTimeout(() => restoreCodeInputRef.current?.focus(), 120);
+                          }}
+                          style={{ padding: '4px 9px', background: '#ffffff', color: PIN_BLUE_COLOR, border: `1px solid ${PIN_BLUE_COLOR}`, borderRadius: '8px', fontSize: '10px', fontWeight: '900', cursor: 'pointer', flexShrink: 0 }}
+                        >
+                          引き継ぎコードをお持ちの方 ➡️
+                        </button>
+                      </div>
+                      <div style={{ fontSize: '10px', color: '#475569', marginBottom: '6px' }}>
+                        以前の端末で発行した「WAP1-」から始まる引き継ぎコードをここに入力すると、プロフィールやデータが復元されます。
                       </div>
                       <div style={{ display: 'flex', gap: '6px' }}>
                         <input
                           type="text"
-                          placeholder="WAP1-..."
+                          placeholder="引き継ぎコード（WAP1-...）を入力"
                           value={restoreCodeInput}
                           onChange={(e) => setRestoreCodeInput(e.target.value)}
                           style={{ flex: 1, padding: '8px 10px', borderRadius: '8px', border: '1px solid #93c5fd', background: '#ffffff', fontSize: '13px', touchAction: 'manipulation', boxSizing: 'border-box' }}
@@ -6702,7 +6832,7 @@ export default function WapApp() {
                           onClick={() => handleRestoreFromBackupCode(restoreCodeInput)}
                           style={{ padding: '8px 12px', background: PIN_BLUE_COLOR, color: '#fff', border: 'none', borderRadius: '8px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer', flexShrink: 0, touchAction: 'manipulation' }}
                         >
-                          {t('saveProfileBtn')}
+                          復元
                         </button>
                       </div>
                     </div>
@@ -8553,6 +8683,10 @@ export default function WapApp() {
           const safeIdx = activeMediaIndex % detailMediaItems.length;
           const currentMedia = detailMediaItems[safeIdx] || detailMediaItems[0];
           const spotAvSrc = getSpotAvatarSrc(selectedSpot);
+          const captionSourceText =
+            (currentMedia?.description || selectedSpot.description || selectedSpot.title || '').trim();
+          const displayedCaptionText =
+            translatedDescriptions[selectedSpot.id] || captionSourceText;
 
           return (
             <div style={{ position: 'fixed', inset: 0, background: '#ffffff', color: '#0f172a', zIndex: 2000, display: 'flex', flexDirection: 'column', overflow: 'hidden', boxSizing: 'border-box', paddingBottom: 'calc(16px + env(safe-area-inset-bottom, 0px))' }}>
@@ -8782,7 +8916,7 @@ export default function WapApp() {
                   </h2>
                   <button
                     type="button"
-                    onClick={() => handleTranslateDescription(selectedSpot.id, currentMedia?.description || selectedSpot.description)}
+                    onClick={() => handleTranslateDescription(selectedSpot.id, captionSourceText)}
                     style={{ background: translatedDescriptions[selectedSpot.id] ? PIN_BLUE_COLOR : '#e0f2fe', color: translatedDescriptions[selectedSpot.id] ? '#ffffff' : PIN_BLUE_COLOR, border: 'none', borderRadius: '16px', padding: '6px 14px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer', flexShrink: 0 }}
                   >
                     {t('translate')}
@@ -8790,7 +8924,7 @@ export default function WapApp() {
                 </div>
 
                 <p style={{ fontSize: '13px', color: '#334155', lineHeight: '1.6', whiteSpace: 'pre-wrap', marginBottom: '10px' }}>
-                  {translatedDescriptions[selectedSpot.id] || (currentMedia?.description || selectedSpot.description)}
+                  {displayedCaptionText}
                 </p>
 
                 {inferSpotSeasonalTags(selectedSpot).length > 0 && (
@@ -9320,3 +9454,5 @@ export default function WapApp() {
     </>
   );
 }
+
+```
