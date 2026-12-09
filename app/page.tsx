@@ -855,7 +855,6 @@ const clampedX = Math.max(-maxX, Math.min(maxX, offset.x));
 const clampedY = Math.max(-maxY, Math.min(maxY, offset.y));
 return { scale: safeScale, offset: { x: clampedX, y: clampedY } };
 }
-```tsx
 // ==========================================
 // 1. 型定義 & 多言語・国×季節・自然現象マスターデータ
 // ==========================================
