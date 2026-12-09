@@ -517,6 +517,43 @@ function resolveMediaSrc(
   return createCustomSpotPlaceholder(fallbackLabel, isVideo);
 }
 
+const MYMEMORY_LANG_MAP: Record<string, string> = {
+  ja: 'ja-JP',
+  en: 'en-US',
+  ko: 'ko-KR',
+  zh: 'zh-CN',
+  zh_tw: 'zh-TW',
+  es: 'es-ES',
+  fr: 'fr-FR',
+  de: 'de-DE',
+  pt: 'pt-PT',
+  it: 'it-IT',
+  ru: 'ru-RU',
+  ar: 'ar-SA',
+  hi: 'hi-IN',
+  th: 'th-TH',
+  vi: 'vi-VN',
+  id: 'id-ID',
+  ms: 'ms-MY',
+  tl: 'fil-PH',
+  tr: 'tr-TR',
+  nl: 'nl-NL',
+  pl: 'pl-PL',
+  sv: 'sv-SE',
+  uk: 'uk-UA',
+};
+
+function detectSourceLangForMyMemory(text: string, targetCode: string): string {
+  if (/[\u3040-\u30ff]/.test(text)) return targetCode === 'ja-JP' ? 'en-US' : 'ja-JP';
+  if (/[\uac00-\ud7af]/.test(text)) return targetCode === 'ko-KR' ? 'en-US' : 'ko-KR';
+  if (/[\u0600-\u06ff]/.test(text)) return targetCode === 'ar-SA' ? 'en-US' : 'ar-SA';
+  if (/[\u0400-\u04ff]/.test(text)) return targetCode === 'ru-RU' ? 'en-US' : 'ru-RU';
+  if (/[\u0e00-\u0e7f]/.test(text)) return targetCode === 'th-TH' ? 'en-US' : 'th-TH';
+  if (/[\u0900-\u097f]/.test(text)) return targetCode === 'hi-IN' ? 'en-US' : 'hi-IN';
+  if (/[\u4e00-\u9fff]/.test(text)) return targetCode === 'zh-CN' ? 'ja-JP' : 'zh-CN';
+  return targetCode === 'en-US' ? 'ja-JP' : 'en-US';
+}
+
 function buildTranslatedSpotText(text: string, langCode: string): string {
   const stripped = (text || '')
     .replace(/^\[[^\]]+\]\s*\n?/, '')
@@ -662,6 +699,71 @@ function buildTranslatedSpotText(text: string, langCode: string): string {
 
   const prefix = headers[langCode] || `[${langCode.toUpperCase()}]`;
   return `${prefix} ${converted}`;
+}
+
+async function translateSpotTextWithFreeApi(text: string, langCode: string): Promise<string> {
+  const stripped = (text || '')
+    .replace(/^\[[^\]]+\]\s*\n?/, '')
+    .replace(/^【[^】]+】\s*\n?/, '')
+    .trim();
+  if (!stripped) return '';
+
+  const targetCode = MYMEMORY_LANG_MAP[langCode] || 'en-US';
+  const sourceCode = detectSourceLangForMyMemory(stripped, targetCode);
+
+  const headers: Record<string, string> = {
+    ja: '[日本語訳]',
+    en: '[English]',
+    ko: '[한국어]',
+    zh: '[简体中文]',
+    zh_tw: '[繁體中文]',
+    es: '[Español]',
+    fr: '[Français]',
+    de: '[Deutsch]',
+    pt: '[Português]',
+    it: '[Italiano]',
+    ru: '[Русский]',
+    ar: '[العربية]',
+    hi: '[हिन्दी]',
+    th: '[ไทย]',
+    vi: '[Tiếng Việt]',
+    id: '[Bahasa Indonesia]',
+    ms: '[Bahasa Melayu]',
+    tl: '[Tagalog]',
+    tr: '[Türkçe]',
+    nl: '[Nederlands]',
+    pl: '[Polski]',
+    sv: '[Svenska]',
+    uk: '[Українська]',
+  };
+  const prefix = headers[langCode] || `[${langCode.toUpperCase()}]`;
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 5000);
+
+  try {
+    const queryText = stripped.slice(0, 480);
+    const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(queryText)}&langpair=${encodeURIComponent(`${sourceCode}|${targetCode}`)}`;
+    const res = await fetch(url, { signal: controller.signal });
+    if (res.ok) {
+      const data = await res.json();
+      const translated: string | undefined = data?.responseData?.translatedText;
+      const isInvalid =
+        !translated ||
+        translated.toUpperCase().includes('MYMEMORY WARNING') ||
+        translated.toUpperCase().includes('INVALID LANGUAGE PAIR') ||
+        translated.toUpperCase().includes('PLEASE SELECT TWO DISTINCT LANGUAGES');
+      if (!isInvalid && translated.trim()) {
+        return `${prefix} ${translated.trim()}`;
+      }
+    }
+  } catch {
+    // タイムアウト・ネットワークエラー時はフォールバックへ
+  } finally {
+    clearTimeout(timeoutId);
+  }
+
+  return buildTranslatedSpotText(stripped, langCode);
 }
 
 function extractStoragePath(url?: string): string | null {
@@ -1636,7 +1738,7 @@ export const COUNTRIES: Record<string, { names: Record<string, string>; flag: st
   AL: { names: { ja: 'アルバニア', en: 'Albania', ko: '알바니아', zh: '阿尔巴尼亚' }, flag: '🇦🇱', region: '🇪🇺 ヨーロッパ', lat: 41.1533, lon: 20.1683, zoom: 7 },
   EE: { names: { ja: 'エストニア', en: 'Estonia', ko: '에스토니아', zh: '爱沙尼亚' }, flag: '🇪🇪', region: '🇪🇺 ヨーロッパ', lat: 58.5953, lon: 25.0136, zoom: 7 },
   LV: { names: { ja: 'ラトビア', en: 'Latvia', ko: '라트비아', zh: '拉脱维亚' }, flag: '🇱🇻', region: '🇪🇺 ヨーロッパ', lat: 56.8796, lon: 24.6032, zoom: 7 },
-  LT: { names: { ja: 'リトアニア', en: 'Lithuania', ko: '리투아니아', zh: '立陶宛' }, flag: '🇱🇹', region: '🇪🇺 ヨーロッパ', lat: 55.1694, lon: 23.8813, zoom: 7 },
+  LT: { names: { ja: 'リトアニア', en: 'Lithuania', ko: '리투아ニア', zh: '立陶宛' }, flag: '🇱🇹', region: '🇪🇺 ヨーロッパ', lat: 55.1694, lon: 23.8813, zoom: 7 },
   UA: { names: { ja: 'ウクライナ', en: 'Ukraine', ko: '우크라이나', zh: '乌克兰' }, flag: '🇺🇦', region: '🇪🇺 ヨーロッパ', lat: 48.3794, lon: 31.1656, zoom: 5 },
   BY: { names: { ja: 'ベラルーシ', en: 'Belarus', ko: '벨라루스', zh: '白俄罗斯' }, flag: '🇧🇾', region: '🇪🇺 ヨーロッパ', lat: 53.7098, lon: 27.9534, zoom: 6 },
   MD: { names: { ja: 'モルドバ', en: 'Moldova', ko: '몰도바', zh: '摩尔多瓦' }, flag: '🇲🇩', region: '🇪🇺 ヨーロッパ', lat: 47.4116, lon: 28.3699, zoom: 7 },
@@ -1647,7 +1749,7 @@ export const COUNTRIES: Record<string, { names: Record<string, string>; flag: st
   SM: { names: { ja: 'サンマリノ', en: 'San Marino', ko: '산마리노', zh: '圣马力诺' }, flag: '🇸🇲', region: '🇪🇺 ヨーロッパ', lat: 43.9424, lon: 12.4578, zoom: 12 },
   VA: { names: { ja: 'バチカン市国', en: 'Vatican City', ko: '바티칸 시국', zh: '梵蒂冈' }, flag: '🇻🇦', region: '🇪🇺 ヨーロッパ', lat: 41.9029, lon: 12.4534, zoom: 14 },
   AD: { names: { ja: 'アンドラ', en: 'Andorra', ko: '안도라', zh: '安道尔' }, flag: '🇦🇩', region: '🇪🇺 ヨーロッパ', lat: 42.5063, lon: 1.5218, zoom: 10 },
-  LI: { names: { ja: 'リヒテンシュタイン', en: 'Liechtenstein', ko: '리히텐슈타인', zh: '列支敦士登' }, flag: '🇱🇮', region: '🇪🇺 ヨーロッパ', lat: 47.1660, lon: 9.5554, zoom: 11 },
+  LI: { names: { ja: 'リヒテンシュタイン', en: 'Liechtenstein', ko: '리히텐슈タ인', zh: '列支敦士登' }, flag: '🇱🇮', region: '🇪🇺 ヨーロッパ', lat: 47.1660, lon: 9.5554, zoom: 11 },
   US: { names: { ja: 'アメリカ', en: 'United States', ko: '미국', zh: '美国' }, flag: '🇺🇸', region: '🗽 北米・中米', lat: 37.0902, lon: -95.7129, zoom: 4 },
   CA: { names: { ja: 'カナダ', en: 'Canada', ko: '캐나다', zh: '加拿大' }, flag: '🇨🇦', region: '🗽 北米・中米', lat: 56.1304, lon: -106.3468, zoom: 3 },
   MX: { names: { ja: 'メキシコ', en: 'Mexico', ko: '멕시코', zh: '墨西哥' }, flag: '🇲🇽', region: '🗽 北米・中米', lat: 23.6345, lon: -102.5528, zoom: 5 },
@@ -2133,6 +2235,7 @@ const LeafletMapComponent = ({
   theme,
   userLang = 'ja',
   isVisibleTab,
+  onMapReady,
   onMoveEnd,
   onSelectSpot,
   onSelectCluster,
@@ -2146,6 +2249,7 @@ const LeafletMapComponent = ({
   theme: MapThemeType;
   userLang?: string;
   isVisibleTab?: boolean;
+  onMapReady?: () => void;
   onMoveEnd: (center: [number, number], zoom: number) => void;
   onSelectSpot: (s: Spot) => void;
   onSelectCluster: (groupSpots: Spot[]) => void;
@@ -2158,11 +2262,13 @@ const LeafletMapComponent = ({
   const markerLayerRef = useRef<any>(null);
   const leafletLibRef = useRef<any>(null);
   const thumbCacheRef = useRef<Record<string, string>>({});
+  const onMapReadyRef = useRef(onMapReady);
   const onMoveEndRef = useRef(onMoveEnd);
   const onSelectSpotRef = useRef(onSelectSpot);
   const onSelectClusterRef = useRef(onSelectCluster);
   const onDoubleTapRef = useRef(onDoubleTap);
 
+  onMapReadyRef.current = onMapReady;
   onMoveEndRef.current = onMoveEnd;
   onSelectSpotRef.current = onSelectSpot;
   onSelectClusterRef.current = onSelectCluster;
@@ -2227,6 +2333,13 @@ const LeafletMapComponent = ({
     let isCancelled = false;
     let resizeObserver: ResizeObserver | null = null;
     let rafId: number | null = null;
+    let notifiedReady = false;
+
+    const notifyReadyOnce = () => {
+      if (notifiedReady || isCancelled) return;
+      notifiedReady = true;
+      onMapReadyRef.current?.();
+    };
 
     const setupMap = async () => {
       const LModule = await import('leaflet');
@@ -2257,6 +2370,9 @@ const LeafletMapComponent = ({
         updateWhenIdle: false,
         updateInterval: 80,
       }).addTo(map);
+      layer.once('load', () => {
+        notifyReadyOnce();
+      });
       tileLayerRef.current = layer;
 
       const labelGroup = L.layerGroup().addTo(map);
@@ -2298,8 +2414,9 @@ const LeafletMapComponent = ({
       setTimeout(() => {
         if (!isCancelled && mapInstanceRef.current) {
           mapInstanceRef.current.invalidateSize();
+          notifyReadyOnce();
         }
-      }, 80);
+      }, 350);
     };
 
     setupMap();
@@ -2531,12 +2648,12 @@ const LeafletMapComponent = ({
     </div>
   );
 };
-
 // ==========================================
 // 4. メインコンポーネント
 // ==========================================
 export default function WapApp() {
   const [isClient, setIsClient] = useState<boolean>(false);
+  const [isMapReady, setIsMapReady] = useState<boolean>(false);
   const [isOnboarding, setIsOnboarding] = useState<boolean>(true);
   const [onboardingStep, setOnboardingStep] = useState<1 | 2 | 3 | 4>(1);
   const [isRestoredAccountSession, setIsRestoredAccountSession] = useState<boolean>(false);
@@ -2698,6 +2815,8 @@ export default function WapApp() {
     }
     return [];
   });
+  const likingSpotIdsRef = useRef<Set<string>>(new Set());
+
   const [blockedUsers, setBlockedUsers] = useState<string[]>([]);
   const [reportedSpotIds, setReportedSpotIds] = useState<string[]>([]);
   const [reportedCommentIds, setReportedCommentIds] = useState<string[]>([]);
@@ -2778,6 +2897,7 @@ export default function WapApp() {
   const [isGuideModalOpen, setIsGuideModalOpen] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [translatedDescriptions, setTranslatedDescriptions] = useState<Record<string, string>>({});
+  const [translatingSpotIds, setTranslatingSpotIds] = useState<Record<string, boolean>>({});
 
   const lastPostTimestampRef = useRef<number>(0);
   const lastCommentTimestampRef = useRef<number>(0);
@@ -2803,6 +2923,9 @@ export default function WapApp() {
     isRefreshingLatest ||
     isDeletingAccount ||
     isAddingFriend;
+
+  const showStartupSplash =
+    !isClient || (!isOnboarding && currentTab === 'map' && !isMapReady);
 
   const displayName = useMemo(() => {
     return (nickname || '').trim() || (userName || '').trim() || 'traveler';
@@ -4397,6 +4520,7 @@ export default function WapApp() {
     }
 
     localStorage.setItem('wap_onboarded_v1', 'true');
+    setIsMapReady(false);
     setIsOnboarding(false);
     setIsRestoredAccountSession(false);
     const target = COUNTRIES[userCountry] || COUNTRIES.JP;
@@ -4616,41 +4740,55 @@ export default function WapApp() {
   };
 
   const handleToggleLike = (spotId: string) => {
-    const isCurrentlyLiked = likedSpotIds.includes(spotId);
-    const targetSpotObj = spots.find((s) => s.id === spotId);
+    if (!spotId || likingSpotIdsRef.current.has(spotId)) return;
+    likingSpotIdsRef.current.add(spotId);
 
-    setLikedSpotIds((prev) =>
-      isCurrentlyLiked ? prev.filter((id) => id !== spotId) : [...prev, spotId]
-    );
+    try {
+      const isCurrentlyLiked = likedSpotIds.includes(spotId);
+      const targetSpotObj = spots.find((s) => s.id === spotId);
 
-    let updatedTarget: Spot | null = null;
-    setSpots((prev) =>
-      prev.map((s) => {
-        if (s.id !== spotId) return s;
-        const nextCount = isCurrentlyLiked
-          ? Math.max(0, (s.savedCount || 0) - 1)
-          : (s.savedCount || 0) + 1;
-        updatedTarget = { ...s, savedCount: nextCount };
-        return updatedTarget;
-      })
-    );
+      setLikedSpotIds((prev) => {
+        const exists = prev.includes(spotId);
+        if (!isCurrentlyLiked && exists) return prev;
+        if (isCurrentlyLiked && !exists) return prev;
+        return exists ? prev.filter((id) => id !== spotId) : [...prev, spotId];
+      });
 
-    if (updatedTarget) {
-      setSelectedSpot((prev) => (prev && prev.id === spotId ? updatedTarget : prev));
-      void syncSpotToSupabase(updatedTarget);
-    }
+      const nextSavedCount = targetSpotObj
+        ? (isCurrentlyLiked
+            ? Math.max(0, (targetSpotObj.savedCount || 0) - 1)
+            : (targetSpotObj.savedCount || 0) + 1)
+        : 0;
 
-    if (!isCurrentlyLiked && targetSpotObj && isMyOwnedSpot(targetSpotObj)) {
-      pushAppNotification(
-        'like',
-        'いいねされました',
-        `「${targetSpotObj.title}」にいいねされました！`,
-        displayName,
-        spotId
+      const updatedTarget: Spot | null = targetSpotObj
+        ? { ...targetSpotObj, savedCount: nextSavedCount }
+        : null;
+
+      setSpots((prev) =>
+        prev.map((s) => (s.id === spotId ? { ...s, savedCount: nextSavedCount } : s))
       );
-    }
 
-    showToast(isCurrentlyLiked ? '🤍' : '❤️');
+      if (updatedTarget) {
+        setSelectedSpot((prev) => (prev && prev.id === spotId ? updatedTarget : prev));
+        void syncSpotToSupabase(updatedTarget);
+      }
+
+      if (!isCurrentlyLiked && targetSpotObj && isMyOwnedSpot(targetSpotObj)) {
+        pushAppNotification(
+          'like',
+          'いいねされました',
+          `「${targetSpotObj.title}」にいいねされました！`,
+          displayName,
+          spotId
+        );
+      }
+
+      showToast(isCurrentlyLiked ? '🤍' : '❤️');
+    } finally {
+      setTimeout(() => {
+        likingSpotIdsRef.current.delete(spotId);
+      }, 120);
+    }
   };
 
   const openReportModalForSpot = (spot: Spot) => {
@@ -4791,7 +4929,7 @@ export default function WapApp() {
     showToast(`🚫 ${targetDisplayName}`);
   };
 
-  const handleTranslateDescription = (spotId: string, originalText: string) => {
+  const handleTranslateDescription = async (spotId: string, originalText: string) => {
     if (translatedDescriptions[spotId]) {
       setTranslatedDescriptions((prev) => {
         const next = { ...prev };
@@ -4802,10 +4940,21 @@ export default function WapApp() {
       return;
     }
 
-    const baseText = (originalText || '').trim();
-    const translated = buildTranslatedSpotText(baseText || 'WAP', userLangCode);
-    setTranslatedDescriptions((prev) => ({ ...prev, [spotId]: translated }));
-    showToast(`🌐 ${LANGUAGES[userLangCode]?.nativeName || userLangCode}`);
+    if (translatingSpotIds[spotId]) return;
+    setTranslatingSpotIds((prev) => ({ ...prev, [spotId]: true }));
+
+    try {
+      const baseText = (originalText || '').trim();
+      const translated = await translateSpotTextWithFreeApi(baseText || 'WAP', userLangCode);
+      setTranslatedDescriptions((prev) => ({ ...prev, [spotId]: translated }));
+      showToast(`🌐 ${LANGUAGES[userLangCode]?.nativeName || userLangCode}`);
+    } finally {
+      setTranslatingSpotIds((prev) => {
+        const next = { ...prev };
+        delete next[spotId];
+        return next;
+      });
+    }
   };
 
   const handleAddComment = (spotId: string, customText?: string, isInlineTimeline = false) => {
@@ -5756,8 +5905,49 @@ export default function WapApp() {
     ? `🎛️ ${t('filterBtn')}`
     : `${t('selectedModesLabel')}: ${selectedModeLabels.join(', ')}`;
 
-  if (!isClient) {
-    return <div style={{ background: '#ffffff', width: '100vw', height: '100dvh' }}></div>;
+  if (showStartupSplash) {
+    return (
+      <div
+        style={{
+          background: '#ffffff',
+          width: '100vw',
+          height: '100dvh',
+          position: 'fixed',
+          inset: 0,
+          zIndex: 100040,
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: '18px',
+          userSelect: 'none',
+        }}
+      >
+        <div
+          style={{
+            fontSize: '52px',
+            fontWeight: 900,
+            letterSpacing: '0.14em',
+            color: PIN_BLUE_COLOR,
+            lineHeight: 1,
+          }}
+        >
+          WAP
+        </div>
+        <div
+          aria-label="Loading"
+          style={{
+            width: '36px',
+            height: '36px',
+            borderRadius: '50%',
+            border: '4px solid #dbeafe',
+            borderTopColor: PIN_BLUE_COLOR,
+            animation: 'wapStartupSpin 0.85s linear infinite',
+          }}
+        />
+        <style>{`@keyframes wapStartupSpin { to { transform: rotate(360deg); } }`}</style>
+      </div>
+    );
   }
 
   return (
@@ -6791,41 +6981,28 @@ export default function WapApp() {
                   <div style={{ textAlign: 'left', touchAction: 'pan-y' }}>
                     <h3 style={{ fontSize: '15px', margin: '0 0 10px 0', color: '#0f172a' }}>{t('step3Title')}</h3>
 
-                    <div style={{ background: '#f0f9ff', border: '1px solid #bae6fd', borderRadius: '12px', padding: '10px 12px', marginBottom: '14px' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
-                        <span style={{ fontSize: '11px', fontWeight: '900', color: PIN_BLUE_COLOR }}>
-                          🔄 引き継ぎコード（WAP1-...）を入力して復元
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsTransferModalOpen(true);
-                            setTimeout(() => restoreCodeInputRef.current?.focus(), 120);
-                          }}
-                          style={{ padding: '4px 9px', background: '#ffffff', color: PIN_BLUE_COLOR, border: `1px solid ${PIN_BLUE_COLOR}`, borderRadius: '8px', fontSize: '10px', fontWeight: '900', cursor: 'pointer', flexShrink: 0 }}
-                        >
-                          引き継ぎコードをお持ちの方 ➡️
-                        </button>
-                      </div>
-                      <div style={{ fontSize: '10px', color: '#475569', marginBottom: '6px' }}>
-                        以前の端末で発行した「WAP1-」から始まる引き継ぎコードをここに入力すると、プロフィールやデータが復元されます。
-                      </div>
-                      <div style={{ display: 'flex', gap: '6px' }}>
-                        <input
-                          type="text"
-                          placeholder="引き継ぎコード（WAP1-...）を入力"
-                          value={restoreCodeInput}
-                          onChange={(e) => setRestoreCodeInput(e.target.value)}
-                          style={{ flex: 1, padding: '8px 10px', borderRadius: '8px', border: '1px solid #93c5fd', background: '#ffffff', fontSize: '13px', touchAction: 'manipulation', boxSizing: 'border-box' }}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => handleRestoreFromBackupCode(restoreCodeInput)}
-                          style={{ padding: '8px 12px', background: PIN_BLUE_COLOR, color: '#fff', border: 'none', borderRadius: '8px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer', flexShrink: 0, touchAction: 'manipulation' }}
-                        >
-                          復元
-                        </button>
-                      </div>
+                    <div style={{ marginBottom: '14px' }}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsTransferModalOpen(true);
+                          setTimeout(() => restoreCodeInputRef.current?.focus(), 120);
+                        }}
+                        style={{
+                          width: '100%',
+                          padding: '9px 12px',
+                          background: '#f0f9ff',
+                          color: PIN_BLUE_COLOR,
+                          border: `1px solid ${PIN_BLUE_COLOR}`,
+                          borderRadius: '10px',
+                          fontSize: '12px',
+                          fontWeight: '900',
+                          cursor: 'pointer',
+                          touchAction: 'manipulation',
+                        }}
+                      >
+                        🔄 引き継ぎコードをお持ちの方
+                      </button>
                     </div>
 
                     <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '12px' }}>
@@ -7543,6 +7720,7 @@ export default function WapApp() {
                 theme={mapTheme}
                 userLang={userLangCode}
                 isVisibleTab={currentTab === 'map'}
+                onMapReady={() => setIsMapReady(true)}
                 onMoveEnd={handleMapMoveEnd}
                 onSelectSpot={(spot) => {
                   const nearby = spots.filter(s => isSpotVisibleForUser(s) && Math.abs(s.lat - spot.lat) < 0.005 && Math.abs(s.lon - spot.lon) < 0.005);
@@ -8906,10 +9084,11 @@ export default function WapApp() {
                   </h2>
                   <button
                     type="button"
+                    disabled={Boolean(translatingSpotIds[selectedSpot.id])}
                     onClick={() => handleTranslateDescription(selectedSpot.id, captionSourceText)}
                     style={{ background: translatedDescriptions[selectedSpot.id] ? PIN_BLUE_COLOR : '#e0f2fe', color: translatedDescriptions[selectedSpot.id] ? '#ffffff' : PIN_BLUE_COLOR, border: 'none', borderRadius: '16px', padding: '6px 14px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer', flexShrink: 0 }}
                   >
-                    {t('translate')}
+                    {translatingSpotIds[selectedSpot.id] ? '...' : t('translate')}
                   </button>
                 </div>
 
