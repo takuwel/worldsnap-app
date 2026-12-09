@@ -14,7 +14,6 @@ const OFFICIAL_SHIBUYA_IMAGE_URL = 'https://images.unsplash.com/photo-1542051841
 const PIN_BLUE_COLOR = '#0284c7';
 const MEDIA_BUCKET = 'wap-media';
 
-// Instagram風ユーザーネーム制限: 半角英数字・ドット(.)・アンダースコア(_)のみ、先頭・末尾・連続ドット不可
 const INSTAGRAM_USERNAME_REGEX = /^[a-zA-Z0-9._]+$/;
 
 function sanitizeInstagramUsernameInput(raw: string): string {
@@ -631,7 +630,7 @@ en: {
 },
 ko: {
 'おすすめのスポットです': '추천하는 스팟입니다',
-'旅의 추억': '여행의 추억',
+'旅の思い出': '여행의 추억',
 '絶景': '절경',
 '温泉': '온천',
 'カフェ': '카페',
@@ -690,7 +689,7 @@ zh_tw: {
 '大阪': '大阪',
 '渋谷': '澀谷',
 'スクランブル交差点': '十字路口',
-'公式スポット': '官方景點',
+'公式景點': '官方景點',
 },
 ja: {
 'scenic view': '絶景',
@@ -849,14 +848,14 @@ offset: { x: number; y: number },
 containerWidth = 360,
 containerHeight = 250
 ): { scale: number; offset: { x: number; y: number } } {
-const safeScale = Math.max(1, Math.min(3.5, scale));
-const maxX = Math.max(0, ((safeScale - 1) * containerWidth) / 2);
-const maxY = Math.max(0, ((safeScale - 1) * containerHeight) / 2);
+const safeScale = Math.max(1, Math.min(4.5, scale));
+const maxX = Math.max(containerWidth * 0.45, ((safeScale - 1) * containerWidth) / 2 + containerWidth * 0.25);
+const maxY = Math.max(containerHeight * 0.45, ((safeScale - 1) * containerHeight) / 2 + containerHeight * 0.25);
 const clampedX = Math.max(-maxX, Math.min(maxX, offset.x));
 const clampedY = Math.max(-maxY, Math.min(maxY, offset.y));
 return { scale: safeScale, offset: { x: clampedX, y: clampedY } };
 }
-
+```tsx
 // ==========================================
 // 1. 型定義 & 多言語・国×季節・自然現象マスターデータ
 // ==========================================
@@ -1213,20 +1212,32 @@ const LOCALIZED_PLACE_LABELS: LocalizedPlaceLabel[] = [
 ];
 
 const NG_PATTERNS = [
-'死ね', 'しね', '死んで', 'しんで', '殺す', 'ころす', '殺してやる', 'ぶっ殺す', '消えろ', 'きえろ', '消え失せろ', 'くたばれ',
-'バカ', 'ばか', 'アホ', 'あほ', 'クズ', 'くず', 'カス', 'かす', 'ゴミ', 'ごみ', 'クソ', 'くそ', 'うざい', 'きもい', 'きもちわるい',
-'ブス', 'ぶす', 'デブ', 'でぶ', 'ブサイク', 'チビ', 'ハゲ', '池沼', '知的障害', 'ガイジ', 'きちがい',
-'レイプ', 'れいぷ', '強姦', '痴漢', '盗撮', '売春', 'ばいしゅん', '買春', '援交', 'パパ活', 'ママ活', '児童ポルノ', 'ロリコン',
-'ドラッグ', 'どらっぐ', '覚醒剤', '覚せい剤', '大麻', 'たいま', 'コカイン', 'ヘロイン', 'MDMA', '違法薬物', 'オーバードーズ', 'OD',
-'暴力', '暴行', '殴る', '蹴る', '刺す', '放火', '爆破', 'テロ', '脅迫', 'ゆすり', 'たかり', 'いじめ', 'いじめる',
-'自殺', 'じさつ', '死にたい', '消えたい', '飛び降り', 'リストカット', 'リスカ',
-'ホモ', 'ほも', 'オカマ', 'おかま', 'レズ', '差別', 'さべつ', 'ヘイト', '中国人差別', '韓国人差別', '外国人差別', '黒人差別',
-'セックス', 'せっくす', 'エロ', 'えろ', 'ちんこ', 'まんこ', 'おっぱい', 'オナニー', 'おなにー', 'フェラ', '中出し', '無修正',
-'詐欺', 'さぎ', 'マルチ', 'ねずみ講', '情報商材', '副業紹介', '稼げる', '月収100万', '現金配布', '裏垢', 'DMください', 'LINE追加', 'ライン追加', 'カカオ', 'telegram', 'テレグラム',
-'fuck', 'shit', 'bitch', 'asshole', 'idiot', 'stupid', 'moron', 'cunt', 'dick', 'pussy', 'whore', 'slut', 'cock', 'porn', 'xxx',
-'nigger', 'nigga', 'faggot', 'retard', 'suicide', 'selfharm', 'kill yourself', 'kys', 'rape', 'cocaine', 'heroin', 'meth', 'nazi', 'hitler', 'bastard', 'suck', 'scam', 'dm me',
-'시발', '씨발', '새끼', '개새끼', '병신', '지랄', '미친', '죽여', '죽어', '꺼져', '창녀', '호구', '쓰레기', '자살', '마약', '성매매',
-'操', '傻逼', '去死', '混蛋', '废物', '滚', '贱人', '妓女', '白痴', '毒品', '自杀', '约炮', '色情', '赌博', '诈骗',
+  '死ね', 'しね', '死んで', 'しんで', '死にたい', 'しにたい', '死ぬ', 'しぬ', '殺す', 'ころす', '殺して', 'ころして',
+  '殺してやる', 'ぶっ殺す', 'ぶっころす', '消えろ', 'きえろ', '消えたい', 'きえたい', '消え失せろ', 'くたばれ',
+  '自殺', 'じさつ', '自傷', 'じしょう', '飛び降り', 'とびおり', 'リストカット', 'りすかっと', 'リスカ', '首吊り', 'くびつり',
+  '練炭', 'れんたん', 'オーバードーズ', 'おーばーどーず', 'OD', '薬物乱用', '自死', '遺書', 'いしょ', '殺意',
+  'バカ', 'ばか', '馬鹿', 'アホ', 'あほ', '阿呆', 'クズ', 'くず', 'カス', 'かす', 'ゴミ', 'ごみ', 'クソ', 'くそ',
+  'うざい', 'きもい', 'きしょい', 'きもちわるい', 'ブス', 'ぶす', 'デブ', 'でぶ', 'ブサイク', 'チビ', 'ハゲ',
+  '池沼', '知的障害', 'ガイジ', 'きちがい', '気狂い', '障害者', 'かたわ', 'めくら', 'つんぼ', 'おし', '精神異常',
+  '殴る', 'なぐる', '蹴る', 'ける', '刺す', 'さす', '暴力', '暴行', '脅迫', 'ゆすり', 'たかり', 'いじめ', 'いじめる',
+  '嫌がらせ', 'いやがらせ', 'ストーカー', '晒す', 'さらす', '炎上させ', '殺害予告', '爆破予告', 'テロ', '放火',
+  '差別', 'さべつ', 'ヘイト', 'ホモ', 'ほも', 'オカマ', 'おかま', 'レズ', 'ゲイ', 'トランス', '人種差別',
+  '中国人差別', '韓国人差別', '外国人差別', '黒人差別', '白人差別', '在日', 'チョン', 'チャンコロ', 'シナ人', 'アメ公',
+  'セックス', 'せっくす', 'エロ', 'えろ', 'ポルノ', 'ぽるの', 'ちんこ', 'まんこ', 'おっぱい', 'オナニー', 'おなにー',
+  'フェラ', 'クンニ', '中出し', '無修正', 'ハメ撮り', 'レイプ', 'れいぷ', '強姦', '痴漢', '盗撮', '売春', 'ばいしゅん',
+  '買春', '援交', 'えんこう', 'パパ活', 'ママ活', '児童ポルノ', 'ロリコン', 'ショタコン', '未成年淫行', 'わいせつ',
+  'ヌード', '裸体', '性器', '勃起', '射精', '潮吹き', '風俗', 'ソープ', 'デリヘル', 'キャバクラ', 'ガールズバー',
+  'ドラッグ', 'どらっぐ', '覚醒剤', '覚せい剤', 'シャブ', 'しゃぶ', '大麻', 'たいま', 'マリファナ', 'コカイン',
+  'ヘロイン', 'MDMA', 'LSD', '違法薬物', '麻薬', '銃器', '拳銃', '爆弾', '火薬', '毒物', '猛毒', '違法',
+  '詐欺', 'さぎ', 'フィッシング', 'マネーロンダリング', 'マルチ', 'ねずみ講', '情報商材', '副業紹介', '稼げる',
+  '月収100万', '現金配布', 'ギャンブル', 'オンラインカジノ', '裏垢', 'DMください', 'DM下さい', 'LINE追加', 'ライン追加',
+  'カカオ', 'telegram', 'テレグラム', 'discord', 'ディスコード', '招待コード', '勧誘', '投資案件', '儲かる',
+  'fuck', 'shit', 'bitch', 'asshole', 'idiot', 'stupid', 'moron', 'cunt', 'dick', 'pussy', 'whore', 'slut', 'cock',
+  'porn', 'xxx', 'nigger', 'nigga', 'faggot', 'retard', 'suicide', 'selfharm', 'self-harm', 'kill yourself', 'kys',
+  'rape', 'cocaine', 'heroin', 'meth', 'nazi', 'hitler', 'bastard', 'suck', 'scam', 'dm me', 'onlyfans', 'escort',
+  'terror', 'bomb', 'murder', 'pedo', 'paedo', 'molest',
+  '시발', '씨발', '새끼', '개새끼', '병신', '지랄', '미친', '죽여', '죽어', '꺼져', '창녀', '호구', '쓰레기', '자살', '마약', '성매매',
+  '操', '傻逼', '去死', '混蛋', '废物', '滚', '贱人', '妓女', '白痴', '毒品', '自杀', '约炮', '色情', '赌博', '诈骗',
 ];
 
 const RESERVED_USERNAMES = [
@@ -1235,7 +1246,7 @@ const RESERVED_USERNAMES = [
 
 const URL_SPAM_REGEX = /(https?:\/\/|www\.|t\.me\/|bit\.ly\/|tinyurl\.com\/|line\.me\/|instagram\.com\/|x\.com\/|twitter\.com\/|tiktok\.com\/@|\b\d{1,3}(?:\.\d{1,3}){3}\b|[a-z0-9-]+\.(com|net|org|jp|co|xyz|top|info|biz|ru|cn|tk|link|click|gg|io|me|tv|app|ly)\b)/i;
 const PHONE_OR_EMAIL_REGEX = /(\b0\d{1,3}[-ー\s]?\d{2,4}[-ー\s]?\d{3,4}\b|\b\+\d{1,3}[-ー\s]?\d{2,4}[-ー\s]?\d{3,4}\b|[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,})/i;
-const REPEATED_CHAR_SPAM_REGEX = /(.)\1{6,}/;
+const REPEATED_CHAR_SPAM_REGEX = /(.)\1{4,}/;
 
 const POST_COOLDOWN_MS = 15000;
 const COMMENT_COOLDOWN_MS = 5000;
@@ -1246,7 +1257,7 @@ return text
 .toLowerCase()
 .normalize('NFKC')
 .replace(/[\s\u3000\-_・.。、,!！?？/\\|+*~^"'`@#$%^&()[\]{}<>:;＝｜／＼＊・。、]/g, '')
-.replace(/(.)\1{2,}/g, '$1$1');
+.replace(/(.)\1{1,}/g, '$1');
 }
 
 function checkSpamAndInappropriateContent(text: string): { isViolating: boolean; reason: string } {
@@ -1279,7 +1290,12 @@ const normalized = normalizeForStrictFilter(trimmed);
 
 for (const word of NG_PATTERNS) {
 const target = word.toLowerCase().normalize('NFKC');
-if (rawLower.includes(target) || normalized.includes(target)) {
+const normalizedTarget = normalizeForStrictFilter(word);
+if (
+rawLower.includes(target) ||
+normalized.includes(target) ||
+(normalizedTarget.length >= 2 && normalized.includes(normalizedTarget))
+) {
 return {
 isViolating: true,
 reason: '⚠️ 安全基準（Apple審査ガイドライン）に反する不適切な表現が含まれているため送信できません。',
@@ -1447,7 +1463,7 @@ timelineSearchPlaceholder: '🔍 タグやワードで検索（例: #絶景, 東
 countrySearchPlaceholder: '🔍 国名で検索（例: 日本、フランス）',
 settings: '⚙️ 設定メニュー',
 notifSettingLabel: '✉️ 通知設定（いいねされた時・コメント・申請・メンション）',
-notifSettingDesc: 'アクション発生時の通知をオン/オフ',
+notifSettingDesc: 'フリックボタンで通知のオン/オフを切り替え',
 deviceBannerLabel: '📲 携帯・端末バナー通知',
 deviceBannerDesc: 'アプリを開いていない時も携帯に通知を表示',
 transferMenuBtn: '🔄 データ引き継ぎ（機種変更・削除時のバックアップ/復元）',
@@ -1497,7 +1513,7 @@ eulaFullText: `【wap 利用規約および位置情報ポリシー（Apple審�
 3. カメラ・写真ライブラリ（iOS: NSCameraUsageDescription / NSPhotoLibraryUsageDescription）は、写真・動画の撮影や選択、QRコード読み取り・フレンド追加のために利用され、ユーザーの明示的な許可なしにバックグラウンドでの位置情報追跡や第三者への販売・提供を行うことはありません。
 
 第3条（コンテンツの安全性・通報・ブロック・アカウント削除）
-1. ユーザー名の一意性および23言語NGワード・URL/連絡先・連続投稿制限により安全なコミュニティを維持します。
+1. ユーザー名の一意性およびNGワード・URL/連絡先・連続投稿制限により安全なコミュニティを維持します。
 2. 各投稿や個別コメント、タイムライン・詳細画面には理由選択式の「通報」機能および悪質ユーザーの「ブロック（🚫）」機能、設定画面からの「アカウント削除（退会）」機能、ならびにお問い合わせ窓口（wap.support.official@gmail.com）を完備しています。`,
 guideFullText: `📖【wap（ワップ）アップグレード操作ガイド】
 
@@ -1509,7 +1525,7 @@ guideFullText: `📖【wap（ワップ）アップグレード操作ガイド】
 - 「📷＋ 写真/動画を追加」から写真や動画を選ぶと、撮影日（EXIF）が自動反映され、マイページの「📅 ログ」カレンダーでは投稿日ではなく**写真を撮った日**に記録されます。
 
 3️⃣ **タイムライン＆詳細画面のコメント機能**
-- タイムライン画面からもその場でコメントを確認・入力でき、詳細画面では大きな画像の下に広がるスペースでコメントを楽しめます。`
+- 詳細画面やコメント画面でコメントを楽しめます。`
 };
 
 if (langCode === 'ja') return jaDict;
@@ -1557,7 +1573,7 @@ timelineSearchPlaceholder: '🔍 Search tags or keywords (e.g. #view, Tokyo)',
 countrySearchPlaceholder: '🔍 Search country name (e.g. Japan, France)',
 settings: '⚙️ Settings',
 notifSettingLabel: '✉️ Notifications (Likes received, comments, requests, mentions)',
-notifSettingDesc: 'Toggle notifications ON / OFF',
+notifSettingDesc: 'Flick switch to toggle ON / OFF',
 deviceBannerLabel: '📲 Device Banner Notifications',
 deviceBannerDesc: 'Show banner alerts even when the app is not open',
 transferMenuBtn: '🔄 Data Transfer (Backup & Restore across devices)',
@@ -1607,7 +1623,7 @@ Article 2 (Location Data & Permissions)
 3. Camera and photo library access (iOS: NSCameraUsageDescription / NSPhotoLibraryUsageDescription) are used for capturing/selecting photos or videos and scanning QR codes. No continuous background location tracking or third-party data sales occur without explicit permission.
 
 Article 3 (Safety, Reporting, Blocking & Account Deletion)
-1. Unique usernames, 23-language profanity/spam checks, and rate limits help maintain a safe community.
+1. Unique usernames, strict profanity/spam checks, and rate limits help maintain a safe community.
 2. Each spot and comment provides reason-based reporting (🚨), two-step user blocking (🚫), account deletion in Settings, and support via wap.support.official@gmail.com.`,
 guideFullText: `📖【wap User Guide】
 
@@ -1619,7 +1635,7 @@ guideFullText: `📖【wap User Guide】
 - Select photos or videos via "Add Photo / Video". EXIF capture dates are recorded in your Profile Log calendar by the date the photo was taken.
 
 3️⃣ Timeline & Detail Comments
-- Read and post comments directly from the timeline or open any spot for full details and comments.`
+- Open any spot for full details and comments.`
 };
 
 if (langCode === 'en') return enDict;
@@ -1945,6 +1961,85 @@ const ALL_MODES: { cat: ViewCategory; emoji: string; labelKey: string }[] = [
 { cat: 'inn', emoji: '🏠', labelKey: 'inn' },
 ];
 
+const FlickToggleSwitch = ({
+checked,
+onChange,
+activeColor = '#0284c7',
+}: {
+checked: boolean;
+onChange: (next: boolean) => void;
+activeColor?: string;
+}) => {
+const dragStartXRef = useRef<number | null>(null);
+const movedDuringDragRef = useRef<boolean>(false);
+
+return (
+<button
+type="button"
+role="switch"
+aria-checked={checked}
+onPointerDown={(e) => {
+dragStartXRef.current = e.clientX;
+movedDuringDragRef.current = false;
+}}
+onPointerMove={(e) => {
+if (dragStartXRef.current === null) return;
+const dx = e.clientX - dragStartXRef.current;
+if (dx > 8 && !checked) {
+movedDuringDragRef.current = true;
+dragStartXRef.current = null;
+onChange(true);
+} else if (dx < -8 && checked) {
+movedDuringDragRef.current = true;
+dragStartXRef.current = null;
+onChange(false);
+}
+}}
+onPointerUp={() => {
+const wasSwiped = movedDuringDragRef.current;
+dragStartXRef.current = null;
+movedDuringDragRef.current = false;
+if (!wasSwiped) {
+onChange(!checked);
+}
+}}
+onPointerCancel={() => {
+dragStartXRef.current = null;
+movedDuringDragRef.current = false;
+}}
+style={{
+width: '52px',
+height: '30px',
+minWidth: '52px',
+borderRadius: '999px',
+border: 'none',
+padding: '3px',
+background: checked ? activeColor : '#cbd5e1',
+display: 'flex',
+alignItems: 'center',
+justifyContent: checked ? 'flex-end' : 'flex-start',
+cursor: 'pointer',
+transition: 'background 0.2s ease, justify-content 0.2s ease',
+boxShadow: 'inset 0 1px 3px rgba(0,0,0,0.18)',
+touchAction: 'pan-y',
+flexShrink: 0,
+}}
+>
+<span
+style={{
+width: '24px',
+height: '24px',
+borderRadius: '50%',
+background: '#ffffff',
+boxShadow: '0 2px 5px rgba(0,0,0,0.25)',
+display: 'block',
+transition: 'transform 0.2s ease',
+}}
+/>
+</button>
+);
+};
+
 function getLeafletTileConfig(theme: MapThemeType): { url: string; filterCss: string } {
 const osmUrl = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 if (theme === 'dark') {
@@ -2104,7 +2199,6 @@ comments: spot.comments || [],
 report_count: Number(spot.reportCount || 0),
 };
 }
-
 // ==========================================
 // 2. タイムライン動画専用プレイヤー
 // ==========================================
@@ -2383,7 +2477,7 @@ onMapReadyRef.current?.();
 
 const safetyReadyTimer = setTimeout(() => {
 notifyReadyOnce();
-}, 1400);
+}, 700);
 
 const setupMap = async () => {
 try {
@@ -2461,7 +2555,7 @@ if (!isCancelled && mapInstanceRef.current) {
 mapInstanceRef.current.invalidateSize();
 notifyReadyOnce();
 }
-}, 300);
+}, 200);
 } catch {
 notifyReadyOnce();
 }
@@ -2697,6 +2791,7 @@ style={{ width: '100%', height: '100%', minHeight: '200px', background: bgColor 
 </div>
 );
 };
+
 // ==========================================
 // 4. メインコンポーネント
 // ==========================================
@@ -2819,7 +2914,6 @@ const [multiPostSortType, setMultiPostSortType] = useState<MultiPostSortType>('n
 
 const [replyTargetUser, setReplyTargetUser] = useState<string | null>(null);
 const [openCommentsForSpot, setOpenCommentsForSpot] = useState<Record<string, boolean>>({});
-const [inlineCommentDrafts, setInlineCommentDrafts] = useState<Record<string, string>>({});
 
 const [reportTargetInfo, setReportTargetInfo] = useState<{
 spotId: string;
@@ -2968,14 +3062,11 @@ const profileAvatarInputRef = useRef<HTMLInputElement>(null);
 const onboardingAvatarInputRef = useRef<HTMLInputElement>(null);
 const appendMoreMediaInputRef = useRef<HTMLInputElement>(null);
 
-// リロード／処理オーバーレイは「本当に必要な場面だけ」表示（オンボーディング中や地図閲覧中の不要表示を抑止）
 const isBusyLoading =
 !isOnboarding &&
 (isSubmitting || isDeletingAccount || isExportingMap);
 
-// 起動画面スプラッシュは初回クライアントマウント時＆オンボーディング完了直後のマップ初回ロード時のみ表示
-const showStartupSplash =
-!isClient || (!isOnboarding && currentTab === 'map' && !isMapReady);
+const showStartupSplash = !isClient;
 
 const displayName = useMemo(() => {
 return (nickname || '').trim() || (userName || '').trim() || 'traveler';
@@ -3277,8 +3368,7 @@ const currentUserNameCheck = useMemo(
 () => validateUniqueUserName(userName, spots, friendsList, myOwnerIds, remoteTakenUserNames, myFriendCode),
 [userName, spots, friendsList, myOwnerIds, remoteTakenUserNames, myFriendCode]
 );
-
-// --- 関数定義 ---
+  // --- 関数定義 ---
 const t = (key: string) => dict[key] || buildDictionaryForLang('ja')[key] || key;
 
 const isMyOwnedSpot = (s: Spot) => {
@@ -4205,7 +4295,6 @@ setSelectedFriend(null);
 showToast('🗑️');
 };
 
-// 基本情報保存・次へ進む時のバグ改善（同期処理待ちでの固まり防止・即時バリデーション確定）
 const handleSaveProfileWithValidation = async (closeModalOnSuccess: boolean): Promise<boolean> => {
 if (isSavingProfile) return false;
 
@@ -4248,7 +4337,6 @@ document.activeElement.blur();
 setUserName(nameValidation.normalizedName);
 setNickname(trimmedNick);
 
-// ネットワーク遅延でUIやステップ遷移が固まらないようバックグラウンドで同期（最大3秒タイムアウト）
 Promise.race([
 (async () => {
 await registerSelfFriendDirectory(
@@ -4306,7 +4394,7 @@ try {
 await flushPendingSpotsQueue();
 await flushPendingReportsQueue();
 const fetchPromise = supabase.from('spots').select('*').order('created_at', { ascending: false });
-const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 8000));
+const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 6000));
 const res: any = await Promise.race([fetchPromise, timeoutPromise]);
 
 if (res && !res.error && Array.isArray(res.data)) {
@@ -4573,7 +4661,6 @@ setTargetZoom(3);
 }
 };
 
-// 基本情報入力後のリロード画面固まり解消（安全タイムアウト付きで確実にマップ画面へ遷移）
 const handleCompleteOnboarding = async () => {
 const validProfile = await handleSaveProfileWithValidation(false);
 if (!validProfile) return;
@@ -4595,7 +4682,7 @@ try {
 localStorage.setItem('wap_onboarded_v1', 'true');
 } catch {}
 
-setIsMapReady(false);
+setIsMapReady(true);
 setIsRestoredAccountSession(false);
 setCurrentTab('map');
 const target = COUNTRIES[userCountry] || COUNTRIES.JP;
@@ -4604,11 +4691,6 @@ setCurrentMapZoom(target.zoom);
 setTargetCenter([target.lat, target.lon]);
 setTargetZoom(target.zoom);
 setIsOnboarding(false);
-
-// タイル読み込み遅延があっても最大1.5秒でスプラッシュを自動解除して固まりを完全防止
-setTimeout(() => {
-setIsMapReady(true);
-}, 1500);
 
 showToast(`🌍 ${getLocalizedLabelText(target.names, userLangCode)}`);
 };
@@ -4658,10 +4740,6 @@ setEditSeasonalTags(inferSpotSeasonalTags(spot));
 const handleSaveEditedSpot = () => {
 if (!editingSpot) return;
 const trimmedTitle = editTitle.trim();
-if (!trimmedTitle) {
-showWarning('⚠️');
-return;
-}
 const trimmedDesc = editDescription.trim();
 
 const titleCheck = checkSpamAndInappropriateContent(trimmedTitle);
@@ -5121,16 +5199,13 @@ spotId
 );
 }
 
-if (isInlineTimeline) {
-setInlineCommentDrafts((prev) => ({ ...prev, [spotId]: '' }));
-} else {
+if (!isInlineTimeline) {
 setNewCommentText('');
 }
 setReplyTargetUser(null);
 showToast('💬');
 };
-
-const parseFilesToPendingList = async (files: File[]): Promise<PendingUploadItem[]> => {
+  const parseFilesToPendingList = async (files: File[]): Promise<PendingUploadItem[]> => {
 const EXIFModule = await import('exif-js');
 const EXIF = EXIFModule.default || EXIFModule;
 const pendingList: PendingUploadItem[] = [];
@@ -5304,17 +5379,13 @@ const placeLabel = addressSearchQuery.replace(/^📍\s*/, '').trim() || getLocal
 const rawTitle = separateCaptionsMode
 ? (current.title || '').trim()
 : ((firstItem?.title || '').trim() || (current.title || '').trim());
-if (!rawTitle) {
-showWarning('⚠️');
-return;
-}
-const effectiveTitle = rawTitle;
+const effectiveTitle = rawTitle || placeLabel || 'SPOT';
 const rawDesc = separateCaptionsMode
 ? (current.description || '').trim()
 : ((firstItem?.description || '').trim() || (current.description || '').trim());
 const effectiveDescription = rawDesc;
 
-const titleCheck = checkSpamAndInappropriateContent(effectiveTitle);
+const titleCheck = checkSpamAndInappropriateContent(rawTitle);
 const descCheck = checkSpamAndInappropriateContent(effectiveDescription);
 if (titleCheck.isViolating || descCheck.isViolating) {
 showWarning(titleCheck.reason || descCheck.reason);
@@ -5511,7 +5582,6 @@ showToast(`📍 ${photoDateStr}`);
 }
 };
 
-// マップ保存（ダウンロード）時の固まり・タブ離脱後のリロード画面残留を完全解消
 const handleSaveMyMap = async (e: React.MouseEvent) => {
 e.preventDefault();
 e.stopPropagation();
@@ -5522,7 +5592,6 @@ exportCancelTokenRef.current = currentToken;
 setIsExportingMap(true);
 showToast('📸 マップを作成中...');
 
-// 万が一外部タイル等で遅延しても必ず8秒以内にローディングを解除
 const safetyTimeoutId = window.setTimeout(() => {
 if (exportCancelTokenRef.current === currentToken) {
 exportCancelTokenRef.current = 0;
@@ -5644,7 +5713,8 @@ setIsExportingMap(false);
 }
 }
 };
-  // --- useEffect ---
+
+// --- useEffect ---
 useEffect(() => {
 try {
 localStorage.setItem('wap_liked_spot_ids_v1', JSON.stringify(likedSpotIds));
@@ -5732,7 +5802,6 @@ if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
 };
 }, []);
 
-// タブ非表示・復帰・ページ離脱時にリロード／処理オーバーレイやスプラッシュが残留するのを完全防止
 useEffect(() => {
 if (typeof window === 'undefined' || typeof document === 'undefined') return;
 
@@ -5827,6 +5896,7 @@ document.removeEventListener('gesturechange', preventGesture);
 
 useEffect(() => {
 setIsClient(true);
+setIsMapReady(true);
 let storedDeviceUserId = localStorage.getItem('wap_device_user_id_v1');
 if (!storedDeviceUserId) {
 storedDeviceUserId = `usr_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
@@ -5904,8 +5974,7 @@ window.removeEventListener('online', handleOnline);
 window.removeEventListener('offline', handleOffline);
 };
 }, []);
-
-useEffect(() => {
+  useEffect(() => {
 if (!isClient) return;
 if (currentTab === 'profile' || profileSubTab === 'friends') {
 if (userName.trim() || nickname.trim()) {
@@ -6417,30 +6486,19 @@ style={{ background: 'transparent', border: 'none', fontSize: '16px', cursor: 'p
 </button>
 </div>
 
-<div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '10px 12px', marginBottom: '8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+<div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '10px 12px', marginBottom: '8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
 <div>
 <div style={{ fontSize: '12px', fontWeight: '900' }}>{t('notifSettingLabel')}</div>
 <div style={{ fontSize: '10px', color: '#64748b' }}>{t('notifSettingDesc')}</div>
 </div>
-<button
-type="button"
-onClick={() => {
-setNotificationsEnabled((prev) => !prev);
-showToast(!notificationsEnabled ? '✉️ ON' : '🔕 OFF');
+<FlickToggleSwitch
+checked={notificationsEnabled}
+onChange={(next) => {
+setNotificationsEnabled(next);
+showToast(next ? '✉️ ON' : '🔕 OFF');
 }}
-style={{
-padding: '6px 12px',
-borderRadius: '16px',
-border: 'none',
-background: notificationsEnabled ? PIN_BLUE_COLOR : '#cbd5e1',
-color: '#ffffff',
-fontSize: '11px',
-fontWeight: '900',
-cursor: 'pointer',
-}}
->
-{notificationsEnabled ? 'ON' : 'OFF'}
-</button>
+activeColor={PIN_BLUE_COLOR}
+/>
 </div>
 
 <div style={{ background: '#f0f9ff', border: '1px solid #bae6fd', borderRadius: '12px', padding: '10px 12px', marginBottom: '12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
@@ -6691,7 +6749,8 @@ style={{ flex: 2, padding: '10px', background: '#dc2626', color: '#fff', border:
 </div>
 </div>
 )}
-  {editingSpot && (
+
+{editingSpot && (
 <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.72)', zIndex: 100006, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', touchAction: 'pan-y' }}>
 <div className="scrollable-content" style={{ background: '#ffffff', color: '#0f172a', borderRadius: '22px', maxWidth: '410px', width: '100%', maxHeight: '85vh', overflowY: 'auto', padding: '20px', paddingBottom: 'calc(36px + env(safe-area-inset-bottom, 0px))', boxShadow: '0 24px 60px rgba(0,0,0,0.35)', boxSizing: 'border-box' }}>
 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
@@ -6722,7 +6781,8 @@ key={cat}
 type="button"
 onClick={() => setEditCategory(cat)}
 style={{
-padding: '8px 4px',
+height: '42px',
+padding: '0 6px',
 borderRadius: '10px',
 border: `2px solid ${active ? PIN_BLUE_COLOR : '#e2e8f0'}`,
 background: active ? '#f0f9ff' : '#ffffff',
@@ -6730,9 +6790,17 @@ color: active ? PIN_BLUE_COLOR : '#64748b',
 fontWeight: 'bold',
 fontSize: '11px',
 cursor: 'pointer',
+display: 'flex',
+alignItems: 'center',
+justifyContent: 'center',
+gap: '4px',
+whiteSpace: 'nowrap',
+overflow: 'hidden',
+textOverflow: 'ellipsis',
 }}
 >
-{emoji} {t(labelKey)}
+<span>{emoji}</span>
+<span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{t(labelKey)}</span>
 </button>
 );
 })}
@@ -6910,7 +6978,8 @@ key={cat}
 type="button"
 onClick={() => toggleCategoryFilter(cat)}
 style={{
-padding: '14px 12px',
+height: '48px',
+padding: '0 12px',
 borderRadius: '14px',
 border: `2px solid ${isSelected ? PIN_BLUE_COLOR : '#e2e8f0'}`,
 background: isSelected ? '#f0f9ff' : '#ffffff',
@@ -6927,10 +6996,10 @@ touchAction: 'manipulation',
 }}
 >
 <span style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
-<span style={{ fontSize: '18px' }}>{emoji}</span>
+<span style={{ fontSize: '18px', flexShrink: 0 }}>{emoji}</span>
 <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t(labelKey)}</span>
 </span>
-<span>{isSelected ? '✓' : ''}</span>
+<span style={{ flexShrink: 0 }}>{isSelected ? '✓' : ''}</span>
 </button>
 );
 })}
@@ -6939,7 +7008,8 @@ touchAction: 'manipulation',
 type="button"
 onClick={() => setFilterPetOk((prev) => !prev)}
 style={{
-padding: '14px 12px',
+height: '48px',
+padding: '0 12px',
 borderRadius: '14px',
 border: `2px solid ${filterPetOk ? '#16a34a' : '#e2e8f0'}`,
 background: filterPetOk ? '#f0fdf4' : '#ffffff',
@@ -6956,17 +7026,18 @@ touchAction: 'manipulation',
 }}
 >
 <span style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
-<span style={{ fontSize: '18px' }}>🐕</span>
+<span style={{ fontSize: '18px', flexShrink: 0 }}>🐕</span>
 <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t('petOk')}</span>
 </span>
-<span>{filterPetOk ? '✓' : ''}</span>
+<span style={{ flexShrink: 0 }}>{filterPetOk ? '✓' : ''}</span>
 </button>
 
 <button
 type="button"
 onClick={() => setFilterParkingOk((prev) => !prev)}
 style={{
-padding: '14px 12px',
+height: '48px',
+padding: '0 12px',
 borderRadius: '14px',
 border: `2px solid ${filterParkingOk ? '#16a34a' : '#e2e8f0'}`,
 background: filterParkingOk ? '#f0fdf4' : '#ffffff',
@@ -6983,10 +7054,10 @@ touchAction: 'manipulation',
 }}
 >
 <span style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
-<span style={{ fontSize: '18px' }}>🅿️</span>
+<span style={{ fontSize: '18px', flexShrink: 0 }}>🅿️</span>
 <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t('parkingOk')}</span>
 </span>
-<span>{filterParkingOk ? '✓' : ''}</span>
+<span style={{ flexShrink: 0 }}>{filterParkingOk ? '✓' : ''}</span>
 </button>
 </div>
 
@@ -7076,8 +7147,7 @@ touchAction: 'manipulation',
 </div>
 </div>
 )}
-
-{isOnboarding && (
+  {isOnboarding && (
 <div style={{ position: 'fixed', inset: 0, background: '#ffffff', color: '#0f172a', zIndex: 100000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px', touchAction: 'none' }}>
 <div className="scrollable-content" style={{ background: '#ffffff', color: '#0f172a', borderRadius: '24px', maxWidth: '440px', width: '100%', maxHeight: '92dvh', overflowY: 'auto', padding: '24px 22px', boxShadow: '0 20px 60px rgba(0,0,0,0.15)', textAlign: 'center', touchAction: 'pan-y', border: '1px solid #e2e8f0', boxSizing: 'border-box' }}>
 <div style={{ fontSize: '36px', marginBottom: '4px' }}>🗺️</div>
@@ -7303,7 +7373,7 @@ color: '#fff',
 fontWeight: 'bold',
 border: 'none',
 borderRadius: '12px',
-cursor: canProceedStep3 ? 'pointer' : 'pointer',
+cursor: 'pointer',
 }}
 >
 {t('next')}
@@ -7765,7 +7835,8 @@ style={{ width: '100%', marginTop: '12px', padding: '10px', background: themeAcc
 </div>
 </div>
 )}
-  <header style={{ height: '48px', padding: '0 12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: headerBgColor, color: headerTextColor, borderBottom: '1px solid #e2e8f0', flexShrink: 0, zIndex: 100, touchAction: 'none' }}>
+
+<header style={{ height: '48px', padding: '0 12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: headerBgColor, color: headerTextColor, borderBottom: '1px solid #e2e8f0', flexShrink: 0, zIndex: 100, touchAction: 'none' }}>
 <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0, flex: 1 }}>
 <button onClick={() => setIsSettingsOpen(true)} style={{ background: 'transparent', border: 'none', fontSize: '18px', cursor: 'pointer', padding: '4px', flexShrink: 0, color: headerTextColor }}>
 ☰
@@ -8051,8 +8122,6 @@ style={{ flex: 1, padding: '8px 12px', borderRadius: '20px', border: '1px solid 
 const isCommentsOpen = openCommentsForSpot[spot.id] || false;
 const visibleComments = (spot.comments || []).filter((c) => isCommentVisibleForUser(c));
 const distBadge = getSpotDistanceBadgeText(spot);
-const inlineDraft = inlineCommentDrafts[spot.id] || '';
-const latestComments = visibleComments.slice(-2);
 const authorBadgeText = getSpotAuthorBadgeLabel(spot);
 const authorHandleText = getSpotAuthorHandleLabel(spot);
 const spotAvSrc = getSpotAvatarSrc(spot);
@@ -8183,60 +8252,8 @@ style={{ background: 'rgba(15,23,42,0.75)', color: '#e2e8f0', border: '1px solid
 </div>
 <h3 style={{ margin: '0 0 3px 0', fontSize: '15px', fontWeight: 'bold' }}>{spot.title}</h3>
 {spot.description && (
-<p style={{ margin: '0 0 6px 0', fontSize: '12px', color: '#e2e8f0', lineHeight: '1.35' }}>{spot.description}</p>
+<p style={{ margin: 0, fontSize: '12px', color: '#e2e8f0', lineHeight: '1.35' }}>{spot.description}</p>
 )}
-
-<div style={{ background: 'rgba(255,255,255,0.95)', color: '#0f172a', borderRadius: '14px', padding: '8px 10px', boxShadow: '0 6px 20px rgba(0,0,0,0.35)' }}>
-{latestComments.length > 0 && (
-<div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginBottom: '6px' }}>
-{latestComments.map((c) => {
-const cNick = getCommentDisplayName(c, spot);
-const isAuthor = isAuthorOfSpot(c, spot);
-const cAvSrc = getCommentAvatarSrc(c);
-return (
-<div key={c.id} style={{ fontSize: '11px', color: '#1e293b' }}>
-{isAuthor && (
-<div style={{ fontSize: '9px', fontWeight: '900', color: PIN_BLUE_COLOR, lineHeight: '1.1' }}>
-✓
-</div>
-)}
-<div style={{ display: 'flex', alignItems: 'center', gap: '5px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-<span style={{ width: '16px', height: '16px', borderRadius: '50%', background: cAvSrc ? `url(${cAvSrc}) center/cover` : PIN_BLUE_COLOR, color: '#fff', fontSize: '9px', fontWeight: 'bold', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, overflow: 'hidden' }}>
-{!cAvSrc && cNick.charAt(0)}
-</span>
-<b>{cNick}:</b> {c.text}
-</div>
-</div>
-);
-})}
-</div>
-)}
-<form
-onSubmit={(e) => {
-e.preventDefault();
-handleAddComment(spot.id, inlineDraft, true);
-}}
-style={{ display: 'flex', gap: '6px', alignItems: 'center' }}
->
-<input
-type="text"
-placeholder={t('inlineCommentPlaceholder')}
-value={inlineDraft}
-onFocus={() => setIsKeyboardOpen(true)}
-onBlur={() => setTimeout(() => setIsKeyboardOpen(false), 120)}
-onChange={(e) =>
-setInlineCommentDrafts((prev) => ({ ...prev, [spot.id]: e.target.value }))
-}
-style={{ flex: 1, padding: '7px 11px', borderRadius: '18px', border: '1px solid #cbd5e1', background: '#f8fafc', color: '#0f172a', fontSize: '13px', outline: 'none' }}
-/>
-<button
-type="submit"
-style={{ padding: '7px 12px', background: PIN_BLUE_COLOR, color: '#fff', border: 'none', borderRadius: '18px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer', flexShrink: 0 }}
->
-{t('commentSend')}
-</button>
-</form>
-</div>
 </div>
 
 <div style={{ position: 'absolute', right: '14px', bottom: '175px', display: 'flex', flexDirection: 'column', gap: '14px', alignItems: 'center', color: '#fff', pointerEvents: 'auto', touchAction: 'manipulation' }} onClick={(e) => e.stopPropagation()}>
@@ -8805,30 +8822,19 @@ style={{ background: '#fef2f2', color: '#ef4444', border: '1px solid #fecaca', b
 <button onClick={() => setIsSettingsOpen(false)} style={{ background: 'transparent', border: 'none', fontSize: '16px', cursor: 'pointer' }}>✕</button>
 </div>
 
-<div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#f8fafc', padding: '10px 12px', borderRadius: '10px', border: '1px solid #e2e8f0', marginBottom: '8px' }}>
+<div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#f8fafc', padding: '10px 12px', borderRadius: '10px', border: '1px solid #e2e8f0', marginBottom: '8px', gap: '10px' }}>
 <div>
 <div style={{ fontSize: '12px', fontWeight: 'bold' }}>{t('notifSettingLabel')}</div>
 <div style={{ fontSize: '10px', color: '#64748b' }}>{t('notifSettingDesc')}</div>
 </div>
-<button
-type="button"
-onClick={() => {
-setNotificationsEnabled((prev) => !prev);
-showToast(!notificationsEnabled ? '✉️ ON' : '🔕 OFF');
+<FlickToggleSwitch
+checked={notificationsEnabled}
+onChange={(next) => {
+setNotificationsEnabled(next);
+showToast(next ? '✉️ ON' : '🔕 OFF');
 }}
-style={{
-padding: '6px 12px',
-borderRadius: '14px',
-border: 'none',
-background: notificationsEnabled ? PIN_BLUE_COLOR : '#cbd5e1',
-color: '#fff',
-fontSize: '11px',
-fontWeight: '900',
-cursor: 'pointer',
-}}
->
-{notificationsEnabled ? 'ON' : 'OFF'}
-</button>
+activeColor={PIN_BLUE_COLOR}
+/>
 </div>
 
 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#f0f9ff', padding: '10px 12px', borderRadius: '10px', border: '1px solid #bae6fd', marginBottom: '12px', gap: '8px' }}>
@@ -9450,11 +9456,12 @@ style={{ padding: '10px 16px', background: themeAccent, color: '#fff', border: '
 </div>
 </div>
 
-<div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '10px', touchAction: 'manipulation' }}>
+<div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '10px', touchAction: 'manipulation' }}>
+<div style={{ display: 'flex', gap: '8px' }}>
 <button
 type="button"
 onClick={() => appendMoreMediaInputRef.current?.click()}
-style={{ flex: 1, padding: '7px 10px', background: '#f0f9ff', color: PIN_BLUE_COLOR, border: '1px solid #bae6fd', borderRadius: '8px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer', touchAction: 'manipulation' }}
+style={{ flex: 1, padding: '8px 10px', background: '#f0f9ff', color: PIN_BLUE_COLOR, border: '1px solid #bae6fd', borderRadius: '10px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer', touchAction: 'manipulation' }}
 >
 ＋ {t('addPhoto')}
 </button>
@@ -9464,19 +9471,27 @@ type="button"
 onClick={() => setSeparateCaptionsMode(prev => !prev)}
 style={{
 flex: 1,
-padding: '7px 10px',
+padding: '8px 10px',
 background: separateCaptionsMode ? PIN_BLUE_COLOR : '#f8fafc',
 color: separateCaptionsMode ? '#ffffff' : '#0f172a',
-border: `1px solid ${separateCaptionsMode ? PIN_BLUE_COLOR : '#cbd5e1'}`,
-borderRadius: '8px',
+border: `1.5px solid ${separateCaptionsMode ? PIN_BLUE_COLOR : '#cbd5e1'}`,
+borderRadius: '10px',
 fontSize: '11px',
 fontWeight: 'bold',
 cursor: 'pointer',
 touchAction: 'manipulation'
 }}
 >
-{separateCaptionsMode ? '✓' : '✏️'}
+{separateCaptionsMode ? '✓ 各写真ごとに個別キャプション入力中' : '📝 写真ごとに別々のキャプションを書く'}
 </button>
+)}
+</div>
+{pendingUploads.length > 1 && (
+<div style={{ fontSize: '10px', color: '#475569', background: '#f8fafc', padding: '5px 8px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+{separateCaptionsMode
+? '現在「各写真ごとに別々のキャプション」モードです。1枚ずつ題名・キャプションを設定できます。'
+: '現在は「全写真に共通の題名・キャプション」モードです。写真ごとに変えたい場合は右のボタンを押してください。'}
+</div>
 )}
 </div>
 
@@ -9544,10 +9559,10 @@ alt="preview"
 style={{
 width: '100%',
 height: '100%',
-objectFit: 'cover',
+objectFit: 'contain',
 transform: `translate(${previewOffset.x}px, ${previewOffset.y}px) scale(${previewScale})`,
 transformOrigin: 'center center',
-transition: isDraggingRef.current ? 'none' : 'transform 0.2s ease-out'
+transition: isDraggingRef.current ? 'none' : 'transform 0.15s ease-out'
 }}
 />
 ) : (
@@ -9562,19 +9577,34 @@ playsInline
 style={{
 width: '100%',
 height: '100%',
-objectFit: 'cover',
+objectFit: 'contain',
 transform: `translate(${previewOffset.x}px, ${previewOffset.y}px) scale(${previewScale})`,
 transformOrigin: 'center center',
-transition: isDraggingRef.current ? 'none' : 'transform 0.2s ease-out'
+transition: isDraggingRef.current ? 'none' : 'transform 0.15s ease-out'
 }}
 />
 )}
 </div>
 
-<div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '12px', background: '#f8fafc', padding: '6px 10px', borderRadius: '8px', border: '1px solid #e2e8f0', touchAction: 'manipulation' }}>
+<div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', marginBottom: '12px', background: '#f8fafc', padding: '6px 10px', borderRadius: '8px', border: '1px solid #e2e8f0', touchAction: 'manipulation' }}>
 <span style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b' }}>
 📸 {pendingUploads[currentUploadIndex].dateTime || formatZeroPaddedDate(nowDateObj)}
 </span>
+<div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+<button
+type="button"
+onClick={() => applySafePreviewMove(previewScale + 0.35, previewOffset)}
+style={{ background: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '0 8px', height: '28px', fontSize: '12px', fontWeight: 'bold', cursor: 'pointer' }}
+>
+＋
+</button>
+<button
+type="button"
+onClick={() => applySafePreviewMove(previewScale - 0.35, previewOffset)}
+style={{ background: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '0 8px', height: '28px', fontSize: '12px', fontWeight: 'bold', cursor: 'pointer' }}
+>
+－
+</button>
 <button
 type="button"
 onClick={resetPreviewToSafeCenter}
@@ -9582,6 +9612,7 @@ style={{ background: '#e2e8f0', border: 'none', borderRadius: '6px', padding: '0
 >
 {t('clearModesBtn')}
 </button>
+</div>
 </div>
 
 {(currentUploadIndex === 0 || separateCaptionsMode) && (
@@ -9597,7 +9628,8 @@ key={cat}
 type="button"
 onClick={() => setPostCategory(cat)}
 style={{
-padding: '8px 4px',
+height: '42px',
+padding: '0 6px',
 borderRadius: '10px',
 border: `2px solid ${isSelected ? themeAccent : '#e2e8f0'}`,
 background: isSelected ? '#f0f9ff' : '#ffffff',
@@ -9605,10 +9637,18 @@ color: isSelected ? themeAccent : '#64748b',
 fontWeight: 'bold',
 fontSize: '11px',
 cursor: 'pointer',
+display: 'flex',
+alignItems: 'center',
+justifyContent: 'center',
+gap: '4px',
+whiteSpace: 'nowrap',
+overflow: 'hidden',
+textOverflow: 'ellipsis',
 touchAction: 'manipulation'
 }}
 >
-{emoji} {t(labelKey)}
+<span>{emoji}</span>
+<span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{t(labelKey)}</span>
 </button>
 );
 })}
@@ -9751,9 +9791,13 @@ setPendingUploads(prev => prev.map((item, idx) => idx === currentUploadIndex ? {
 </div>
 </div>
 
+<div style={{ fontSize: '11px', color: '#0369a1', background: '#f0f9ff', border: '1px solid #bae6fd', borderRadius: '8px', padding: '7px 10px', marginBottom: '8px', fontWeight: 'bold', lineHeight: '1.45' }}>
+💡 タイトルやキャプションは空欄のままでも投稿できますが、場所の魅力やおすすめポイント・#タグを書いたほうが「いいね」や保存がつきやすくなります！
+</div>
+
 <input
 type="text"
-placeholder={t('nicknameLabel')}
+placeholder="タイトル（任意・書くと「いいね」がつきやすくなります）"
 value={pendingUploads[currentUploadIndex].title}
 onChange={(e) => {
 const val = e.target.value;
@@ -9764,7 +9808,7 @@ style={{ width: '100%', padding: '8px 10px', marginTop: '3px', marginBottom: '10
 
 <textarea
 rows={2}
-placeholder={t('bioLabel')}
+placeholder="キャプション・メモ（任意・書くと「いいね」がつきやすくなります）"
 value={pendingUploads[currentUploadIndex].description}
 onChange={(e) => {
 const val = e.target.value;
