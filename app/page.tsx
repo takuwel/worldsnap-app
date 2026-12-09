@@ -526,6 +526,7 @@ resolve('');
 });
 }
 
+// ピンのサムネイルを確実に取得するヘルパー（SVGプレースホルダーも画像として扱えるようにフォールバック強化）
 function resolveSpotThumbnailSrc(spot: Spot): string {
 const firstMedia = spot.mediaList && spot.mediaList.length > 0 ? spot.mediaList[0] : undefined;
 const candidates = [
@@ -537,12 +538,7 @@ spot.fileUrl,
 firstMedia?.fileUrl,
 ];
 for (const cand of candidates) {
-if (isUsableImageUrl(cand)) {
-return cand!.trim();
-}
-}
-for (const cand of candidates) {
-if (cand && cand.trim() !== '') {
+if (cand && cand.trim() !== '' && !isBlobUrl(cand)) {
 return cand.trim();
 }
 }
@@ -555,13 +551,10 @@ secondary?: string,
 fallbackLabel = 'WAP',
 isVideo = false
 ): string {
-if (isUsableImageUrl(primary)) return primary!.trim();
-if (isUsableImageUrl(secondary)) return secondary!.trim();
 if (primary && primary.trim() !== '') return primary.trim();
 if (secondary && secondary.trim() !== '') return secondary.trim();
 return createCustomSpotPlaceholder(fallbackLabel, isVideo);
 }
-
 const MYMEMORY_LANG_MAP: Record<string, string> = {
 ja: 'ja-JP',
 en: 'en-US',
@@ -803,7 +796,6 @@ return `${prefix} ${translated.trim()}`;
 }
 }
 } catch {
-// タイムアウト・ネットワークエラー時はフォールバックへ
 } finally {
 clearTimeout(timeoutId);
 }
@@ -855,6 +847,7 @@ const clampedX = Math.max(-maxX, Math.min(maxX, offset.x));
 const clampedY = Math.max(-maxY, Math.min(maxY, offset.y));
 return { scale: safeScale, offset: { x: clampedX, y: clampedY } };
 }
+
 // ==========================================
 // 1. 型定義 & 多言語・国×季節・自然現象マスターデータ
 // ==========================================
@@ -1514,203 +1507,53 @@ eulaFullText: `【wap 利用規約および位置情報ポリシー（Apple審�
 第3条（コンテンツの安全性・通報・ブロック・アカウント削除）
 1. ユーザー名の一意性およびNGワード・URL/連絡先・連続投稿制限により安全なコミュニティを維持します。
 2. 各投稿や個別コメント、タイムライン・詳細画面には理由選択式の「通報」機能および悪質ユーザーの「ブロック（🚫）」機能、設定画面からの「アカウント削除（退会）」機能、ならびにお問い合わせ窓口（wap.support.official@gmail.com）を完備しています。`,
-guideFullText: `📖【wap（ワップ）アップグレード操作ガイド】
+guideFullText: `📖【wap（ワップ）かんたん操作ガイド（小学生でもわかる！）】
 
-1️⃣ **マップの探索・ピン絞り込み・国×季節フィルター**
-- マップを引くと近くのピンが「+数字」で合体して見やすくなり、タップで一覧や詳細を開けます。
-- 「ピンを絞り込む」から全9モード（景色・グルメ・雨の日・カフェ・温泉・ショッピング・コテージ・ヴィラ・サウナ・宿）や「🐕 ペットOK」「🅿️ 駐車場あり」に加え、国×季節に応じた自然現象タグで絞り込めます。
+★ wapってどんなアプリ？
+地図の上に「写真」や「動画」のピンを置いて、世界中の旅の思い出やおすすめスポットを共有できる地図アプリだよ！
 
-2️⃣ **写真・動画の投稿・編集・削除とログカレンダー**
-- 「📷＋ 写真/動画を追加」から写真や動画を選ぶと、撮影日（EXIF）が自動反映され、マイページの「📅 ログ」カレンダーでは投稿日ではなく**写真を撮った日**に記録されます。
+━━━━━━━━━━━━━━━━━━━━
+1. 🗺️ マップ（地図）のつかいかた
+━━━━━━━━━━━━━━━━━━━━
+・画面をスワイプ（指でなぞる）して地図を動かせるよ。
+・ピンをズームアウト（小さく）すると、近くのピンが「+数字」でまとまるよ。タップすると一覧が見られるよ！
+・右下のボタン：
+  🎯＝いまいる場所にとぶよ
+  🪟＝地図を少しひろく見るよ
+  💾＝いま見ている地図を画像として保存できるよ
 
-3️⃣ **タイムライン＆詳細画面のコメント機能**
-- 詳細画面やコメント画面でコメントを楽しめます。`
+━━━━━━━━━━━━━━━━━━━━
+2. 🔎 ピンのしぼりこみ・さがしかた
+━━━━━━━━━━━━━━━━━━━━
+・上の検索バーに「京都」や「#絶景」と入れると、場所やハッシュタグでさがせるよ。
+・左の「ピンを絞り込む」ボタンから、9つのジャンル（景色・グルメ・雨の日・カフェ・温泉・ショッピング・コテージ・ヴィラ・サウナ・宿）や「🐕 ペットOK」「🅿️ 駐車場あり」、季節の自然タグでしぼりこめるよ！
+・右のセレクトから「🌎 ワールド」「👥 フレンド」「📍 マイマップ」を切り替えられるよ。
+
+━━━━━━━━━━━━━━━━━━━━
+3. 📷＋ 写真・動画のとうこう方法
+━━━━━━━━━━━━━━━━━━━━
+・左下の「📷＋ 写真 / 動画を追加」から写真や動画を選ぼう！
+・写真は指で動かしたり「＋」「－」ボタンで大きさや見える場所をちょうせいできるよ。画面からはみ出た部分も動かすと出てくるよ！
+・タイトルやキャプションは書かなくても投稿できるけど、書くと他の人から「❤️ いいね」されやすくなるよ！
+
+━━━━━━━━━━━━━━━━━━━━
+4. 🗓️ タイムライン＆🏆 ランキング
+━━━━━━━━━━━━━━━━━━━━
+・タイムラインでは、写真や動画をスワイプで次々と見られるよ。
+・❤️ を押すと「いいね（保存）」できるよ。
+・ランキングでは、たくさんの人に見られたり「いいね」された人気スポットがわかるよ！
+
+━━━━━━━━━━━━━━━━━━━━
+5. 👤 マイページ＆👥 フレンド＆⚙️ せってい
+━━━━━━━━━━━━━━━━━━━━
+・マイページでは、自分の投稿・📅 ログカレンダー（写真を撮った日に記録されるよ！）・❤️ 保存・🏅 バッジ・👥 フレンドが見られるよ。
+・自分のQRコードやフレンドコード（WAP-XXXX-XXXX）を使うと、友だちとつながれるよ！
+・左上の「☰」から、表示言語・マップの色・通知のオン/オフ（フリックでも切り替えられるよ！）・データ引き継ぎ・アカウント削除ができるよ。`
 };
 
 if (langCode === 'ja') return jaDict;
-
-const enDict: Record<string, string> = {
-step1Title: 'Step 1: Select Display Language',
-step1Desc: 'Choose your preferred language for wap.',
-step2Title: 'Step 2: Select Base Country',
-step2Desc: 'Choose your main country for the initial map (all 196 countries by region).',
-step3Title: 'Step 3: Basic Info & Profile',
-step3TitleEula: 'Step 4: Terms of Service & Location Policy',
-next: 'Next',
-back: 'Back',
-startApp: '🚀 Start wap',
-eulaAgree: 'I agree to the Terms of Service and Location Policy (Required)',
-map: 'Map',
-feed: 'Timeline',
-ranking: 'Ranking',
-profile: 'My Page',
-addPhoto: 'Add Photo / Video',
-exportMap: 'Save Map',
-filterBtn: 'Filter Pins',
-selectedModesLabel: 'Selected Modes',
-clearModesBtn: 'Clear',
-view: 'View',
-gourmet: 'Gourmet',
-rain: 'Rainy Day',
-cafe: 'Cafe',
-onsen: 'Onsen',
-shopping: 'Shopping',
-cottage_villa: 'Cottage & Villa',
-sauna: 'Sauna',
-inn: 'Inn',
-petOk: 'Pet OK',
-parkingOk: 'Parking',
-myMap: 'My Map',
-friends: 'Friends',
-world: 'World',
-openGoogleMaps: '🧭 Navigate with Google Maps',
-visited: 'Countries',
-posts: 'Posts',
-savesLabel: 'Saves',
-searchPlaceholder: '🔍 Search city, place, #tag (e.g. Tokyo, #view)',
-timelineSearchPlaceholder: '🔍 Search tags or keywords (e.g. #view, Tokyo)',
-countrySearchPlaceholder: '🔍 Search country name (e.g. Japan, France)',
-settings: '⚙️ Settings',
-notifSettingLabel: '✉️ Notifications (Likes received, comments, requests, mentions)',
-notifSettingDesc: 'Flick switch to toggle ON / OFF',
-deviceBannerLabel: '📲 Device Banner Notifications',
-deviceBannerDesc: 'Show banner alerts even when the app is not open',
-transferMenuBtn: '🔄 Data Transfer (Backup & Restore across devices)',
-editProfileBtn: '✏️ Edit Profile',
-userNameLabel: 'Username (A-Z, 0-9, ., _, 2-20 chars, no leading/trailing/double dots)',
-nicknameLabel: 'Nickname (Display name, 1-20 chars)',
-bioLabel: 'Bio',
-saveProfileBtn: 'Save',
-langSetting: '🌐 Display Language',
-mapColorSetting: '🎨 Map Theme',
-mapColorWhite: '⬜ White',
-mapColorDark: '⬛ Dark',
-mapColorBase: '🌿 Natural',
-baseCountrySetting: '📍 Base Country (Initial Map)',
-blockListTitle: '🚫 Blocked Users',
-eulaTitle: '📜 Terms of Service (EULA)',
-guideTitle: '📖 User Guide',
-translate: '🌐 Translate',
-close: 'Close',
-tabPosts: '📸 Posts',
-tabTimeline: '📅 Log',
-tabSaved: '❤️ Saved',
-tabBadges: '🏅 Badges',
-tabFriends: '👥 Friends',
-reportSpot: '🚨 Report post',
-blockUser: '🚫 Block user',
-supportContactBtn: '✉️ Contact Support (wap.support.official@gmail.com)',
-scopeWorld: '🌎 World',
-scopeFriends: '👥 Friends',
-scopeMy: '📍 My Map',
-deleteAccountBtn: '⚠️ Delete Account',
-commentPlaceholder: '💬 Write a comment...',
-inlineCommentPlaceholder: '💬 Comment from timeline...',
-modalCommentPlaceholder: '💬 Write a nice comment...',
-commentSend: 'Send',
-myQrCode: '📱 My QR Code',
-scanQrCode: '📷 Scan QR Code',
-retryBtn: '🔄 Retry',
-eulaFullText: `【wap Terms of Service & Location Policy (Zero Tolerance Edition)】
-
-Article 1 (Purpose, Consent & Zero Tolerance)
-These terms govern the use of the map-sharing app "wap". We enforce a zero-tolerance policy against abusive, harassing, discriminatory, sexually explicit, self-harm, violent, illegal drug, scam, spam/external link, or privacy-violating content. Violations may result in immediate removal or account suspension without prior notice.
-
-Article 2 (Location Data & Permissions)
-1. Location data is retrieved temporarily when you tap the current-location button (🎯) or use EXIF/place search/distance features.
-2. Location data (iOS: NSLocationWhenInUseUsageDescription) is used strictly for: "${IOS_INFO_PLIST_DESCRIPTIONS.NSLocationWhenInUseUsageDescription}".
-3. Camera and photo library access (iOS: NSCameraUsageDescription / NSPhotoLibraryUsageDescription) are used for capturing/selecting photos or videos and scanning QR codes. No continuous background location tracking or third-party data sales occur without explicit permission.
-
-Article 3 (Safety, Reporting, Blocking & Account Deletion)
-1. Unique usernames, strict profanity/spam checks, and rate limits help maintain a safe community.
-2. Each spot and comment provides reason-based reporting (🚨), two-step user blocking (🚫), account deletion in Settings, and support via wap.support.official@gmail.com.`,
-guideFullText: `📖【wap User Guide】
-
-1️⃣ Map Exploration, Pin Filtering & Country × Season Filter
-- Zooming out clusters nearby pins with a count badge; tap to open a list or spot details.
-- Filter across all 9 modes (View, Gourmet, Rainy Day, Cafe, Onsen, Shopping, Cottage & Villa, Sauna, Inn), Pet OK, Parking, and country/season tags.
-
-2️⃣ Posting, Editing, Deleting & Photo Date Log Calendar
-- Select photos or videos via "Add Photo / Video". EXIF capture dates are recorded in your Profile Log calendar by the date the photo was taken.
-
-3️⃣ Timeline & Detail Comments
-- Open any spot for full details and comments.`
-};
-
-if (langCode === 'en') return enDict;
-
-const langMeta = LANGUAGES[langCode];
-const nativeLabel = langMeta ? `${langMeta.flag} ${langMeta.nativeName}` : langCode.toUpperCase();
-
-if (langCode === 'ko') {
-return {
-...enDict,
-step1Title: 'Step 1: 표시 언어 선택',
-step2Title: 'Step 2: 기본 국가 선택',
-step3Title: 'Step 3: 기본 정보 및 프로필',
-step3TitleEula: 'Step 4: 이용약관 및 위치정보 정책',
-next: '다음',
-back: '이전',
-startApp: '🚀 wap 시작하기',
-map: '지도',
-feed: '타임라인',
-ranking: '랭킹',
-profile: '마이페이지',
-addPhoto: '사진 / 동영상 추가',
-filterBtn: '핀 필터',
-settings: '⚙️ 설정',
-editProfileBtn: '✏️ 프로필 편집',
-translate: '🌐 번역하기',
-close: '닫기',
-commentPlaceholder: '💬 댓글을 입력하세요...',
-commentSend: '전송',
-myQrCode: '📱 내 QR 코드',
-scanQrCode: '📷 QR 코드 스캔',
-};
+return { ...jaDict };
 }
-
-if (langCode === 'zh' || langCode === 'zh_tw') {
-const isTw = langCode === 'zh_tw';
-return {
-...enDict,
-step1Title: isTw ? 'Step 1: 選擇顯示語言' : 'Step 1: 选择显示语言',
-step2Title: isTw ? 'Step 2: 選擇基準國家' : 'Step 2: 选择基准国家',
-step3Title: isTw ? 'Step 3: 基本資料與個人檔案' : 'Step 3: 基本信息与个人资料',
-step3TitleEula: isTw ? 'Step 4: 使用條款與定位政策' : 'Step 4: 使用条款与定位政策',
-next: isTw ? '下一步' : '下一步',
-back: isTw ? '返回' : '返回',
-startApp: isTw ? '🚀 開始使用 wap' : '🚀 开始使用 wap',
-map: isTw ? '地圖' : '地图',
-feed: isTw ? '動態時間軸' : '动态时间轴',
-ranking: isTw ? '排行榜' : '排行榜',
-profile: isTw ? '個人主頁' : '我的主页',
-addPhoto: isTw ? '新增照片 / 影片' : '添加照片 / 视频',
-filterBtn: isTw ? '篩選圖釘' : '筛选图钉',
-settings: isTw ? '⚙️ 設定' : '⚙️ 设置',
-editProfileBtn: isTw ? '✏️ 編輯個人資料' : '✏️ 编辑个人资料',
-translate: isTw ? '🌐 翻譯' : '🌐 翻译',
-close: isTw ? '關閉' : '关闭',
-commentPlaceholder: isTw ? '💬 輸入留言...' : '💬 输入评论...',
-commentSend: isTw ? '送出' : '发送',
-myQrCode: isTw ? '📱 我的 QR 條碼' : '📱 我的二维码',
-scanQrCode: isTw ? '📷 掃描 QR 條碼' : '📷 扫描二维码',
-};
-}
-
-return {
-...enDict,
-step1Title: `${nativeLabel} — ${enDict.step1Title}`,
-step2Title: `${nativeLabel} — ${enDict.step2Title}`,
-step3Title: `${nativeLabel} — ${enDict.step3Title}`,
-step3TitleEula: `${nativeLabel} — ${enDict.step3TitleEula}`,
-settings: `${nativeLabel} — ${enDict.settings}`,
-eulaTitle: `${nativeLabel} — ${enDict.eulaTitle}`,
-guideTitle: `${nativeLabel} — ${enDict.guideTitle}`,
-eulaFullText: `[${nativeLabel}]\n${enDict.eulaFullText}`,
-guideFullText: `[${nativeLabel}]\n${enDict.guideFullText}`,
-};
-}
-
 export const COUNTRIES: Record<string, { names: Record<string, string>; flag: string; region: string; lat: number; lon: number; zoom: number }> = {
 JP: { names: { ja: '日本', en: 'Japan', ko: '일본', zh: '日本' }, flag: '🇯🇵', region: '🌏 東アジア', lat: 36.2048, lon: 138.2529, zoom: 5 },
 KR: { names: { ja: '韓国', en: 'South Korea', ko: '한국', zh: '韩国' }, flag: '🇰🇷', region: '🌏 東アジア', lat: 35.9078, lon: 127.7669, zoom: 7 },
@@ -1804,7 +1647,7 @@ MC: { names: { ja: 'モナコ', en: 'Monaco', ko: '모나코', zh: '摩纳哥' }
 SM: { names: { ja: 'サンマリノ', en: 'San Marino', ko: '산마리노', zh: '圣马力诺' }, flag: '🇸🇲', region: '🇪🇺 ヨーロッパ', lat: 43.9424, lon: 12.4578, zoom: 12 },
 VA: { names: { ja: 'バチカン市国', en: 'Vatican City', ko: '바티칸 시국', zh: '梵蒂冈' }, flag: '🇻🇦', region: '🇪🇺 ヨーロッパ', lat: 41.9029, lon: 12.4534, zoom: 14 },
 AD: { names: { ja: 'アンドラ', en: 'Andorra', ko: '안도라', zh: '安道尔' }, flag: '🇦🇩', region: '🇪🇺 ヨーロッパ', lat: 42.5063, lon: 1.5218, zoom: 10 },
-LI: { names: { ja: 'リヒテンシュタイン', en: 'Liechtenstein', ko: '리히텐슈타인', zh: '列支敦士登' }, flag: '🇱🇮', region: '🇪🇺 ヨーロッパ', lat: 47.1660, lon: 9.5554, zoom: 11 },
+LI: { names: { ja: 'リヒテンシュタイン', en: 'Liechtenstein', ko: '리히텐슈タ인', zh: '列支敦士登' }, flag: '🇱🇮', region: '🇪🇺 ヨーロッパ', lat: 47.1660, lon: 9.5554, zoom: 11 },
 US: { names: { ja: 'アメリカ', en: 'United States', ko: '미국', zh: '美国' }, flag: '🇺🇸', region: '🗽 北米・中米', lat: 37.0902, lon: -95.7129, zoom: 4 },
 CA: { names: { ja: 'カナダ', en: 'Canada', ko: '캐나다', zh: '加拿大' }, flag: '🇨🇦', region: '🗽 北米・中米', lat: 56.1304, lon: -106.3468, zoom: 3 },
 MX: { names: { ja: 'メキシコ', en: 'Mexico', ko: '멕시코', zh: '墨西哥' }, flag: '🇲🇽', region: '🗽 北米・中米', lat: 23.6345, lon: -102.5528, zoom: 5 },
@@ -2357,7 +2200,7 @@ touchAction: 'manipulation',
 };
 
 // ==========================================
-// 3. Leaflet コンポーネント
+// 3. Leaflet コンポーネント（ピンサムネイル即時確実表示）
 // ==========================================
 const LeafletMapComponent = ({
 spots,
@@ -2408,6 +2251,7 @@ onSelectClusterRef.current = onSelectCluster;
 onDoubleTapRef.current = onDoubleTap;
 
 const [thumbCache, setThumbCache] = useState<Record<string, string>>({});
+const [mapTick, setMapTick] = useState<number>(0);
 const [currentZoomForCluster, setCurrentZoomForCluster] = useState<number>(zoom);
 const bgColor = getMapContainerBgColor(theme);
 const tileConfig = useMemo(() => getLeafletTileConfig(theme), [theme]);
@@ -2432,10 +2276,21 @@ const fallbackSvg = createCustomSpotPlaceholder(spot.title || 'WAP', spot.fileTy
 const url = resolveSpotThumbnailSrc(spot);
 if (!url || thumbCacheRef.current[url]) return;
 
-const img = new Image();
-if (url.startsWith('http://') || url.startsWith('https://')) {
-img.crossOrigin = 'anonymous';
+if (url.startsWith('data:')) {
+setThumbCache((prev) => (prev[url] ? prev : { ...prev, [url]: url }));
+return;
 }
+
+let settled = false;
+const saveCache = (val: string) => {
+if (settled) return;
+settled = true;
+setThumbCache((prev) => (prev[url] ? prev : { ...prev, [url]: val }));
+};
+
+// CORS対応画像でcanvas変換を試みつつ、失敗やタイムアウト時も必ず実URLまたはプレースホルダーを即時セット
+const img = new Image();
+img.crossOrigin = 'anonymous';
 img.onload = () => {
 try {
 const canvas = document.createElement('canvas');
@@ -2446,17 +2301,26 @@ if (ctx) {
 ctx.fillStyle = PIN_BLUE_COLOR;
 ctx.fillRect(0, 0, 64, 64);
 ctx.drawImage(img, 0, 0, 64, 64);
-const dataUri = canvas.toDataURL('image/jpeg', 0.9);
-setThumbCache((prev) => (prev[url] ? prev : { ...prev, [url]: dataUri }));
+const dataUri = canvas.toDataURL('image/jpeg', 0.88);
+saveCache(dataUri);
+return;
 }
-} catch {
-setThumbCache((prev) => (prev[url] ? prev : { ...prev, [url]: url }));
-}
+} catch {}
+saveCache(url);
 };
 img.onerror = () => {
-setThumbCache((prev) => (prev[url] ? prev : { ...prev, [url]: fallbackSvg }));
+const plainImg = new Image();
+plainImg.onload = () => saveCache(url);
+plainImg.onerror = () => saveCache(fallbackSvg);
+plainImg.src = url;
 };
 img.src = url;
+
+setTimeout(() => {
+if (!settled) {
+saveCache(url);
+}
+}, 2000);
 });
 }, [spots]);
 
@@ -2476,7 +2340,7 @@ onMapReadyRef.current?.();
 
 const safetyReadyTimer = setTimeout(() => {
 notifyReadyOnce();
-}, 700);
+}, 600);
 
 const setupMap = async () => {
 try {
@@ -2519,6 +2383,8 @@ labelLayerRef.current = labelGroup;
 const markerGroup = L.layerGroup().addTo(map);
 markerLayerRef.current = markerGroup;
 
+setMapTick((v) => v + 1);
+
 const syncViewportState = () => {
 if (rafId !== null) return;
 rafId = requestAnimationFrame(() => {
@@ -2552,9 +2418,10 @@ resizeObserver.observe(mapRef.current);
 setTimeout(() => {
 if (!isCancelled && mapInstanceRef.current) {
 mapInstanceRef.current.invalidateSize();
+setMapTick((v) => v + 1);
 notifyReadyOnce();
 }
-}, 200);
+}, 180);
 } catch {
 notifyReadyOnce();
 }
@@ -2604,6 +2471,7 @@ const map = mapInstanceRef.current;
 if (!map) return;
 setTimeout(() => {
 map.invalidateSize();
+setMapTick((v) => v + 1);
 }, 60);
 }, [theme, isVisibleTab]);
 
@@ -2667,7 +2535,7 @@ iconAnchor: [0, 0],
 L.marker([place.lat, place.lon], { icon, interactive: false }).addTo(labelGroup);
 });
 }
-}, [userLang, currentZoomForCluster, theme]);
+}, [userLang, currentZoomForCluster, theme, mapTick]);
 
 useEffect(() => {
 const L = leafletLibRef.current;
@@ -2712,40 +2580,31 @@ const groupSpots = cl.spots;
 const spot = groupSpots[0];
 const count = groupSpots.length;
 const rawUrl = resolveSpotThumbnailSrc(spot);
+const fallbackSvg = escapeHtmlAttr(createCustomSpotPlaceholder(spot.title || 'WAP', spot.fileType === 'video'));
 const imgUrl = escapeHtmlAttr(thumbCache[rawUrl] || rawUrl);
 const safeTitle = escapeHtmlAttr(
 count > 1 ? `${spot.title}（他${count - 1}件）` : (spot.title || '')
 );
 
-const badgeSvg =
+const badgeHtml =
 count > 1
-? `
-<circle cx="36" cy="10" r="10.5" fill="#ef4444" stroke="#ffffff" stroke-width="2" />
-<text x="36" y="14" fill="#ffffff" font-size="10.5" font-weight="900" text-anchor="middle">+${Math.min(99, count - 1)}</text>
-`
+? `<div style="position:absolute;top:-2px;right:-2px;min-width:20px;height:20px;padding:0 4px;border-radius:999px;background:#ef4444;color:#ffffff;border:2px solid #ffffff;font-size:10px;font-weight:900;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,0.3);z-index:3;">+${Math.min(99, count - 1)}</div>`
 : '';
 
 const html = `
-<div title="${safeTitle}" style="width:44px;height:48px;position:relative;cursor:pointer;">
-<svg xmlns="http://www.w3.org/2000/svg" width="44" height="48" viewBox="0 0 44 48">
-<defs>
-<clipPath id="wapPinClip-${spot.id}">
-<circle cx="22" cy="18" r="14.2" />
-</clipPath>
-</defs>
-<path d="M22 46 C22 46 38.5 29.5 38.5 18 C38.5 8.8 31.1 1.5 22 1.5 C12.9 1.5 5.5 8.8 5.5 18 C5.5 29.5 22 46 22 46 Z" fill="${PIN_BLUE_COLOR}" stroke="#ffffff" stroke-width="2.5" />
-<circle cx="22" cy="18" r="14.2" fill="${PIN_BLUE_COLOR}" />
-<image href="${imgUrl}" xlink:href="${imgUrl}" x="7.8" y="3.8" width="28.4" height="28.4" clip-path="url(#wapPinClip-${spot.id})" preserveAspectRatio="xMidYMid slice" />
-${badgeSvg}
-</svg>
+<div title="${safeTitle}" style="width:44px;height:50px;position:relative;cursor:pointer;">
+  <div style="width:36px;height:36px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:${PIN_BLUE_COLOR};border:2.5px solid #ffffff;box-shadow:0 3px 10px rgba(0,0,0,0.32);position:absolute;top:2px;left:4px;overflow:hidden;">
+    <img src="${imgUrl}" alt="" onerror="this.onerror=null;this.src='${fallbackSvg}'" style="width:100%;height:100%;object-fit:cover;transform:rotate(45deg) scale(1.22);display:block;background:${PIN_BLUE_COLOR};" />
+  </div>
+  ${badgeHtml}
 </div>
 `;
 
 const icon = L.divIcon({
 html,
 className: 'wap-leaflet-pin-icon',
-iconSize: [44, 48],
-iconAnchor: [22, 46],
+iconSize: [44, 50],
+iconAnchor: [22, 48],
 });
 
 const marker = L.marker([cl.lat, cl.lon], { icon });
@@ -2758,7 +2617,7 @@ onSelectSpotRef.current(spot);
 });
 marker.addTo(markerGroup);
 });
-}, [spots, thumbCache, currentZoomForCluster]);
+}, [spots, thumbCache, currentZoomForCluster, mapTick]);
 
 return (
 <div style={{ width: '100%', height: '100%', position: 'absolute', inset: 0, background: bgColor, touchAction: 'auto' }}>
@@ -2790,7 +2649,6 @@ style={{ width: '100%', height: '100%', minHeight: '200px', background: bgColor 
 </div>
 );
 };
-
 // ==========================================
 // 4. メインコンポーネント
 // ==========================================
@@ -2848,7 +2706,13 @@ items: MediaItem[];
 index: number;
 title: string;
 } | null>(null);
+const [fullscreenZoom, setFullscreenZoom] = useState<number>(1);
+const [fullscreenPan, setFullscreenPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
 const fullscreenSwipeStartXRef = useRef<number | null>(null);
+const fullscreenPinchDistRef = useRef<number | null>(null);
+const fullscreenPinchScaleRef = useRef<number>(1);
+const fullscreenDraggingRef = useRef<boolean>(false);
+const fullscreenDragStartRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
 const detailSwipeStartXRef = useRef<number | null>(null);
 
 const [eulaChecked, setEulaChecked] = useState<boolean>(false);
@@ -2864,12 +2728,14 @@ const [isModeSelectScreenOpen, setIsModeSelectScreenOpen] = useState<boolean>(fa
 const [mapTheme, setMapTheme] = useState<MapThemeType>('light');
 const [displayScope, setDisplayScope] = useState<DisplayScope>('world');
 const [mapSearchKeyword, setMapSearchKeyword] = useState<string>('');
+const [activeSearchFilter, setActiveSearchFilter] = useState<string>('');
 const [timelineSearchKeyword, setTimelineSearchKeyword] = useState<string>('');
 const [isSearchingLocation, setIsSearchingLocation] = useState<boolean>(false);
 const [mapSearchSuggestions, setMapSearchSuggestions] = useState<PlaceSuggestion[]>([]);
 
 const [isTimelineMuted, setIsTimelineMuted] = useState<boolean>(true);
 const [isDeletingAccount, setIsDeletingAccount] = useState<boolean>(false);
+const [isDeleteAccountConfirmStage, setIsDeleteAccountConfirmStage] = useState<boolean>(false);
 const [isKeyboardOpen, setIsKeyboardOpen] = useState<boolean>(false);
 const [isRefreshingLatest, setIsRefreshingLatest] = useState<boolean>(false);
 const [isSavingProfile, setIsSavingProfile] = useState<boolean>(false);
@@ -3158,6 +3024,7 @@ groups[c.region].push([code, c]);
 return groups;
 }, [countrySearchQuery]);
 
+// 場所検索（activeSearchFilter）でマップ移動してもピンが消えないように保持
 const filteredSpots = useMemo(() => {
 return spots.filter((s) => {
 if (!hasRealMediaOrValidSpot(s)) return false;
@@ -3201,17 +3068,13 @@ if (!isMyPost && !isFriendPost) return false;
 if (!isMyPost) return false;
 }
 
-if (mapSearchKeyword.trim()) {
-const kw = mapSearchKeyword.toLowerCase();
-if (kw.startsWith('#')) {
-const rawTag = kw.replace('#', '');
-return s.tags?.some((t) => t.toLowerCase().includes(rawTag)) || s.description.toLowerCase().includes(kw);
-}
-return s.title.toLowerCase().includes(kw) || s.description.toLowerCase().includes(kw) || s.cityName.toLowerCase().includes(kw);
+if (activeSearchFilter.trim().startsWith('#')) {
+const rawTag = activeSearchFilter.trim().toLowerCase().replace('#', '');
+return s.tags?.some((t) => t.toLowerCase().includes(rawTag)) || s.description.toLowerCase().includes(activeSearchFilter.trim().toLowerCase());
 }
 return true;
 });
-}, [spots, deletedSpotIds, deletedUserIds, blockedUsers, reportedSpotIds, selectedCategories, filterPetOk, filterParkingOk, selectedSeasonalTagLabels, displayScope, acceptedFriends, mapSearchKeyword, myOwnerIds, userName, nickname]);
+}, [spots, deletedSpotIds, deletedUserIds, blockedUsers, reportedSpotIds, selectedCategories, filterPetOk, filterParkingOk, selectedSeasonalTagLabels, displayScope, acceptedFriends, activeSearchFilter, myOwnerIds, userName, nickname]);
 
 const timelineSpots = useMemo(() => {
 const validSpots = spots.filter(
@@ -3293,7 +3156,11 @@ const receivedSaves = mySpots.reduce((acc, cur) => acc + (cur.savedCount || 0), 
 const myLikedSaves = savedSpots.filter((s) => !isMyOwnedSpot(s)).length;
 return receivedSaves + myLikedSaves;
 }, [mySpots, savedSpots]);
-const totalMyViewsCount = useMemo(() => mySpots.reduce((acc, cur) => acc + (cur.viewsCount || 0), 0), [mySpots]);
+// 自分の投稿を自分で見たview数は除外（他のユーザーが見たview数のみ集計）
+const totalMyViewsCount = useMemo(
+() => mySpots.reduce((acc, cur) => acc + Math.max(0, Number(cur.viewsCount || 0)), 0),
+[mySpots]
+);
 const userRank = useMemo(() => getUserTitle(mySpots.length, userLangCode), [mySpots.length, userLangCode]);
 
 const monthlyLogSummary = useMemo(() => {
@@ -3561,6 +3428,8 @@ createdAt: spot.createdAt,
 const openFullscreenMedia = (items: MediaItem[], startIndex: number, title: string) => {
 if (!items || items.length === 0) return;
 const clampedIdx = Math.max(0, Math.min(items.length - 1, startIndex));
+setFullscreenZoom(1);
+setFullscreenPan({ x: 0, y: 0 });
 setFullscreenMediaInfo({ items, index: clampedIdx, title });
 };
 
@@ -3984,8 +3853,7 @@ showToast('✅');
 showWarning('⚠️ WAP1-...');
 }
 };
-
-const upsertFriendRowWithFallback = async (
+  const upsertFriendRowWithFallback = async (
 fullRow: Record<string, any>,
 basicRow: Record<string, any>
 ): Promise<{ ok: boolean; errorMsg: string }> => {
@@ -4594,17 +4462,24 @@ const lat = parseFloat(item.lat);
 const lon = parseFloat(item.lon);
 setTargetCenter([lat, lon]);
 setTargetZoom(14);
-setMapSearchKeyword(item.display_name.split(',')[0]);
+const placeName = item.display_name.split(',')[0];
+setMapSearchKeyword(placeName);
+setActiveSearchFilter('');
 setMapSearchSuggestions([]);
-showToast(`📍 ${item.display_name.split(',')[0]}`);
+showToast(`📍 ${placeName}`);
 };
 
 const handleJumpLocationSearch = async (e?: React.FormEvent) => {
 if (e) e.preventDefault();
-if (!mapSearchKeyword.trim()) return;
+const trimmed = mapSearchKeyword.trim();
+if (!trimmed) {
+setActiveSearchFilter('');
+return;
+}
 
-if (mapSearchKeyword.startsWith('#')) {
-showToast(`🏷️ ${mapSearchKeyword}`);
+if (trimmed.startsWith('#')) {
+setActiveSearchFilter(trimmed);
+showToast(`🏷️ ${trimmed}`);
 setMapSearchSuggestions([]);
 return;
 }
@@ -4614,7 +4489,7 @@ handleSelectMapSuggestion(mapSearchSuggestions[0]);
 } else {
 setIsSearchingLocation(true);
 try {
-const data = await searchPlacesByQuery(mapSearchKeyword);
+const data = await searchPlacesByQuery(trimmed);
 if (data && data[0]) {
 handleSelectMapSuggestion(data[0]);
 } else {
@@ -4717,13 +4592,17 @@ showToast('🖼️');
 }
 };
 
+// 自分の投稿を開いたときは自分のview数を増やさない
 const handleOpenSpot = (spot: Spot) => {
 if (!isSpotVisibleForUser(spot)) return;
-const nextSpot = { ...spot, viewsCount: spot.viewsCount + 1 };
+const ownedByMe = isMyOwnedSpot(spot);
+const nextSpot = ownedByMe ? spot : { ...spot, viewsCount: (spot.viewsCount || 0) + 1 };
+if (!ownedByMe) {
 setSpots(prev => prev.map(s => s.id === spot.id ? nextSpot : s));
+void syncSpotToSupabase(nextSpot);
+}
 setSelectedSpot(nextSpot);
 setActiveMediaIndex(0);
-void syncSpotToSupabase(nextSpot);
 };
 
 const handleStartEditMySpot = (spot: Spot) => {
@@ -4804,10 +4683,8 @@ showToast('🗑️');
 
 const handleDeleteAccountAndPosts = async () => {
 if (isDeletingAccount) return;
-if (!window.confirm('⚠️?')) {
-return;
-}
 
+setIsDeleteAccountConfirmStage(false);
 setIsDeletingAccount(true);
 
 try {
@@ -4895,47 +4772,54 @@ setEulaChecked(false);
 setHasScrolledToBottom(false);
 setIsOnboarding(true);
 
-showToast('🗑️');
+showToast('🗑️ アカウントを削除しました');
 } finally {
 setIsDeletingAccount(false);
 }
 };
 
+// いいね押下時のエラー・固まり解消＆いいね数即時反映（複数投稿モーダルも同期更新）
 const handleToggleLike = (spotId: string) => {
 if (!spotId || likingSpotIdsRef.current.has(spotId)) return;
 likingSpotIdsRef.current.add(spotId);
 
 try {
 const isCurrentlyLiked = likedSpotIds.includes(spotId);
-const targetSpotObj = spots.find((s) => s.id === spotId);
+const targetSpotObj =
+spots.find((s) => s.id === spotId) ||
+(selectedSpot && selectedSpot.id === spotId ? selectedSpot : undefined) ||
+multiPostsList.find((s) => s.id === spotId);
+
+const currentCount = Number(targetSpotObj?.savedCount || 0);
+const nextSavedCount = isCurrentlyLiked
+? Math.max(0, currentCount - 1)
+: currentCount + 1;
 
 setLikedSpotIds((prev) => {
 const exists = prev.includes(spotId);
-if (!isCurrentlyLiked && exists) return prev;
-if (isCurrentlyLiked && !exists) return prev;
-return exists ? prev.filter((id) => id !== spotId) : [...prev, spotId];
+if (isCurrentlyLiked) {
+return exists ? prev.filter((id) => id !== spotId) : prev;
+}
+return exists ? prev : [...prev, spotId];
 });
-
-const nextSavedCount = targetSpotObj
-? (isCurrentlyLiked
-? Math.max(0, (targetSpotObj.savedCount || 0) - 1)
-: (targetSpotObj.savedCount || 0) + 1)
-: 0;
-
-const updatedTarget: Spot | null = targetSpotObj
-? { ...targetSpotObj, savedCount: nextSavedCount }
-: null;
 
 setSpots((prev) =>
 prev.map((s) => (s.id === spotId ? { ...s, savedCount: nextSavedCount } : s))
 );
 
-if (updatedTarget) {
-setSelectedSpot((prev) => (prev && prev.id === spotId ? updatedTarget : prev));
-void syncSpotToSupabase(updatedTarget);
-}
+setMultiPostsList((prev) =>
+prev.map((s) => (s.id === spotId ? { ...s, savedCount: nextSavedCount } : s))
+);
 
-if (!isCurrentlyLiked && targetSpotObj && isMyOwnedSpot(targetSpotObj)) {
+setSelectedSpot((prev) =>
+prev && prev.id === spotId ? { ...prev, savedCount: nextSavedCount } : prev
+);
+
+if (targetSpotObj) {
+const updatedTarget: Spot = { ...targetSpotObj, savedCount: nextSavedCount };
+void syncSpotToSupabase(updatedTarget).catch(() => {});
+
+if (!isCurrentlyLiked && isMyOwnedSpot(targetSpotObj)) {
 pushAppNotification(
 'like',
 'いいねされました',
@@ -4944,16 +4828,18 @@ displayName,
 spotId
 );
 }
+}
 
 showToast(isCurrentlyLiked ? '🤍' : '❤️');
+} catch (err) {
+console.error('Toggle like error:', err);
 } finally {
 setTimeout(() => {
 likingSpotIdsRef.current.delete(spotId);
 }, 120);
 }
 };
-
-const openReportModalForSpot = (spot: Spot) => {
+  const openReportModalForSpot = (spot: Spot) => {
 setReportTargetInfo({
 spotId: spot.id,
 targetTitle: spot.title,
@@ -5070,7 +4956,7 @@ note: '',
 
 const finalizeTwoStageBlockUser = () => {
 if (!blockStageInfo) return;
-const { targetIdentifier, targetDisplayName, reason, note } = blockStageInfo;
+const { targetIdentifier, targetDisplayName, note } = blockStageInfo;
 if (note.trim()) {
 const checkNote = checkSpamAndInappropriateContent(note);
 if (checkNote.isViolating) {
@@ -5204,7 +5090,8 @@ setNewCommentText('');
 setReplyTargetUser(null);
 showToast('💬');
 };
-  const parseFilesToPendingList = async (files: File[]): Promise<PendingUploadItem[]> => {
+
+const parseFilesToPendingList = async (files: File[]): Promise<PendingUploadItem[]> => {
 const EXIFModule = await import('exif-js');
 const EXIF = EXIFModule.default || EXIFModule;
 const pendingList: PendingUploadItem[] = [];
@@ -5493,7 +5380,7 @@ userHandle: userName.trim() || undefined,
 userBadge: userRank.title,
 userAvatar,
 isFirstExplorer,
-viewsCount: 1,
+viewsCount: 0,
 savedCount: 0,
 title: effectiveTitle,
 description: effectiveDescription,
@@ -5973,7 +5860,8 @@ window.removeEventListener('online', handleOnline);
 window.removeEventListener('offline', handleOffline);
 };
 }, []);
-  useEffect(() => {
+
+useEffect(() => {
 if (!isClient) return;
 if (currentTab === 'profile' || profileSubTab === 'friends') {
 if (userName.trim() || nickname.trim()) {
@@ -6118,8 +6006,7 @@ setNetworkErrorNotice('Network');
 }, 300);
 return () => clearTimeout(timer);
 }, [addressSearchQuery, userLangCode]);
-
-const themeAccent = mapTheme === 'dark' ? '#38bdf8' : mapTheme === 'pastel' ? '#d97706' : PIN_BLUE_COLOR;
+  const themeAccent = mapTheme === 'dark' ? '#38bdf8' : mapTheme === 'pastel' ? '#d97706' : PIN_BLUE_COLOR;
 const currentBackgroundColor = '#ffffff';
 const headerBgColor = '#ffffff';
 const headerTextColor = '#0f172a';
@@ -6336,29 +6223,106 @@ style={{ position: 'fixed', top: 'calc(env(safe-area-inset-top, 0px) + 54px)', l
 {fullscreenMediaInfo && (() => {
 const curItem = fullscreenMediaInfo.items[fullscreenMediaInfo.index] || fullscreenMediaInfo.items[0];
 const totalItems = fullscreenMediaInfo.items.length;
+const clampFsPan = (z: number, raw: { x: number; y: number }) => {
+const safeZ = Math.max(1, Math.min(4.5, z));
+const maxX = Math.max(0, ((safeZ - 1) * 320) / 2);
+const maxY = Math.max(0, ((safeZ - 1) * 480) / 2);
+return {
+z: safeZ,
+x: Math.max(-maxX, Math.min(maxX, raw.x)),
+y: Math.max(-maxY, Math.min(maxY, raw.y)),
+};
+};
 return (
 <div
+onWheel={(e) => {
+const delta = e.deltaY < 0 ? 0.35 : -0.35;
+const next = clampFsPan(fullscreenZoom + delta, fullscreenPan);
+setFullscreenZoom(next.z);
+setFullscreenPan({ x: next.x, y: next.y });
+}}
 onTouchStart={(e) => {
-if (e.touches.length === 1) {
+if (e.touches.length === 2) {
+const dx = e.touches[0].clientX - e.touches[1].clientX;
+const dy = e.touches[0].clientY - e.touches[1].clientY;
+fullscreenPinchDistRef.current = Math.sqrt(dx * dx + dy * dy);
+fullscreenPinchScaleRef.current = fullscreenZoom;
+fullscreenSwipeStartXRef.current = null;
+} else if (e.touches.length === 1) {
+if (fullscreenZoom > 1) {
+fullscreenDraggingRef.current = true;
+fullscreenDragStartRef.current = {
+x: e.touches[0].clientX - fullscreenPan.x,
+y: e.touches[0].clientY - fullscreenPan.y,
+};
+} else {
 fullscreenSwipeStartXRef.current = e.touches[0].clientX;
+}
+}
+}}
+onTouchMove={(e) => {
+if (e.touches.length === 2 && fullscreenPinchDistRef.current !== null) {
+const dx = e.touches[0].clientX - e.touches[1].clientX;
+const dy = e.touches[0].clientY - e.touches[1].clientY;
+const dist = Math.sqrt(dx * dx + dy * dy);
+const next = clampFsPan(
+fullscreenPinchScaleRef.current * (dist / fullscreenPinchDistRef.current),
+fullscreenPan
+);
+setFullscreenZoom(next.z);
+setFullscreenPan({ x: next.x, y: next.y });
+} else if (fullscreenDraggingRef.current && e.touches.length === 1 && fullscreenZoom > 1) {
+const next = clampFsPan(fullscreenZoom, {
+x: e.touches[0].clientX - fullscreenDragStartRef.current.x,
+y: e.touches[0].clientY - fullscreenDragStartRef.current.y,
+});
+setFullscreenPan({ x: next.x, y: next.y });
 }
 }}
 onTouchEnd={(e) => {
-if (fullscreenSwipeStartXRef.current === null || totalItems <= 1) return;
+fullscreenPinchDistRef.current = null;
+fullscreenDraggingRef.current = false;
+if (fullscreenZoom > 1 || fullscreenSwipeStartXRef.current === null || totalItems <= 1) {
+fullscreenSwipeStartXRef.current = null;
+return;
+}
 const endX = e.changedTouches[0]?.clientX ?? fullscreenSwipeStartXRef.current;
 const deltaX = endX - fullscreenSwipeStartXRef.current;
 fullscreenSwipeStartXRef.current = null;
 if (deltaX > 45) {
+setFullscreenZoom(1);
+setFullscreenPan({ x: 0, y: 0 });
 setFullscreenMediaInfo((prev) =>
 prev
 ? { ...prev, index: (prev.index - 1 + totalItems) % totalItems }
 : null
 );
 } else if (deltaX < -45) {
+setFullscreenZoom(1);
+setFullscreenPan({ x: 0, y: 0 });
 setFullscreenMediaInfo((prev) =>
 prev ? { ...prev, index: (prev.index + 1) % totalItems } : null
 );
 }
+}}
+onMouseDown={(e) => {
+if (fullscreenZoom <= 1) return;
+fullscreenDraggingRef.current = true;
+fullscreenDragStartRef.current = {
+x: e.clientX - fullscreenPan.x,
+y: e.clientY - fullscreenPan.y,
+};
+}}
+onMouseMove={(e) => {
+if (!fullscreenDraggingRef.current || fullscreenZoom <= 1) return;
+const next = clampFsPan(fullscreenZoom, {
+x: e.clientX - fullscreenDragStartRef.current.x,
+y: e.clientY - fullscreenDragStartRef.current.y,
+});
+setFullscreenPan({ x: next.x, y: next.y });
+}}
+onMouseUp={() => {
+fullscreenDraggingRef.current = false;
 }}
 style={{
 position: 'fixed',
@@ -6369,6 +6333,8 @@ display: 'flex',
 flexDirection: 'column',
 justifyContent: 'center',
 alignItems: 'center',
+overflow: 'hidden',
+touchAction: 'none',
 paddingTop: 'env(safe-area-inset-top, 0px)',
 paddingBottom: 'env(safe-area-inset-bottom, 0px)',
 }}
@@ -6382,15 +6348,55 @@ right: '16px',
 display: 'flex',
 justifyContent: 'space-between',
 alignItems: 'center',
+gap: '8px',
 zIndex: 10,
 }}
 >
-<span style={{ color: '#ffffff', fontSize: '12px', fontWeight: 'bold', background: 'rgba(15,23,42,0.75)', padding: '6px 12px', borderRadius: '16px' }}>
+<span style={{ color: '#ffffff', fontSize: '12px', fontWeight: 'bold', background: 'rgba(15,23,42,0.75)', padding: '6px 12px', borderRadius: '16px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
 {fullscreenMediaInfo.title} {totalItems > 1 ? `(${fullscreenMediaInfo.index + 1}/${totalItems})` : ''}
 </span>
+<div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
 <button
 type="button"
-onClick={() => setFullscreenMediaInfo(null)}
+onClick={() => {
+const next = clampFsPan(fullscreenZoom + 0.5, fullscreenPan);
+setFullscreenZoom(next.z);
+setFullscreenPan({ x: next.x, y: next.y });
+}}
+style={{ background: 'rgba(255,255,255,0.2)', color: '#fff', border: '1px solid rgba(255,255,255,0.35)', borderRadius: '16px', padding: '6px 10px', fontSize: '12px', fontWeight: '900', cursor: 'pointer' }}
+>
+＋
+</button>
+<button
+type="button"
+onClick={() => {
+const next = clampFsPan(fullscreenZoom - 0.5, fullscreenPan);
+setFullscreenZoom(next.z);
+setFullscreenPan({ x: next.x, y: next.y });
+}}
+style={{ background: 'rgba(255,255,255,0.2)', color: '#fff', border: '1px solid rgba(255,255,255,0.35)', borderRadius: '16px', padding: '6px 10px', fontSize: '12px', fontWeight: '900', cursor: 'pointer' }}
+>
+－
+</button>
+{fullscreenZoom > 1 && (
+<button
+type="button"
+onClick={() => {
+setFullscreenZoom(1);
+setFullscreenPan({ x: 0, y: 0 });
+}}
+style={{ background: 'rgba(255,255,255,0.2)', color: '#fff', border: '1px solid rgba(255,255,255,0.35)', borderRadius: '16px', padding: '6px 10px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}
+>
+1x
+</button>
+)}
+<button
+type="button"
+onClick={() => {
+setFullscreenZoom(1);
+setFullscreenPan({ x: 0, y: 0 });
+setFullscreenMediaInfo(null);
+}}
 style={{
 background: 'rgba(255,255,255,0.2)',
 color: '#ffffff',
@@ -6405,6 +6411,7 @@ cursor: 'pointer',
 ✕ {t('close')}
 </button>
 </div>
+</div>
 
 {curItem.fileType === 'video' ? (
 <video
@@ -6414,16 +6421,37 @@ controls
 autoPlay
 loop
 playsInline
-style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+style={{
+width: '100%',
+height: '100%',
+objectFit: 'contain',
+transform: `translate(${fullscreenPan.x}px, ${fullscreenPan.y}px) scale(${fullscreenZoom})`,
+transition: fullscreenDraggingRef.current ? 'none' : 'transform 0.15s ease-out',
+}}
 />
 ) : (
 <img
 src={resolveMediaSrc(curItem.fileUrl, curItem.thumbUrl, fullscreenMediaInfo.title, false)}
 alt={fullscreenMediaInfo.title}
+onDoubleClick={() => {
+if (fullscreenZoom > 1) {
+setFullscreenZoom(1);
+setFullscreenPan({ x: 0, y: 0 });
+} else {
+setFullscreenZoom(2.2);
+}
+}}
 onError={(e) => {
 (e.currentTarget as HTMLImageElement).src = createCustomSpotPlaceholder(fullscreenMediaInfo.title, false);
 }}
-style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+style={{
+width: '100%',
+height: '100%',
+objectFit: 'contain',
+transform: `translate(${fullscreenPan.x}px, ${fullscreenPan.y}px) scale(${fullscreenZoom})`,
+transition: fullscreenDraggingRef.current ? 'none' : 'transform 0.15s ease-out',
+cursor: fullscreenZoom > 1 ? 'grab' : 'zoom-in',
+}}
 />
 )}
 
@@ -6442,11 +6470,13 @@ borderRadius: '24px',
 >
 <button
 type="button"
-onClick={() =>
+onClick={() => {
+setFullscreenZoom(1);
+setFullscreenPan({ x: 0, y: 0 });
 setFullscreenMediaInfo((prev) =>
 prev ? { ...prev, index: (prev.index - 1 + totalItems) % totalItems } : null
-)
-}
+);
+}}
 style={{ background: 'transparent', color: '#fff', border: 'none', fontSize: '14px', fontWeight: 'bold', cursor: 'pointer' }}
 >
 ◀
@@ -6456,11 +6486,13 @@ style={{ background: 'transparent', color: '#fff', border: 'none', fontSize: '14
 </span>
 <button
 type="button"
-onClick={() =>
+onClick={() => {
+setFullscreenZoom(1);
+setFullscreenPan({ x: 0, y: 0 });
 setFullscreenMediaInfo((prev) =>
 prev ? { ...prev, index: (prev.index + 1) % totalItems } : null
-)
-}
+);
+}}
 style={{ background: 'transparent', color: '#fff', border: 'none', fontSize: '14px', fontWeight: 'bold', cursor: 'pointer' }}
 >
 ▶
@@ -6505,23 +6537,17 @@ activeColor={PIN_BLUE_COLOR}
 <div style={{ fontSize: '12px', fontWeight: '900', color: PIN_BLUE_COLOR }}>{t('deviceBannerLabel')}</div>
 <div style={{ fontSize: '10px', color: '#475569' }}>{t('deviceBannerDesc')}</div>
 </div>
-<button
-type="button"
-onClick={handleRequestDeviceNotificationPermission}
-style={{
-padding: '6px 10px',
-borderRadius: '14px',
-border: 'none',
-background: browserNotifPermission === 'granted' ? '#10b981' : PIN_BLUE_COLOR,
-color: '#ffffff',
-fontSize: '10px',
-fontWeight: '900',
-cursor: 'pointer',
-flexShrink: 0,
+<FlickToggleSwitch
+checked={browserNotifPermission === 'granted'}
+onChange={(next) => {
+if (next) {
+void handleRequestDeviceNotificationPermission();
+} else {
+showToast('ℹ️ 端末の設定から通知をオフにできます');
+}
 }}
->
-{browserNotifPermission === 'granted' ? '✓' : t('next')}
-</button>
+activeColor="#10b981"
+/>
 </div>
 
 <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
@@ -6646,8 +6672,7 @@ style={{ width: '100%', padding: '10px', background: PIN_BLUE_COLOR, color: '#ff
 </div>
 </div>
 )}
-
-{blockStageInfo && (
+  {blockStageInfo && (
 <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.72)', zIndex: 100008, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '18px', touchAction: 'manipulation' }}>
 <div style={{ background: '#ffffff', color: '#0f172a', borderRadius: '22px', maxWidth: '390px', width: '100%', padding: '22px', boxShadow: '0 24px 60px rgba(0,0,0,0.35)' }}>
 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
@@ -6745,6 +6770,45 @@ style={{ flex: 2, padding: '10px', background: '#dc2626', color: '#fff', border:
 </div>
 </>
 )}
+</div>
+</div>
+)}
+
+{isDeleteAccountConfirmStage && (
+<div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.75)', zIndex: 100028, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '18px', touchAction: 'manipulation' }}>
+<div style={{ background: '#ffffff', color: '#0f172a', borderRadius: '22px', maxWidth: '390px', width: '100%', padding: '22px', boxShadow: '0 24px 60px rgba(0,0,0,0.4)', boxSizing: 'border-box' }}>
+<div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+<h3 style={{ margin: 0, fontSize: '16px', fontWeight: '900', color: '#dc2626' }}>
+⚠️ アカウント削除の最終確認 (2/2)
+</h3>
+<button
+type="button"
+onClick={() => setIsDeleteAccountConfirmStage(false)}
+style={{ background: 'transparent', border: 'none', fontSize: '16px', cursor: 'pointer', color: '#64748b' }}
+>
+✕
+</button>
+</div>
+<div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '12px', padding: '12px', marginBottom: '16px', fontSize: '12px', color: '#991b1b', lineHeight: '1.6', fontWeight: 'bold' }}>
+アカウントを削除すると、あなたの投稿・プロフィール・フレンド・保存データはすべて消去され、元に戻せません。本当に削除しますか？
+</div>
+<div style={{ display: 'flex', gap: '8px' }}>
+<button
+type="button"
+onClick={() => setIsDeleteAccountConfirmStage(false)}
+style={{ flex: 1, padding: '11px', background: '#f1f5f9', color: '#0f172a', border: 'none', borderRadius: '10px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer' }}
+>
+{t('back')}
+</button>
+<button
+type="button"
+disabled={isDeletingAccount}
+onClick={handleDeleteAccountAndPosts}
+style={{ flex: 2, padding: '11px', background: '#dc2626', color: '#fff', border: 'none', borderRadius: '10px', fontWeight: 'bold', fontSize: '12px', cursor: isDeletingAccount ? 'not-allowed' : 'pointer' }}
+>
+{isDeletingAccount ? '削除中...' : '完全に削除する 🗑️'}
+</button>
+</div>
 </div>
 </div>
 )}
@@ -7146,7 +7210,8 @@ touchAction: 'manipulation',
 </div>
 </div>
 )}
-  {isOnboarding && (
+
+{isOnboarding && (
 <div style={{ position: 'fixed', inset: 0, background: '#ffffff', color: '#0f172a', zIndex: 100000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px', touchAction: 'none' }}>
 <div className="scrollable-content" style={{ background: '#ffffff', color: '#0f172a', borderRadius: '24px', maxWidth: '440px', width: '100%', maxHeight: '92dvh', overflowY: 'auto', padding: '24px 22px', boxShadow: '0 20px 60px rgba(0,0,0,0.15)', textAlign: 'center', touchAction: 'pan-y', border: '1px solid #e2e8f0', boxSizing: 'border-box' }}>
 <div style={{ fontSize: '36px', marginBottom: '4px' }}>🗺️</div>
@@ -7927,7 +7992,11 @@ color: '#fff', border: 'none', fontSize: '13px', cursor: 'pointer', display: 'fl
 type="text"
 placeholder={t('searchPlaceholder')}
 value={mapSearchKeyword}
-onChange={(e) => setMapSearchKeyword(e.target.value)}
+onChange={(e) => {
+const v = e.target.value;
+setMapSearchKeyword(v);
+if (!v.trim()) setActiveSearchFilter('');
+}}
 style={{ flex: 1, border: 'none', background: 'transparent', outline: 'none', color: '#000', fontSize: '16px', fontWeight: '500', padding: '2px 4px', boxSizing: 'border-box', touchAction: 'manipulation' }}
 />
 <button
@@ -8102,8 +8171,7 @@ boxSizing: 'border-box',
 </label>
 </div>
 </div>
-
-{/* タイムラインタブ */}
+  {/* タイムラインタブ */}
 {currentTab === 'timeline' && (
 <div className="scrollable-content" style={{ flex: 1, overflowY: isAnyTimelineCommentOpen ? 'hidden' : 'auto', background: '#0f172a', display: 'flex', flexDirection: 'column', scrollSnapType: isAnyTimelineCommentOpen ? 'none' : 'y mandatory', height: '100%', WebkitOverflowScrolling: 'touch', touchAction: isAnyTimelineCommentOpen ? 'none' : 'pan-y', paddingBottom: 'calc(104px + env(safe-area-inset-bottom, 0px))', boxSizing: 'border-box' }}>
 <div style={{ position: 'sticky', top: 0, zIndex: 500, padding: '10px 16px', background: 'rgba(15,23,42,0.9)', backdropFilter: 'blur(8px)', display: 'flex', gap: '8px' }}>
@@ -8257,6 +8325,7 @@ style={{ background: 'rgba(15,23,42,0.75)', color: '#e2e8f0', border: '1px solid
 
 <div style={{ position: 'absolute', right: '14px', bottom: '175px', display: 'flex', flexDirection: 'column', gap: '14px', alignItems: 'center', color: '#fff', pointerEvents: 'auto', touchAction: 'manipulation' }} onClick={(e) => e.stopPropagation()}>
 <button
+type="button"
 onClick={() => handleToggleLike(spot.id)}
 style={{ background: 'transparent', border: 'none', color: '#fff', fontSize: '26px', cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px', touchAction: 'manipulation' }}
 >
@@ -8265,6 +8334,7 @@ style={{ background: 'transparent', border: 'none', color: '#fff', fontSize: '26
 </button>
 
 <button
+type="button"
 onClick={() => setOpenCommentsForSpot(prev => ({ ...prev, [spot.id]: !prev[spot.id] }))}
 style={{ background: 'transparent', border: 'none', color: '#fff', fontSize: '24px', cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px', touchAction: 'manipulation' }}
 >
@@ -8841,23 +8911,17 @@ activeColor={PIN_BLUE_COLOR}
 <div style={{ fontSize: '12px', fontWeight: 'bold', color: PIN_BLUE_COLOR }}>{t('deviceBannerLabel')}</div>
 <div style={{ fontSize: '10px', color: '#475569' }}>{t('deviceBannerDesc')}</div>
 </div>
-<button
-type="button"
-onClick={handleRequestDeviceNotificationPermission}
-style={{
-padding: '6px 10px',
-borderRadius: '12px',
-border: 'none',
-background: browserNotifPermission === 'granted' ? '#10b981' : PIN_BLUE_COLOR,
-color: '#fff',
-fontSize: '10px',
-fontWeight: '900',
-cursor: 'pointer',
-flexShrink: 0,
+<FlickToggleSwitch
+checked={browserNotifPermission === 'granted'}
+onChange={(next) => {
+if (next) {
+void handleRequestDeviceNotificationPermission();
+} else {
+showToast('ℹ️ 端末の設定から通知をオフにできます');
+}
 }}
->
-{browserNotifPermission === 'granted' ? '✓' : t('next')}
-</button>
+activeColor="#10b981"
+/>
 </div>
 
 <button
@@ -9021,7 +9085,7 @@ display: 'block'
 <button
 type="button"
 disabled={isDeletingAccount}
-onClick={handleDeleteAccountAndPosts}
+onClick={() => setIsDeleteAccountConfirmStage(true)}
 style={{ padding: '10px', background: '#fef2f2', color: '#ef4444', border: 'none', borderRadius: '8px', fontSize: '12px', fontWeight: 'bold', cursor: isDeletingAccount ? 'not-allowed' : 'pointer', textAlign: 'center' }}
 >
 {isDeletingAccount ? '...' : t('deleteAccountBtn')}
@@ -9275,6 +9339,7 @@ boxSizing: 'border-box'
 </a>
 
 <button
+type="button"
 onClick={() => handleToggleLike(selectedSpot.id)}
 style={{
 flex: 1,
