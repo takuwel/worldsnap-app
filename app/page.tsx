@@ -760,7 +760,6 @@ async function translateSpotTextWithFreeApi(text: string, langCode: string): Pro
       }
     }
   } catch {
-    // タイムアウト・ネットワークエラー時はフォールバックへ
   } finally {
     clearTimeout(timeoutId);
   }
@@ -1192,7 +1191,6 @@ const URL_SPAM_REGEX = /(https?:\/\/|www\.|t\.me\/|bit\.ly\/|tinyurl\.com\/|line
 const PHONE_OR_EMAIL_REGEX = /(\b0\d{1,3}[-ー\s]?\d{2,4}[-ー\s]?\d{3,4}\b|\b\+\d{1,3}[-ー\s]?\d{2,4}[-ー\s]?\d{3,4}\b|[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,})/i;
 const REPEATED_CHAR_SPAM_REGEX = /(.)\1{6,}/;
 
-// Instagram準拠: 半角英数字・ピリオド(.)・アンダースコア(_)のみ（2〜20文字）
 const INSTAGRAM_USERNAME_ALLOWED_REGEX = /^[a-zA-Z0-9._]+$/;
 
 const POST_COOLDOWN_MS = 15000;
@@ -1675,6 +1673,7 @@ Article 3 (Safety, Reporting, Blocking & Account Deletion)
     guideFullText: `[${nativeLabel}]\n${enDict.guideFullText}`,
   };
 }
+```tsx
 export const COUNTRIES: Record<string, { names: Record<string, string>; flag: string; region: string; lat: number; lon: number; zoom: number }> = {
   JP: { names: { ja: '日本', en: 'Japan', ko: '일본', zh: '日本' }, flag: '🇯🇵', region: '🌏 東アジア', lat: 36.2048, lon: 138.2529, zoom: 5 },
   KR: { names: { ja: '韓国', en: 'South Korea', ko: '한국', zh: '韩国' }, flag: '🇰🇷', region: '🌏 東アジア', lat: 35.9078, lon: 127.7669, zoom: 7 },
@@ -1768,7 +1767,7 @@ export const COUNTRIES: Record<string, { names: Record<string, string>; flag: st
   SM: { names: { ja: 'サンマリノ', en: 'San Marino', ko: '산마리노', zh: '圣马力诺' }, flag: '🇸🇲', region: '🇪🇺 ヨーロッパ', lat: 43.9424, lon: 12.4578, zoom: 12 },
   VA: { names: { ja: 'バチカン市国', en: 'Vatican City', ko: '바티칸 시국', zh: '梵蒂冈' }, flag: '🇻🇦', region: '🇪🇺 ヨーロッパ', lat: 41.9029, lon: 12.4534, zoom: 14 },
   AD: { names: { ja: 'アンドラ', en: 'Andorra', ko: '안도라', zh: '安道尔' }, flag: '🇦🇩', region: '🇪🇺 ヨーロッパ', lat: 42.5063, lon: 1.5218, zoom: 10 },
-  LI: { names: { ja: 'リヒテンシュタイン', en: 'Liechtenstein', ko: '리히텐슈타인', zh: '列支敦士登' }, flag: '🇱🇮', region: '🇪🇺 ヨーロッパ', lat: 47.1660, lon: 9.5554, zoom: 11 },
+  LI: { names: { ja: 'リヒテンシュタイン', en: 'Liechtenstein', ko: '리히텐슈タ인', zh: '列支敦士登' }, flag: '🇱🇮', region: '🇪🇺 ヨーロッパ', lat: 47.1660, lon: 9.5554, zoom: 11 },
   US: { names: { ja: 'アメリカ', en: 'United States', ko: '미국', zh: '美国' }, flag: '🇺🇸', region: '🗽 北米・中米', lat: 37.0902, lon: -95.7129, zoom: 4 },
   CA: { names: { ja: 'カナダ', en: 'Canada', ko: '캐나다', zh: '加拿大' }, flag: '🇨🇦', region: '🗽 北米・中米', lat: 56.1304, lon: -106.3468, zoom: 3 },
   MX: { names: { ja: 'メキシコ', en: 'Mexico', ko: '멕시코', zh: '墨西哥' }, flag: '🇲🇽', region: '🗽 北米・中米', lat: 23.6345, lon: -102.5528, zoom: 5 },
@@ -2667,13 +2666,6 @@ const LeafletMapComponent = ({
     </div>
   );
 };
-
-* **基本情報「次へ進む」のバグ防止**：`handleSaveProfileWithValidation` のSupabase通信に4秒タイムアウトと安全フォールバックを付け、オフラインやDB応答遅延時でもStep 4へ確実に進めるようにしました。
-* **基本情報完了後のリロード画面固まり解消**：オンボーディング完了後、マップ初期化完了コールバック（`onMapReady`）＋最大1.2秒の安全タイマーで必ずスプラッシュを解除します。
-* **リロード画面のコピー完全抑止＆フォーマルな極太「WAP」**：`FORMAL_WAP_FONT_FAMILY`（重厚なセリフ体・`fontWeight: 900`）で表示し、`userSelect: 'none'`・`WebkitUserSelect: 'none'`・`WebkitTouchCallout: 'none'`・`onCopy` / `onSelectStart` / `onContextMenu` で文字選択・コピーを完全に無効化しました。
-* **不必要なリロード画面の抑制**：`isBusyLoading` に不要な自動バックグラウンド処理を含めず、必要な操作時のみ・かつ安全タイムアウト付きで自動解除します。
-* **ダウンロード（マップ保存）時の固まり・残留解消**：`isExportingMap` を専用状態にし、`html2canvas` と `toBlob` にそれぞれタイムアウトと `finally` 解除を設定、さらに `visibilitychange`（タブ・共有シートを閉じた時）にも確実にリセットします。
-
 ```tsx
 // ==========================================
 // 4. メインコンポーネント
@@ -2944,13 +2936,11 @@ export default function WapApp() {
   const onboardingAvatarInputRef = useRef<HTMLInputElement>(null);
   const appendMoreMediaInputRef = useRef<HTMLInputElement>(null);
 
-  // 必要な明示操作時のみローディングオーバーレイを表示（不必要なリロード画面は出さない）
   const isBusyLoading =
     isSubmitting ||
     isDeletingAccount ||
     isExportingMap;
 
-  // 初期起動・オンボーディング完了直後のマップ初期化待ちのみスプラッシュ表示
   const showStartupSplash =
     !isClient || (!isOnboarding && currentTab === 'map' && !isMapReady);
 
@@ -4220,7 +4210,6 @@ export default function WapApp() {
     setUserName(nameValidation.normalizedName);
     setNickname(trimmedNick);
 
-    // Supabase登録はバックグラウンドで安全実行し、画面遷移を絶対にブロックしない
     void registerSelfFriendDirectory(
       currentUserId,
       myFriendCode,
@@ -4565,12 +4554,12 @@ export default function WapApp() {
     setTargetZoom(target.zoom);
     showToast(`🌍 ${getLocalizedLabelText(target.names, userLangCode)}`);
 
-    // マップ初期化完了を待つが、万が一タイル遅延があっても1.2秒以内に必ずスプラッシュを解除する
     setTimeout(() => {
       setIsMapReady(true);
     }, 1200);
   };
-const handleAvatarFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+
+  const handleAvatarFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
       const file = e.target.files[0];
       const compressed = await compressImageToDataUrl(file, 320, 0.85);
@@ -5469,7 +5458,6 @@ const handleAvatarFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) =>
     }
   };
 
-  // ダウンロード・共有画面で固まらず、タブやシートを閉じてもリロード画面が残らないよう安全制御
   const handleSaveMyMap = async (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
@@ -5549,7 +5537,6 @@ const handleAvatarFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) =>
         return;
       }
 
-      // 共有シートやダウンロードダイアログを開く前に必ずローディング画面を解除する
       setIsExportingMap(false);
       clearTimeout(forceUnlockTimer);
 
@@ -5587,7 +5574,7 @@ const handleAvatarFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) =>
       setIsExportingMap(false);
     }
   };
-// --- useEffect ---
+  // --- useEffect ---
   useEffect(() => {
     try {
       localStorage.setItem('wap_liked_spot_ids_v1', JSON.stringify(likedSpotIds));
@@ -5606,7 +5593,6 @@ const handleAvatarFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) =>
     } catch {}
   }, [notificationsList]);
 
-  // 画面非表示・タブ切り替え・復帰時にローディング／エクスポート状態を確実にリセットし残留を防ぐ
   useEffect(() => {
     if (typeof document === 'undefined') return;
     const handleVisibilityOrPageShow = () => {
@@ -5627,7 +5613,6 @@ const handleAvatarFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) =>
     };
   }, []);
 
-  // マップ表示中の安全フォールバック（タイル読込遅延で固まらないようにする）
   useEffect(() => {
     if (!isClient || isOnboarding || currentTab !== 'map' || isMapReady) return;
     const timer = setTimeout(() => {
@@ -6059,7 +6044,7 @@ const handleAvatarFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) =>
       </div>
     );
   }
-return (
+  return (
     <>
       <head>
         <title>wap</title>
@@ -6097,6 +6082,10 @@ return (
       >
         {isBusyLoading && (
           <div
+            onContextMenu={(e) => e.preventDefault()}
+            onCopy={(e) => e.preventDefault()}
+            onCut={(e) => e.preventDefault()}
+            onSelectStart={(e) => e.preventDefault()}
             onClick={() => {
               if (isExportingMap) setIsExportingMap(false);
             }}
@@ -6114,6 +6103,7 @@ return (
               pointerEvents: 'auto',
               userSelect: 'none',
               WebkitUserSelect: 'none',
+              WebkitTouchCallout: 'none',
             }}
           >
             <div
@@ -6127,8 +6117,8 @@ return (
               }}
             />
             <style>{`@keyframes wapSpin { to { transform: rotate(360deg); } }`}</style>
-            <div style={{ fontSize: '12px', fontWeight: '900', color: PIN_BLUE_COLOR }}>
-              🔄 wap
+            <div style={{ fontSize: '13px', fontWeight: 900, fontFamily: FORMAL_WAP_FONT_FAMILY, letterSpacing: '0.12em', color: PIN_BLUE_COLOR, userSelect: 'none', WebkitUserSelect: 'none' }}>
+              WAP
             </div>
           </div>
         )}
@@ -6168,6 +6158,1500 @@ return (
             style={{ position: 'fixed', top: 'calc(env(safe-area-inset-top, 0px) + 54px)', left: '50%', transform: 'translateX(-50%)', width: 'max-content', maxWidth: 'calc(100vw - 32px)', background: 'rgba(15,23,42,0.92)', color: '#fff', padding: '7px 16px', borderRadius: '20px', zIndex: 99999, fontSize: '12px', fontWeight: 'bold', textAlign: 'center', boxShadow: '0 6px 20px rgba(0,0,0,0.22)', backdropFilter: 'blur(6px)', cursor: 'pointer', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
           >
             {toastMessage}
+          </div>
+        )}
+
+        {fullscreenMediaInfo && (() => {
+          const curItem = fullscreenMediaInfo.items[fullscreenMediaInfo.index] || fullscreenMediaInfo.items[0];
+          const totalItems = fullscreenMediaInfo.items.length;
+          return (
+            <div
+              onTouchStart={(e) => {
+                if (e.touches.length === 1) {
+                  fullscreenSwipeStartXRef.current = e.touches[0].clientX;
+                }
+              }}
+              onTouchEnd={(e) => {
+                if (fullscreenSwipeStartXRef.current === null || totalItems <= 1) return;
+                const endX = e.changedTouches[0]?.clientX ?? fullscreenSwipeStartXRef.current;
+                const deltaX = endX - fullscreenSwipeStartXRef.current;
+                fullscreenSwipeStartXRef.current = null;
+                if (deltaX > 45) {
+                  setFullscreenMediaInfo((prev) =>
+                    prev
+                      ? { ...prev, index: (prev.index - 1 + totalItems) % totalItems }
+                      : null
+                  );
+                } else if (deltaX < -45) {
+                  setFullscreenMediaInfo((prev) =>
+                    prev ? { ...prev, index: (prev.index + 1) % totalItems } : null
+                  );
+                }
+              }}
+              style={{
+                position: 'fixed',
+                inset: 0,
+                background: '#000000',
+                zIndex: 100020,
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'center',
+                alignItems: 'center',
+                paddingTop: 'env(safe-area-inset-top, 0px)',
+                paddingBottom: 'env(safe-area-inset-bottom, 0px)',
+              }}
+            >
+              <div
+                style={{
+                  position: 'absolute',
+                  top: 'calc(env(safe-area-inset-top, 0px) + 14px)',
+                  left: '16px',
+                  right: '16px',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  zIndex: 10,
+                }}
+              >
+                <span style={{ color: '#ffffff', fontSize: '12px', fontWeight: 'bold', background: 'rgba(15,23,42,0.75)', padding: '6px 12px', borderRadius: '16px' }}>
+                  {fullscreenMediaInfo.title} {totalItems > 1 ? `(${fullscreenMediaInfo.index + 1}/${totalItems})` : ''}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setFullscreenMediaInfo(null)}
+                  style={{
+                    background: 'rgba(255,255,255,0.2)',
+                    color: '#ffffff',
+                    border: '1px solid rgba(255,255,255,0.35)',
+                    borderRadius: '20px',
+                    padding: '7px 14px',
+                    fontSize: '12px',
+                    fontWeight: '900',
+                    cursor: 'pointer',
+                  }}
+                >
+                  ✕ {t('close')}
+                </button>
+              </div>
+
+              {curItem.fileType === 'video' ? (
+                <video
+                  src={curItem.fileUrl}
+                  poster={resolveMediaSrc(curItem.thumbUrl, '', fullscreenMediaInfo.title, true)}
+                  controls
+                  autoPlay
+                  loop
+                  playsInline
+                  style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                />
+              ) : (
+                <img
+                  src={resolveMediaSrc(curItem.fileUrl, curItem.thumbUrl, fullscreenMediaInfo.title, false)}
+                  alt={fullscreenMediaInfo.title}
+                  onError={(e) => {
+                    (e.currentTarget as HTMLImageElement).src = createCustomSpotPlaceholder(fullscreenMediaInfo.title, false);
+                  }}
+                  style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                />
+              )}
+
+              {totalItems > 1 && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    bottom: 'calc(env(safe-area-inset-bottom, 0px) + 22px)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '12px',
+                    background: 'rgba(15,23,42,0.8)',
+                    padding: '8px 16px',
+                    borderRadius: '24px',
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setFullscreenMediaInfo((prev) =>
+                        prev ? { ...prev, index: (prev.index - 1 + totalItems) % totalItems } : null
+                      )
+                    }
+                    style={{ background: 'transparent', color: '#fff', border: 'none', fontSize: '14px', fontWeight: 'bold', cursor: 'pointer' }}
+                  >
+                    ◀
+                  </button>
+                  <span style={{ color: '#e2e8f0', fontSize: '11px', fontWeight: 'bold' }}>
+                    {fullscreenMediaInfo.index + 1} / {totalItems}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setFullscreenMediaInfo((prev) =>
+                        prev ? { ...prev, index: (prev.index + 1) % totalItems } : null
+                      )
+                    }
+                    style={{ background: 'transparent', color: '#fff', border: 'none', fontSize: '14px', fontWeight: 'bold', cursor: 'pointer' }}
+                  >
+                    ▶
+                  </button>
+                </div>
+              )}
+            </div>
+          );
+        })()}
+
+        {isNotificationsOpen && (
+          <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.65)', zIndex: 100015, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', touchAction: 'manipulation' }}>
+            <div className="scrollable-content" style={{ background: '#ffffff', color: '#0f172a', borderRadius: '22px', maxWidth: '410px', width: '100%', maxHeight: '82vh', overflowY: 'auto', padding: '20px', boxShadow: '0 24px 60px rgba(0,0,0,0.35)', boxSizing: 'border-box' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '900', color: PIN_BLUE_COLOR }}>✉️</h3>
+                <button
+                  type="button"
+                  onClick={() => setIsNotificationsOpen(false)}
+                  style={{ background: 'transparent', border: 'none', fontSize: '16px', cursor: 'pointer', color: '#64748b' }}
+                >
+                  ✕
+                </button>
+              </div>
+
+              <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '10px 12px', marginBottom: '8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div>
+                  <div style={{ fontSize: '12px', fontWeight: '900' }}>{t('notifSettingLabel')}</div>
+                  <div style={{ fontSize: '10px', color: '#64748b' }}>{t('notifSettingDesc')}</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNotificationsEnabled((prev) => !prev);
+                    showToast(!notificationsEnabled ? '✉️ ON' : '🔕 OFF');
+                  }}
+                  style={{
+                    padding: '6px 12px',
+                    borderRadius: '16px',
+                    border: 'none',
+                    background: notificationsEnabled ? PIN_BLUE_COLOR : '#cbd5e1',
+                    color: '#ffffff',
+                    fontSize: '11px',
+                    fontWeight: '900',
+                    cursor: 'pointer',
+                  }}
+                >
+                  {notificationsEnabled ? 'ON' : 'OFF'}
+                </button>
+              </div>
+
+              <div style={{ background: '#f0f9ff', border: '1px solid #bae6fd', borderRadius: '12px', padding: '10px 12px', marginBottom: '12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                <div>
+                  <div style={{ fontSize: '12px', fontWeight: '900', color: PIN_BLUE_COLOR }}>{t('deviceBannerLabel')}</div>
+                  <div style={{ fontSize: '10px', color: '#475569' }}>{t('deviceBannerDesc')}</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleRequestDeviceNotificationPermission}
+                  style={{
+                    padding: '6px 10px',
+                    borderRadius: '14px',
+                    border: 'none',
+                    background: browserNotifPermission === 'granted' ? '#10b981' : PIN_BLUE_COLOR,
+                    color: '#ffffff',
+                    fontSize: '10px',
+                    fontWeight: '900',
+                    cursor: 'pointer',
+                    flexShrink: 0,
+                  }}
+                >
+                  {browserNotifPermission === 'granted' ? '✓' : t('next')}
+                </button>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                {notificationsList.map((n) => {
+                  const iconMap: Record<NotificationKind, string> = {
+                    like: '❤️',
+                    comment: '💬',
+                    friend_request: '🤝',
+                    mention: '📢',
+                    action: '✨',
+                  };
+                  return (
+                    <div
+                      key={n.id}
+                      onClick={() => {
+                        setNotificationsList((prev) =>
+                          prev.map((item) => (item.id === n.id ? { ...item, read: true } : item))
+                        );
+                        if (n.targetSpotId) {
+                          const found = spots.find((s) => s.id === n.targetSpotId);
+                          if (found) {
+                            setIsNotificationsOpen(false);
+                            handleOpenSpot(found);
+                          }
+                        }
+                      }}
+                      style={{
+                        background: n.read ? '#ffffff' : '#f0f9ff',
+                        border: `1px solid ${n.read ? '#e2e8f0' : '#bae6fd'}`,
+                        borderRadius: '12px',
+                        padding: '10px 12px',
+                        cursor: n.targetSpotId ? 'pointer' : 'default',
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '3px' }}>
+                        <span style={{ fontSize: '12px', fontWeight: '900', color: PIN_BLUE_COLOR }}>
+                          {iconMap[n.kind]} {n.title}
+                        </span>
+                        <span style={{ fontSize: '10px', color: '#94a3b8' }}>{n.createdAt}</span>
+                      </div>
+                      <div style={{ fontSize: '12px', color: '#0f172a', lineHeight: '1.4' }}>{n.body}</div>
+                    </div>
+                  );
+                })}
+                {notificationsList.length === 0 && (
+                  <div style={{ textAlign: 'center', padding: '28px', color: '#64748b', fontSize: '12px' }}>
+                    📭
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        <input type="file" ref={profileAvatarInputRef} accept="image/*" onChange={handleAvatarFileSelect} style={{ display: 'none' }} />
+        <input type="file" ref={onboardingAvatarInputRef} accept="image/*" onChange={handleAvatarFileSelect} style={{ display: 'none' }} />
+        <input type="file" ref={appendMoreMediaInputRef} accept="image/*,video/*" multiple onChange={handleAppendMoreMedia} style={{ display: 'none' }} />
+
+        {isTransferModalOpen && (
+          <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.72)', zIndex: 100025, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', touchAction: 'pan-y' }}>
+            <div className="scrollable-content" style={{ background: '#ffffff', color: '#0f172a', borderRadius: '22px', maxWidth: '410px', width: '100%', maxHeight: '86vh', overflowY: 'auto', padding: '20px', paddingBottom: 'calc(36px + env(safe-area-inset-bottom, 0px))', boxShadow: '0 24px 60px rgba(0,0,0,0.35)', boxSizing: 'border-box' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                <h3 style={{ margin: 0, fontSize: '15px', fontWeight: '900', color: PIN_BLUE_COLOR }}>🔄 引き継ぎコード入力・復元</h3>
+                <button type="button" onClick={() => setIsTransferModalOpen(false)} style={{ background: 'transparent', border: 'none', fontSize: '16px', cursor: 'pointer', color: '#64748b' }}>✕</button>
+              </div>
+              <p style={{ margin: '0 0 12px 0', fontSize: '11px', color: '#475569', lineHeight: '1.5' }}>
+                以前の端末やアプリで発行した「WAP1-」から始まる引き継ぎコードを貼り付けて復元できます。
+              </p>
+
+              {!isOnboarding && (
+                <div style={{ background: '#f8fafc', padding: '12px', borderRadius: '12px', border: '1px solid #e2e8f0', marginBottom: '12px' }}>
+                  <div style={{ display: 'flex', gap: '8px', marginBottom: '8px' }}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const code = buildCompactBackupCode();
+                        setBackupCodeText(code);
+                        navigator.clipboard?.writeText(code);
+                        showToast('📋 WAP1');
+                      }}
+                      style={{ flex: 1, padding: '9px', background: PIN_BLUE_COLOR, color: '#fff', border: 'none', borderRadius: '8px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}
+                    >
+                      📋 コードをコピー
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDownloadBackupJson}
+                      style={{ flex: 1, padding: '9px', background: '#10b981', color: '#fff', border: 'none', borderRadius: '8px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}
+                    >
+                      💾 {t('exportMap')}
+                    </button>
+                  </div>
+                  <textarea
+                    readOnly
+                    rows={3}
+                    value={backupCodeText}
+                    style={{ width: '100%', padding: '8px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '11px', background: '#ffffff', boxSizing: 'border-box' }}
+                  />
+                </div>
+              )}
+
+              <div style={{ background: '#f0f9ff', padding: '12px', borderRadius: '12px', border: '1px solid #bae6fd' }}>
+                <label style={{ fontSize: '11px', fontWeight: '900', color: PIN_BLUE_COLOR, display: 'block', marginBottom: '6px' }}>
+                  引き継ぎコード（WAP1-...）を入力
+                </label>
+                <input
+                  ref={restoreCodeInputRef}
+                  type="text"
+                  placeholder="ここに WAP1-... の引き継ぎコードを貼り付け"
+                  value={restoreCodeInput}
+                  onChange={(e) => setRestoreCodeInput(e.target.value)}
+                  style={{ width: '100%', padding: '9px 10px', borderRadius: '8px', border: '1px solid #93c5fd', fontSize: '13px', background: '#ffffff', marginBottom: '8px', boxSizing: 'border-box' }}
+                />
+                <button
+                  type="button"
+                  onClick={() => handleRestoreFromBackupCode(restoreCodeInput)}
+                  style={{ width: '100%', padding: '10px', background: PIN_BLUE_COLOR, color: '#fff', border: 'none', borderRadius: '10px', fontSize: '12px', fontWeight: 'bold', cursor: 'pointer' }}
+                >
+                  引き継ぎコードで復元する ✓
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+        ```tsx
+        {blockStageInfo && (
+          <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.72)', zIndex: 100008, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '18px', touchAction: 'manipulation' }}>
+            <div style={{ background: '#ffffff', color: '#0f172a', borderRadius: '22px', maxWidth: '390px', width: '100%', padding: '22px', boxShadow: '0 24px 60px rgba(0,0,0,0.35)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '900', color: '#dc2626' }}>
+                  {t('blockUser')} ({blockStageInfo.stage}/2)
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setBlockStageInfo(null)}
+                  style={{ background: 'transparent', border: 'none', fontSize: '16px', cursor: 'pointer', color: '#64748b' }}
+                >
+                  ✕
+                </button>
+              </div>
+
+              {blockStageInfo.stage === 1 ? (
+                <>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '12px' }}>
+                    {BLOCK_REASONS.map((r) => {
+                      const active = blockStageInfo.reason === r.id;
+                      return (
+                        <button
+                          key={r.id}
+                          type="button"
+                          onClick={() => setBlockStageInfo((prev) => (prev ? { ...prev, reason: r.id } : null))}
+                          style={{
+                            padding: '9px 12px',
+                            borderRadius: '10px',
+                            border: `1.5px solid ${active ? '#dc2626' : '#e2e8f0'}`,
+                            background: active ? '#fef2f2' : '#ffffff',
+                            color: active ? '#b91c1c' : '#0f172a',
+                            fontSize: '12px',
+                            fontWeight: 'bold',
+                            textAlign: 'left',
+                            cursor: 'pointer',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                          }}
+                        >
+                          <span>{r.label}</span>
+                          <span>{active ? '✓' : ''}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <input
+                    type="text"
+                    maxLength={100}
+                    placeholder={t('bioLabel')}
+                    value={blockStageInfo.note}
+                    onChange={(e) => setBlockStageInfo((prev) => (prev ? { ...prev, note: e.target.value } : null))}
+                    style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px', marginBottom: '14px', boxSizing: 'border-box' }}
+                  />
+
+                  <div style={{ display: 'flex', gap: '8px' }}>
+                    <button
+                      type="button"
+                      onClick={() => setBlockStageInfo(null)}
+                      style={{ flex: 1, padding: '10px', background: '#f1f5f9', color: '#0f172a', border: 'none', borderRadius: '10px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer' }}
+                    >
+                      {t('close')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBlockStageInfo((prev) => (prev ? { ...prev, stage: 2 } : null))}
+                      style={{ flex: 2, padding: '10px', background: '#dc2626', color: '#fff', border: 'none', borderRadius: '10px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer' }}
+                    >
+                      {t('next')} ➡️
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '12px', padding: '12px', marginBottom: '14px', fontSize: '12px', color: '#991b1b', lineHeight: '1.6' }}>
+                    <b>{blockStageInfo.targetDisplayName}</b>
+                  </div>
+
+                  <div style={{ display: 'flex', gap: '8px' }}>
+                    <button
+                      type="button"
+                      onClick={() => setBlockStageInfo((prev) => (prev ? { ...prev, stage: 1 } : null))}
+                      style={{ flex: 1, padding: '10px', background: '#f1f5f9', color: '#0f172a', border: 'none', borderRadius: '10px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer' }}
+                    >
+                      ← {t('back')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={finalizeTwoStageBlockUser}
+                      style={{ flex: 2, padding: '10px', background: '#dc2626', color: '#fff', border: 'none', borderRadius: '10px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer' }}
+                    >
+                      {t('blockUser')} 🚫
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+
+        {editingSpot && (
+          <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.72)', zIndex: 100006, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', touchAction: 'pan-y' }}>
+            <div className="scrollable-content" style={{ background: '#ffffff', color: '#0f172a', borderRadius: '22px', maxWidth: '410px', width: '100%', maxHeight: '85vh', overflowY: 'auto', padding: '20px', paddingBottom: 'calc(36px + env(safe-area-inset-bottom, 0px))', boxShadow: '0 24px 60px rgba(0,0,0,0.35)', boxSizing: 'border-box' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '900', color: PIN_BLUE_COLOR }}>✏️ {t('editProfileBtn')}</h3>
+                <button type="button" onClick={() => setEditingSpot(null)} style={{ background: 'transparent', border: 'none', fontSize: '16px', cursor: 'pointer', color: '#64748b' }}>✕</button>
+              </div>
+
+              <input
+                type="text"
+                value={editTitle}
+                onChange={(e) => setEditTitle(e.target.value)}
+                style={{ width: '100%', padding: '9px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '15px', marginBottom: '10px', boxSizing: 'border-box' }}
+              />
+
+              <textarea
+                rows={3}
+                value={editDescription}
+                onChange={(e) => setEditDescription(e.target.value)}
+                style={{ width: '100%', padding: '9px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '15px', marginBottom: '12px', boxSizing: 'border-box' }}
+              />
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px', marginBottom: '12px' }}>
+                {ALL_MODES.map(({ cat, emoji, labelKey }) => {
+                  const active = editCategory === cat;
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setEditCategory(cat)}
+                      style={{
+                        padding: '8px 4px',
+                        borderRadius: '10px',
+                        border: `2px solid ${active ? PIN_BLUE_COLOR : '#e2e8f0'}`,
+                        background: active ? '#f0f9ff' : '#ffffff',
+                        color: active ? PIN_BLUE_COLOR : '#64748b',
+                        fontWeight: 'bold',
+                        fontSize: '11px',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {emoji} {t(labelKey)}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div style={{ background: '#f8fafc', padding: '10px', borderRadius: '10px', border: '1px solid #e2e8f0', marginBottom: '12px', display: 'flex', gap: '16px' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 'bold', cursor: 'pointer' }}>
+                  <input type="checkbox" checked={editHasParking} onChange={(e) => setEditHasParking(e.target.checked)} />
+                  <span>🅿️ {t('parkingOk')}</span>
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 'bold', cursor: 'pointer' }}>
+                  <input type="checkbox" checked={editIsPetFriendly} onChange={(e) => setEditIsPetFriendly(e.target.checked)} />
+                  <span>🐕 {t('petOk')}</span>
+                </label>
+              </div>
+
+              <div style={{ background: '#f8fafc', padding: '10px', borderRadius: '10px', border: '1px solid #e2e8f0', marginBottom: '16px' }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px', maxHeight: '120px', overflowY: 'auto' }}>
+                  {allUniqueSeasonalTagsForEdit.map((tagItem) => {
+                    const selected = editSeasonalTags.includes(tagItem.label);
+                    return (
+                      <button
+                        key={tagItem.id}
+                        type="button"
+                        onClick={() =>
+                          setEditSeasonalTags((prev) =>
+                            prev.includes(tagItem.label) ? prev.filter((item) => item !== tagItem.label) : [...prev, tagItem.label]
+                          )
+                        }
+                        style={{
+                          padding: '4px 9px',
+                          borderRadius: '14px',
+                          border: `1.5px solid ${selected ? PIN_BLUE_COLOR : '#cbd5e1'}`,
+                          background: selected ? PIN_BLUE_COLOR : '#ffffff',
+                          color: selected ? '#ffffff' : '#0f172a',
+                          fontSize: '11px',
+                          fontWeight: 'bold',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {tagItem.emoji} {tagItem.label} {selected ? '✓' : ''}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <button
+                  type="button"
+                  onClick={() => setEditingSpot(null)}
+                  style={{ flex: 1, padding: '10px', background: '#f1f5f9', color: '#0f172a', border: 'none', borderRadius: '10px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer' }}
+                >
+                  {t('close')}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveEditedSpot}
+                  style={{ flex: 2, padding: '10px', background: PIN_BLUE_COLOR, color: '#fff', border: 'none', borderRadius: '10px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer' }}
+                >
+                  {t('saveProfileBtn')} ✓
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {reportTargetInfo && (
+          <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.68)', zIndex: 100005, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '18px', touchAction: 'manipulation' }}>
+            <div style={{ background: '#ffffff', color: '#0f172a', borderRadius: '22px', maxWidth: '390px', width: '100%', padding: '22px', boxShadow: '0 24px 60px rgba(0,0,0,0.35)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '900', color: '#dc2626' }}>
+                  {t('reportSpot')}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setReportTargetInfo(null)}
+                  style={{ background: 'transparent', border: 'none', fontSize: '16px', cursor: 'pointer', color: '#64748b' }}
+                >
+                  ✕
+                </button>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '12px' }}>
+                {REPORT_REASONS.map((r) => {
+                  const active = selectedReportReason === r.id;
+                  return (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => setSelectedReportReason(r.id)}
+                      style={{
+                        padding: '9px 12px',
+                        borderRadius: '10px',
+                        border: `1.5px solid ${active ? '#dc2626' : '#e2e8f0'}`,
+                        background: active ? '#fef2f2' : '#ffffff',
+                        color: active ? '#b91c1c' : '#0f172a',
+                        fontSize: '12px',
+                        fontWeight: 'bold',
+                        textAlign: 'left',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                      }}
+                    >
+                      <span>{r.label}</span>
+                      <span>{active ? '✓' : ''}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <input
+                type="text"
+                maxLength={120}
+                placeholder={t('bioLabel')}
+                value={reportDetailNote}
+                onChange={(e) => setReportDetailNote(e.target.value)}
+                style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px', marginBottom: '14px', boxSizing: 'border-box' }}
+              />
+
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <button
+                  type="button"
+                  onClick={() => setReportTargetInfo(null)}
+                  style={{ flex: 1, padding: '10px', background: '#f1f5f9', color: '#0f172a', border: 'none', borderRadius: '10px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer' }}
+                >
+                  {t('close')}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSubmitReportWithReason}
+                  style={{ flex: 2, padding: '10px', background: '#dc2626', color: '#fff', border: 'none', borderRadius: '10px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer' }}
+                >
+                  {t('reportSpot')}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {isModeSelectScreenOpen && (
+          <div style={{ position: 'fixed', inset: 0, width: '100vw', height: '100dvh', background: '#ffffff', color: '#0f172a', zIndex: 100002, display: 'flex', flexDirection: 'column', boxSizing: 'border-box', paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 'calc(24px + env(safe-area-inset-bottom, 0px))', touchAction: 'pan-y' }}>
+            <div style={{ height: '54px', padding: '0 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #e2e8f0', background: '#ffffff', flexShrink: 0, gap: '8px' }}>
+              <button
+                type="button"
+                aria-label={t('back')}
+                onClick={() => setIsModeSelectScreenOpen(false)}
+                style={{ background: '#f1f5f9', color: '#0f172a', border: 'none', borderRadius: '10px', padding: '7px 12px', fontSize: '15px', fontWeight: '900', cursor: 'pointer', flexShrink: 0, touchAction: 'manipulation' }}
+              >
+                ←
+              </button>
+
+              <div style={{ fontSize: '15px', fontWeight: '900', color: PIN_BLUE_COLOR, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {t('filterBtn')}
+              </div>
+
+              <button
+                type="button"
+                onClick={handleClearCategoryFilter}
+                style={{ background: '#fef2f2', color: '#ef4444', border: '1px solid #fecaca', borderRadius: '10px', padding: '6px 12px', fontSize: '12px', fontWeight: 'bold', cursor: 'pointer', flexShrink: 0, touchAction: 'manipulation' }}
+              >
+                {t('clearModesBtn')}
+              </button>
+            </div>
+
+            <div className="scrollable-content" style={{ flex: 1, overflowY: 'auto', padding: '16px', paddingBottom: 'calc(40px + env(safe-area-inset-bottom, 0px))', display: 'flex', flexDirection: 'column', gap: '16px', touchAction: 'pan-y', boxSizing: 'border-box' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '10px' }}>
+                {ALL_MODES.map(({ cat, emoji, labelKey }) => {
+                  const isSelected = selectedCategories.includes(cat);
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => toggleCategoryFilter(cat)}
+                      style={{
+                        padding: '14px 12px',
+                        borderRadius: '14px',
+                        border: `2px solid ${isSelected ? PIN_BLUE_COLOR : '#e2e8f0'}`,
+                        background: isSelected ? '#f0f9ff' : '#ffffff',
+                        color: isSelected ? PIN_BLUE_COLOR : '#334155',
+                        fontWeight: '900',
+                        fontSize: '13px',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '8px',
+                        boxShadow: isSelected ? '0 4px 14px rgba(2,132,199,0.14)' : 'none',
+                        touchAction: 'manipulation',
+                      }}
+                    >
+                      <span style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                        <span style={{ fontSize: '18px' }}>{emoji}</span>
+                        <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t(labelKey)}</span>
+                      </span>
+                      <span>{isSelected ? '✓' : ''}</span>
+                    </button>
+                  );
+                })}
+
+                <button
+                  type="button"
+                  onClick={() => setFilterPetOk((prev) => !prev)}
+                  style={{
+                    padding: '14px 12px',
+                    borderRadius: '14px',
+                    border: `2px solid ${filterPetOk ? '#16a34a' : '#e2e8f0'}`,
+                    background: filterPetOk ? '#f0fdf4' : '#ffffff',
+                    color: filterPetOk ? '#15803d' : '#334155',
+                    fontWeight: '900',
+                    fontSize: '13px',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '8px',
+                    boxShadow: filterPetOk ? '0 4px 14px rgba(22,163,74,0.16)' : 'none',
+                    touchAction: 'manipulation',
+                  }}
+                >
+                  <span style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                    <span style={{ fontSize: '18px' }}>🐕</span>
+                    <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t('petOk')}</span>
+                  </span>
+                  <span>{filterPetOk ? '✓' : ''}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setFilterParkingOk((prev) => !prev)}
+                  style={{
+                    padding: '14px 12px',
+                    borderRadius: '14px',
+                    border: `2px solid ${filterParkingOk ? '#16a34a' : '#e2e8f0'}`,
+                    background: filterParkingOk ? '#f0fdf4' : '#ffffff',
+                    color: filterParkingOk ? '#15803d' : '#334155',
+                    fontWeight: '900',
+                    fontSize: '13px',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '8px',
+                    boxShadow: filterParkingOk ? '0 4px 14px rgba(22,163,74,0.16)' : 'none',
+                    touchAction: 'manipulation',
+                  }}
+                >
+                  <span style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                    <span style={{ fontSize: '18px' }}>🅿️</span>
+                    <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t('parkingOk')}</span>
+                  </span>
+                  <span>{filterParkingOk ? '✓' : ''}</span>
+                </button>
+              </div>
+
+              <div style={{ background: '#f8fafc', borderRadius: '16px', padding: '14px', border: '1px solid #e2e8f0' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '10px', flexWrap: 'wrap' }}>
+                  <div style={{ fontSize: '13px', fontWeight: '900', color: '#0f172a' }}>
+                    {currentConfig.flag} {getLocalizedLabelText(currentConfig.names, userLangCode)} × {SEASON_META[showOtherSeasons ? activeFilterSeason : currentCountrySeason].emoji} {SEASON_META[showOtherSeasons ? activeFilterSeason : currentCountrySeason].label}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowOtherSeasons((prev) => !prev)}
+                    style={{
+                      padding: '6px 10px',
+                      borderRadius: '10px',
+                      border: `1px solid ${showOtherSeasons ? PIN_BLUE_COLOR : '#cbd5e1'}`,
+                      background: showOtherSeasons ? '#e0f2fe' : '#ffffff',
+                      color: showOtherSeasons ? PIN_BLUE_COLOR : '#334155',
+                      fontSize: '11px',
+                      fontWeight: 'bold',
+                      cursor: 'pointer',
+                      touchAction: 'manipulation',
+                    }}
+                  >
+                    {showOtherSeasons ? '✓' : '🔄'}
+                  </button>
+                </div>
+
+                {showOtherSeasons && (
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '6px', marginBottom: '10px' }}>
+                    {ALL_SEASON_KEYS.map((sKey) => {
+                      const isCurrentSeasonTab = activeFilterSeason === sKey;
+                      return (
+                        <button
+                          key={sKey}
+                          type="button"
+                          onClick={() => setActiveFilterSeason(sKey)}
+                          style={{
+                            padding: '7px 4px',
+                            borderRadius: '10px',
+                            border: `1.5px solid ${isCurrentSeasonTab ? PIN_BLUE_COLOR : '#cbd5e1'}`,
+                            background: isCurrentSeasonTab ? PIN_BLUE_COLOR : '#ffffff',
+                            color: isCurrentSeasonTab ? '#ffffff' : '#0f172a',
+                            fontSize: '11px',
+                            fontWeight: 'bold',
+                            cursor: 'pointer',
+                            touchAction: 'manipulation',
+                          }}
+                        >
+                          {SEASON_META[sKey].emoji} {SEASON_META[sKey].label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                  {availableFilterSeasonTags.map((tagItem) => {
+                    const isPicked = selectedSeasonalTagLabels.includes(tagItem.label);
+                    return (
+                      <button
+                        key={`${tagItem.season}-${tagItem.id}`}
+                        type="button"
+                        onClick={() => toggleSeasonalFilterTag(tagItem.label)}
+                        style={{
+                          padding: '7px 12px',
+                          borderRadius: '20px',
+                          border: `1.5px solid ${isPicked ? PIN_BLUE_COLOR : '#cbd5e1'}`,
+                          background: isPicked ? PIN_BLUE_COLOR : '#ffffff',
+                          color: isPicked ? '#ffffff' : '#0f172a',
+                          fontSize: '12px',
+                          fontWeight: 'bold',
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                          touchAction: 'manipulation',
+                        }}
+                      >
+                        <span>{tagItem.emoji}</span>
+                        <span>{tagItem.label}</span>
+                        {isPicked && <span>✓</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {isOnboarding && (
+          <div style={{ position: 'fixed', inset: 0, background: '#ffffff', color: '#0f172a', zIndex: 100000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px', touchAction: 'none' }}>
+            <div className="scrollable-content" style={{ background: '#ffffff', color: '#0f172a', borderRadius: '24px', maxWidth: '440px', width: '100%', maxHeight: '92dvh', overflowY: 'auto', padding: '24px 22px', boxShadow: '0 20px 60px rgba(0,0,0,0.15)', textAlign: 'center', touchAction: 'pan-y', border: '1px solid #e2e8f0', boxSizing: 'border-box' }}>
+              <div style={{ fontSize: '36px', marginBottom: '4px' }}>🗺️</div>
+              <h1 style={{ margin: 0, fontSize: '24px', fontWeight: '900', color: PIN_BLUE_COLOR }}>wap</h1>
+
+              <div style={{ display: 'flex', justifyContent: 'center', gap: '8px', margin: '14px 0 18px 0' }}>
+                <span style={{ width: '24px', height: '6px', borderRadius: '3px', background: onboardingStep >= 1 ? PIN_BLUE_COLOR : '#e2e8f0', transition: '0.3s' }}></span>
+                <span style={{ width: '24px', height: '6px', borderRadius: '3px', background: onboardingStep >= 2 ? PIN_BLUE_COLOR : '#e2e8f0', transition: '0.3s' }}></span>
+                <span style={{ width: '24px', height: '6px', borderRadius: '3px', background: onboardingStep >= 3 ? PIN_BLUE_COLOR : '#e2e8f0', transition: '0.3s' }}></span>
+                <span style={{ width: '24px', height: '6px', borderRadius: '3px', background: onboardingStep === 4 ? PIN_BLUE_COLOR : '#e2e8f0', transition: '0.3s' }}></span>
+              </div>
+
+              {onboardingStep === 1 && (
+                <div style={{ textAlign: 'left' }}>
+                  <h3 style={{ fontSize: '15px', margin: '0 0 8px 0', color: '#0f172a' }}>{t('step1Title')}</h3>
+                  <p style={{ fontSize: '12px', color: '#64748b', margin: '0 0 14px 0' }}>{t('step1Desc')}</p>
+                  <div style={{ maxHeight: '220px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '20px', touchAction: 'pan-y' }}>
+                    {Object.entries(LANGUAGES).map(([code, lang]) => (
+                      <div
+                        key={code}
+                        onClick={() => handleSelectLanguageWithNotice(code)}
+                        style={{
+                          padding: '10px 14px',
+                          borderRadius: '10px',
+                          border: `2px solid ${userLangCode === code ? PIN_BLUE_COLOR : '#e2e8f0'}`,
+                          background: userLangCode === code ? '#f0f9ff' : '#ffffff',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <span style={{ fontSize: '14px', fontWeight: 'bold' }}>{lang.flag} {lang.nativeName} ({lang.name})</span>
+                        {userLangCode === code && <span style={{ color: PIN_BLUE_COLOR, fontWeight: 'bold' }}>✓</span>}
+                      </div>
+                    ))}
+                  </div>
+                  <button onClick={() => setOnboardingStep(2)} style={{ width: '100%', padding: '12px', background: PIN_BLUE_COLOR, color: '#fff', fontWeight: 'bold', border: 'none', borderRadius: '12px', cursor: 'pointer' }}>
+                    {t('next')}
+                  </button>
+                </div>
+              )}
+
+              {onboardingStep === 2 && (
+                <div style={{ textAlign: 'left', touchAction: 'pan-y' }}>
+                  <h3 style={{ fontSize: '15px', margin: '0 0 4px 0', color: '#0f172a' }}>{t('step2Title')}</h3>
+                  <p style={{ fontSize: '12px', color: '#64748b', margin: '0 0 10px 0' }}>{t('step2Desc')}</p>
+                  <input
+                    type="text"
+                    placeholder={t('countrySearchPlaceholder')}
+                    value={countrySearchQuery}
+                    onChange={(e) => setCountrySearchQuery(e.target.value)}
+                    style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '16px', marginBottom: '8px', boxSizing: 'border-box', touchAction: 'manipulation' }}
+                  />
+
+                  <div style={{ maxHeight: '180px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '20px', paddingRight: '4px', touchAction: 'pan-y' }}>
+                    {Object.entries(filteredCountries).map(([region, countries]) => (
+                      <div key={region}>
+                        <div style={{ fontSize: '11px', fontWeight: 'bold', color: PIN_BLUE_COLOR, marginBottom: '4px', borderBottom: '1px solid #e2e8f0', paddingBottom: '2px' }}>
+                          {region}
+                        </div>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                          {countries.map(([code, c]) => {
+                            const isSelected = userCountry === code;
+                            return (
+                              <div
+                                key={code}
+                                onClick={() => setUserCountry(code)}
+                                style={{
+                                  padding: '8px 12px',
+                                  borderRadius: '8px',
+                                  border: `2px solid ${isSelected ? PIN_BLUE_COLOR : '#e2e8f0'}`,
+                                  background: isSelected ? '#f0f9ff' : '#ffffff',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'space-between',
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                <span style={{ fontSize: '13px', fontWeight: isSelected ? '900' : 'bold', color: isSelected ? PIN_BLUE_COLOR : '#0f172a' }}>
+                                  {c.flag} {getLocalizedLabelText(c.names, userLangCode)}
+                                </span>
+                                {isSelected && <span style={{ color: PIN_BLUE_COLOR, fontWeight: 'bold', fontSize: '12px' }}>✓</span>}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div style={{ display: 'flex', gap: '8px' }}>
+                    <button onClick={() => setOnboardingStep(1)} style={{ flex: 1, padding: '12px', background: '#f1f5f9', color: '#0f172a', fontWeight: 'bold', border: 'none', borderRadius: '12px', cursor: 'pointer' }}>
+                      {t('back')}
+                    </button>
+                    <button onClick={() => setOnboardingStep(3)} style={{ flex: 2, padding: '12px', background: PIN_BLUE_COLOR, color: '#fff', fontWeight: 'bold', border: 'none', borderRadius: '12px', cursor: 'pointer' }}>
+                      {t('next')}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {onboardingStep === 3 && (() => {
+                const isUserNameValid = currentUserNameCheck.ok;
+                const isNicknameValid = nickname.trim().length >= 1 && nickname.trim().length <= 20;
+                const canProceedStep3 = isUserNameValid && isNicknameValid;
+                return (
+                  <div style={{ textAlign: 'left', touchAction: 'pan-y' }}>
+                    <h3 style={{ fontSize: '15px', margin: '0 0 10px 0', color: '#0f172a' }}>{t('step3Title')}</h3>
+
+                    <div style={{ marginBottom: '14px' }}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsTransferModalOpen(true);
+                          setTimeout(() => restoreCodeInputRef.current?.focus(), 120);
+                        }}
+                        style={{
+                          width: '100%',
+                          padding: '9px 12px',
+                          background: '#f0f9ff',
+                          color: PIN_BLUE_COLOR,
+                          border: `1px solid ${PIN_BLUE_COLOR}`,
+                          borderRadius: '10px',
+                          fontSize: '12px',
+                          fontWeight: '900',
+                          cursor: 'pointer',
+                          touchAction: 'manipulation',
+                        }}
+                      >
+                        🔄 引き継ぎコードをお持ちの方
+                      </button>
+                    </div>
+
+                    <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '12px' }}>
+                      <div
+                        onClick={() => onboardingAvatarInputRef.current?.click()}
+                        style={{
+                          width: '68px', height: '68px', borderRadius: '50%',
+                          background: userAvatar ? `url(${userAvatar}) center/cover` : themeAccent,
+                          color: '#fff', fontSize: '28px', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                          boxShadow: '0 6px 16px rgba(2,132,199,0.3)', cursor: 'pointer', position: 'relative', overflow: 'hidden'
+                        }}
+                      >
+                        {!userAvatar && <span>👤</span>}
+                      </div>
+                    </div>
+
+                    <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b' }}>{t('userNameLabel')}</label>
+                    <input
+                      type="text"
+                      maxLength={20}
+                      placeholder="wap_travel"
+                      value={userName}
+                      onChange={(e) => setUserName(e.target.value)}
+                      style={{
+                        width: '100%',
+                        padding: '9px 12px',
+                        marginTop: '4px',
+                        marginBottom: userName.trim() && !isUserNameValid ? '4px' : '12px',
+                        borderRadius: '10px',
+                        border: `1.5px solid ${userName.trim() && !isUserNameValid ? '#ef4444' : isUserNameValid ? '#cbd5e1' : '#fca5a5'}`,
+                        fontSize: '16px',
+                        fontWeight: 'bold',
+                        touchAction: 'manipulation',
+                        boxSizing: 'border-box',
+                      }}
+                    />
+                    {userName.trim() && !isUserNameValid && (
+                      <div style={{ fontSize: '11px', color: '#dc2626', fontWeight: 'bold', marginBottom: '10px' }}>
+                        {currentUserNameCheck.reason}
+                      </div>
+                    )}
+
+                    <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b' }}>{t('nicknameLabel')}</label>
+                    <input
+                      type="text"
+                      maxLength={20}
+                      placeholder={t('nicknameLabel')}
+                      value={nickname}
+                      onChange={(e) => setNickname(e.target.value)}
+                      style={{
+                        width: '100%',
+                        padding: '9px 12px',
+                        marginTop: '4px',
+                        marginBottom: '12px',
+                        borderRadius: '10px',
+                        border: `1.5px solid ${isNicknameValid ? '#cbd5e1' : '#fca5a5'}`,
+                        fontSize: '16px',
+                        fontWeight: 'bold',
+                        touchAction: 'manipulation',
+                        boxSizing: 'border-box',
+                      }}
+                    />
+
+                    <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b' }}>{t('bioLabel')}</label>
+                    <input
+                      type="text"
+                      value={userBio}
+                      onChange={(e) => setUserBio(e.target.value)}
+                      style={{ width: '100%', padding: '9px 12px', marginTop: '4px', marginBottom: '16px', borderRadius: '10px', border: '1px solid #cbd5e1', fontSize: '16px', touchAction: 'manipulation', boxSizing: 'border-box' }}
+                    />
+                    <div style={{ display: 'flex', gap: '8px' }}>
+                      <button onClick={() => setOnboardingStep(2)} style={{ flex: 1, padding: '12px', background: '#f1f5f9', color: '#0f172a', fontWeight: 'bold', border: 'none', borderRadius: '12px', cursor: 'pointer' }}>
+                        {t('back')}
+                      </button>
+                      <button
+                        disabled={!canProceedStep3}
+                        onClick={async () => {
+                          const ok = await handleSaveProfileWithValidation(false);
+                          if (ok) {
+                            setOnboardingStep(4);
+                          }
+                        }}
+                        style={{
+                          flex: 2,
+                          padding: '12px',
+                          background: canProceedStep3 ? PIN_BLUE_COLOR : '#94a3b8',
+                          color: '#fff',
+                          fontWeight: 'bold',
+                          border: 'none',
+                          borderRadius: '12px',
+                          cursor: canProceedStep3 ? 'pointer' : 'not-allowed',
+                        }}
+                      >
+                        {t('next')}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {onboardingStep === 4 && (
+                <div style={{ textAlign: 'left', touchAction: 'pan-y' }}>
+                  <h3 style={{ fontSize: '15px', margin: '0 0 8px 0', color: '#0f172a' }}>{t('step3TitleEula')}</h3>
+                  <div
+                    onScroll={(e) => {
+                      const target = e.currentTarget;
+                      if (target.scrollHeight - target.scrollTop <= target.clientHeight + 30) {
+                        setHasScrolledToBottom(true);
+                      }
+                    }}
+                    style={{ maxHeight: '180px', overflowY: 'auto', background: '#f8fafc', padding: '12px', borderRadius: '10px', border: '1px solid #e2e8f0', fontSize: '11px', color: '#475569', lineHeight: '1.6', whiteSpace: 'pre-line', marginBottom: '10px', touchAction: 'pan-y' }}
+                  >
+                    {t('eulaFullText')}
+                  </div>
+
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', fontWeight: 'bold', cursor: hasScrolledToBottom ? 'pointer' : 'not-allowed', color: hasScrolledToBottom ? PIN_BLUE_COLOR : '#94a3b8', marginBottom: '16px' }}>
+                    <input type="checkbox" disabled={!hasScrolledToBottom} checked={eulaChecked} onChange={(e) => setEulaChecked(e.target.checked)} />
+                    <span>{t('eulaAgree')}</span>
+                  </label>
+                  <div style={{ display: 'flex', gap: '8px' }}>
+                    <button onClick={() => setOnboardingStep(3)} style={{ flex: 1, padding: '12px', background: '#f1f5f9', color: '#0f172a', fontWeight: 'bold', border: 'none', borderRadius: '12px', cursor: 'pointer' }}>
+                      {t('back')}
+                    </button>
+                    <button
+                      disabled={!eulaChecked || !hasScrolledToBottom}
+                      onClick={handleCompleteOnboarding}
+                      style={{
+                        flex: 2,
+                        padding: '12px',
+                        background: (eulaChecked && hasScrolledToBottom) ? PIN_BLUE_COLOR : '#94a3b8',
+                        color: '#fff',
+                        fontWeight: 'bold',
+                        border: 'none',
+                        borderRadius: '12px',
+                        cursor: (eulaChecked && hasScrolledToBottom) ? 'pointer' : 'not-allowed',
+                      }}
+                    >
+                      {t('startApp')}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {isLocationGuideOpen && (
+          <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 99990, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px' }}>
+            <div style={{ background: '#ffffff', color: '#0f172a', borderRadius: '20px', maxWidth: '380px', width: '100%', padding: '24px', boxShadow: '0 20px 50px rgba(0,0,0,0.3)', textAlign: 'center' }}>
+              <div style={{ fontSize: '32px', marginBottom: '8px' }}>📍</div>
+              <p style={{ fontSize: '12px', color: '#475569', lineHeight: '1.6', margin: '0 0 16px 0', textAlign: 'left', whiteSpace: 'pre-line' }}>
+                {IOS_INFO_PLIST_DESCRIPTIONS.NSLocationWhenInUseUsageDescription}
+              </p>
+              <button
+                onClick={() => setIsLocationGuideOpen(false)}
+                style={{ width: '100%', padding: '12px', background: PIN_BLUE_COLOR, color: '#fff', border: 'none', borderRadius: '12px', fontWeight: 'bold', fontSize: '13px', cursor: 'pointer' }}
+              >
+                {t('close')}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {isEditProfileOpen && (
+          <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 8000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px' }}>
+            <div style={{ background: '#ffffff', color: '#0f172a', borderRadius: '20px', maxWidth: '380px', width: '100%', padding: '24px', boxShadow: '0 20px 50px rgba(0,0,0,0.3)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+                <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '900' }}>{t('editProfileBtn')}</h3>
+                <button onClick={() => setIsEditProfileOpen(false)} style={{ background: 'transparent', border: 'none', fontSize: '16px', cursor: 'pointer' }}>✕</button>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '16px' }}>
+                <div
+                  onClick={() => profileAvatarInputRef.current?.click()}
+                  style={{
+                    width: '64px', height: '64px', borderRadius: '50%',
+                    background: userAvatar ? `url(${userAvatar}) center/cover` : themeAccent,
+                    color: '#fff', fontSize: '24px', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    cursor: 'pointer', position: 'relative', overflow: 'hidden', boxShadow: '0 4px 12px rgba(0,0,0,0.15)'
+                  }}
+                >
+                  {!userAvatar && <span>👤</span>}
+                </div>
+              </div>
+
+              <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b' }}>{t('userNameLabel')}</label>
+              <input
+                type="text"
+                maxLength={20}
+                value={userName}
+                onChange={(e) => setUserName(e.target.value)}
+                style={{
+                  width: '100%',
+                  padding: '10px',
+                  marginTop: '4px',
+                  marginBottom: userName.trim() && !currentUserNameCheck.ok ? '4px' : '12px',
+                  borderRadius: '8px',
+                  border: `1.5px solid ${userName.trim() && !currentUserNameCheck.ok ? '#ef4444' : '#cbd5e1'}`,
+                  fontSize: '16px',
+                  fontWeight: 'bold',
+                  touchAction: 'manipulation',
+                  boxSizing: 'border-box',
+                }}
+              />
+              {userName.trim() && !currentUserNameCheck.ok && (
+                <div style={{ fontSize: '11px', color: '#dc2626', fontWeight: 'bold', marginBottom: '10px' }}>
+                  {currentUserNameCheck.reason}
+                </div>
+              )}
+
+              <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b' }}>{t('nicknameLabel')}</label>
+              <input
+                type="text"
+                maxLength={20}
+                value={nickname}
+                onChange={(e) => setNickname(e.target.value)}
+                style={{ width: '100%', padding: '10px', marginTop: '4px', marginBottom: '12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '16px', fontWeight: 'bold', touchAction: 'manipulation', boxSizing: 'border-box' }}
+              />
+
+              <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b' }}>{t('bioLabel')}</label>
+              <input
+                type="text"
+                value={userBio}
+                onChange={(e) => setUserBio(e.target.value)}
+                style={{ width: '100%', padding: '10px', marginTop: '4px', marginBottom: '20px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '16px', touchAction: 'manipulation', boxSizing: 'border-box' }}
+              />
+
+              <button
+                disabled={!currentUserNameCheck.ok || nickname.trim().length < 1}
+                onClick={() => {
+                  handleSaveProfileWithValidation(true);
+                }}
+                style={{
+                  width: '100%',
+                  padding: '12px',
+                  background: currentUserNameCheck.ok && nickname.trim().length >= 1 ? themeAccent : '#94a3b8',
+                  color: '#fff',
+                  border: 'none',
+                  borderRadius: '12px',
+                  fontWeight: 'bold',
+                  fontSize: '13px',
+                  cursor: currentUserNameCheck.ok && nickname.trim().length >= 1 ? 'pointer' : 'not-allowed',
+                }}
+              >
+                {t('saveProfileBtn')}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {isMyQrOpen && (
+          <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 9000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px' }}>
+            <div style={{ background: '#ffffff', color: '#0f172a', borderRadius: '24px', maxWidth: '340px', width: '100%', padding: '26px 20px', textAlign: 'center', boxShadow: '0 20px 50px rgba(0,0,0,0.3)' }}>
+              <h3 style={{ margin: '0 0 12px 0', fontSize: '18px', fontWeight: '900', color: PIN_BLUE_COLOR }}>{t('myQrCode')}</h3>
+              <div style={{ width: '210px', height: '210px', margin: '0 auto 14px auto', background: '#ffffff', borderRadius: '18px', border: `2px solid ${PIN_BLUE_COLOR}`, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '14px', boxSizing: 'border-box' }}>
+                <div
+                  ref={(node) => {
+                    if (!node) return;
+                    const renderQr = () => {
+                      if (!(window as any).QRCode) return false;
+                      node.innerHTML = '';
+                      new (window as any).QRCode(node, {
+                        text: myFriendCode,
+                        width: 176,
+                        height: 176,
+                        colorDark: '#0f172a',
+                        colorLight: '#ffffff',
+                        correctLevel: (window as any).QRCode.CorrectLevel.M
+                      });
+                      return true;
+                    };
+                    if (!renderQr()) {
+                      const retryTimer = setInterval(() => {
+                        if (renderQr()) clearInterval(retryTimer);
+                      }, 150);
+                      setTimeout(() => clearInterval(retryTimer), 4000);
+                    }
+                  }}
+                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                >
+                  <div style={{ fontSize: '11px', color: '#64748b' }}>QR</div>
+                </div>
+              </div>
+
+              <div style={{ background: '#f0f9ff', border: '1px solid #bae6fd', borderRadius: '12px', padding: '8px 12px', marginBottom: '14px' }}>
+                <div style={{ fontSize: '16px', fontWeight: '900', color: PIN_BLUE_COLOR, letterSpacing: '0.06em' }}>{myFriendCode}</div>
+              </div>
+
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(myFriendCode);
+                    showToast(`📋 ${myFriendCode}`);
+                  }}
+                  style={{ flex: 1, padding: '10px', background: '#f1f5f9', color: '#0f172a', border: 'none', borderRadius: '10px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer' }}
+                >
+                  📋
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsMyQrOpen(false)}
+                  style={{ flex: 1, padding: '10px', background: PIN_BLUE_COLOR, color: '#fff', border: 'none', borderRadius: '10px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer' }}
+                >
+                  {t('close')}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {isScanQrOpen && (
+          <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.85)', zIndex: 9000, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '20px', color: '#fff' }}>
+            <div style={{ width: '100%', maxWidth: '340px', background: '#0f172a', borderRadius: '24px', padding: '24px', textAlign: 'center', boxShadow: '0 25px 60px rgba(0,0,0,0.6)', border: '1px solid rgba(255,255,255,0.1)' }}>
+              <h3 style={{ margin: '0 0 12px 0', fontSize: '18px', fontWeight: '900', color: '#38bdf8' }}>{t('scanQrCode')}</h3>
+
+              {scannerError && (
+                <div style={{ fontSize: '11px', color: '#f43f5e', background: 'rgba(244,63,94,0.15)', padding: '8px', borderRadius: '8px', marginBottom: '10px', lineHeight: '1.4' }}>
+                  {scannerError}
+                </div>
+              )}
+
+              <div style={{ width: '210px', height: '210px', margin: '0 auto 12px auto', border: '2px solid #38bdf8', borderRadius: '20px', overflow: 'hidden', background: '#000', position: 'relative' }}>
+                <div ref={scannerRef} style={{ width: '100%', height: '100%' }}></div>
+              </div>
+
+              <div style={{ marginBottom: '12px' }}>
+                <label style={{ display: 'inline-block', padding: '7px 14px', background: PIN_BLUE_COLOR, color: '#fff', borderRadius: '20px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}>
+                  📁 QR
+                  <input
+                    type="file"
+                    accept="image/*"
+                    style={{ display: 'none' }}
+                    onChange={async (e) => {
+                      if (e.target.files && e.target.files[0]) {
+                        const file = e.target.files[0];
+                        try {
+                          const decodedText = await decodeQrFromImageFile(file);
+                          await handleAddFriendByCode(decodedText);
+                        } catch {
+                          showWarning('⚠️ QR');
+                        } finally {
+                          e.target.value = '';
+                        }
+                      }
+                    }}
+                  />
+                </label>
+              </div>
+
+              <div style={{ background: 'rgba(255,255,255,0.08)', padding: '10px', borderRadius: '12px', marginBottom: '12px', textAlign: 'left' }}>
+                <div style={{ display: 'flex', gap: '6px' }}>
+                  <input
+                    type="text"
+                    placeholder="WAP-XXXX-XXXX"
+                    value={manualFriendCodeInput}
+                    onChange={(e) => setManualFriendCodeInput(e.target.value)}
+                    style={{ flex: 1, padding: '8px 10px', borderRadius: '8px', border: '1px solid #475569', background: '#1e293b', color: '#fff', fontSize: '13px', outline: 'none', textTransform: 'uppercase' }}
+                  />
+                  <button
+                    type="button"
+                    disabled={isAddingFriend}
+                    onClick={() => handleAddFriendByCode(manualFriendCodeInput)}
+                    style={{ padding: '8px 12px', background: '#10b981', color: '#fff', border: 'none', borderRadius: '8px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer', flexShrink: 0 }}
+                  >
+                    {isAddingFriend ? '...' : t('next')}
+                  </button>
+                </div>
+              </div>
+
+              <button
+                onClick={() => setIsScanQrOpen(false)}
+                style={{ width: '100%', padding: '11px', background: '#334155', color: '#fff', border: 'none', borderRadius: '12px', fontWeight: 'bold', fontSize: '13px', cursor: 'pointer' }}
+              >
+                {t('close')}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {selectedFriend && (
+          <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 8500, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px' }}>
+            <div style={{ background: '#ffffff', color: '#0f172a', borderRadius: '24px', maxWidth: '340px', width: '100%', padding: '24px', textAlign: 'center', boxShadow: '0 20px 50px rgba(0,0,0,0.3)' }}>
+              <div style={{ width: '64px', height: '64px', borderRadius: '50%', background: PIN_BLUE_COLOR, color: '#fff', fontSize: '26px', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 12px auto', fontWeight: 'bold' }}>
+                {selectedFriend.name.charAt(0)}
+              </div>
+              <h3 style={{ margin: '0 0 4px 0', fontSize: '18px', fontWeight: '900' }}>{selectedFriend.name}</h3>
+              {selectedFriend.friendCode && (
+                <div style={{ fontSize: '11px', fontWeight: 'bold', color: PIN_BLUE_COLOR, marginBottom: '6px' }}>
+                  🔑 {selectedFriend.friendCode}
+                </div>
+              )}
+              <p style={{ margin: '0 0 16px 0', fontSize: '12px', color: '#64748b' }}>{selectedFriend.bio}</p>
+              <div style={{ background: '#f8fafc', padding: '12px', borderRadius: '12px', marginBottom: '16px', border: '1px solid #e2e8f0', fontSize: '12px', color: '#334155' }}>
+                📍 {t('posts')}: <b>{selectedFriend.postsCount}</b>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <button
+                  type="button"
+                  onClick={() => handleRemoveFriendWithConfirm(selectedFriend)}
+                  style={{ width: '100%', padding: '10px', background: '#fef2f2', color: '#ef4444', border: '1px solid #fecaca', borderRadius: '12px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer' }}
+                >
+                  🗑️ {t('deleteAccountBtn')}
+                </button>
+                <button
+                  onClick={() => setSelectedFriend(null)}
+                  style={{ width: '100%', padding: '12px', background: themeAccent, color: '#fff', border: 'none', borderRadius: '12px', fontWeight: 'bold', fontSize: '13px', cursor: 'pointer' }}
+                >
+                  {t('close')}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {isMultiPostsModalOpen && (
+          <div style={{ position: 'fixed', inset: 0, width: '100vw', height: '100dvh', background: '#ffffff', color: '#0f172a', zIndex: 100001, display: 'flex', flexDirection: 'column', boxSizing: 'border-box', paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 'calc(24px + env(safe-area-inset-bottom, 0px))', touchAction: 'pan-y' }}>
+            <div style={{ height: '52px', padding: '0 12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #e2e8f0', background: '#ffffff', flexShrink: 0, gap: '8px' }}>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsMultiPostsModalOpen(false);
+                  setMultiPostSearchKeyword('');
+                }}
+                style={{ background: '#f1f5f9', color: '#0f172a', border: 'none', borderRadius: '10px', padding: '6px 12px', fontSize: '13px', fontWeight: 'bold', cursor: 'pointer', flexShrink: 0, touchAction: 'manipulation' }}
+              >
+                ← {t('back')}
+              </button>
+
+              <div style={{ fontSize: '14px', fontWeight: '900', color: PIN_BLUE_COLOR, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                📍 ({sortedAndFilteredMultiPosts.length})
+              </div>
+
+              <select
+                value={multiPostSortType}
+                onChange={(e) => setMultiPostSortType(e.target.value as MultiPostSortType)}
+                style={{ padding: '6px 8px', borderRadius: '10px', border: '1px solid #cbd5e1', background: '#f8fafc', color: '#0f172a', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer', flexShrink: 0, touchAction: 'manipulation' }}
+              >
+                <option value="newest">🕒</option>
+                <option value="likes">❤️ {t('savesLabel')}</option>
+                <option value="views">👀 Views</option>
+              </select>
+            </div>
+
+            <div style={{ padding: '8px 12px', background: '#f8fafc', borderBottom: '1px solid #e2e8f0', flexShrink: 0 }}>
+              <input
+                type="text"
+                placeholder={t('searchPlaceholder')}
+                value={multiPostSearchKeyword}
+                onChange={(e) => setMultiPostSearchKeyword(e.target.value)}
+                style={{ width: '100%', padding: '7px 12px', borderRadius: '12px', border: '1px solid #cbd5e1', background: '#ffffff', color: '#0f172a', fontSize: '14px', outline: 'none', boxSizing: 'border-box', touchAction: 'manipulation' }}
+              />
+            </div>
+
+            <div className="scrollable-content" style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '10px 12px', paddingBottom: 'calc(44px + env(safe-area-inset-bottom, 0px))', display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gridAutoRows: 'calc((100dvh - 156px) / 2)', gap: '10px', alignContent: 'start', touchAction: 'pan-y', WebkitOverflowScrolling: 'touch', boxSizing: 'border-box' }}>
+              {sortedAndFilteredMultiPosts.map(spot => {
+                const thumbSrc = resolveSpotThumbnailSrc(spot);
+                const spotAvSrc = getSpotAvatarSrc(spot);
+                return (
+                  <div
+                    key={spot.id}
+                    onClick={() => {
+                      setIsMultiPostsModalOpen(false);
+                      setMultiPostSearchKeyword('');
+                      handleOpenSpot(spot);
+                    }}
+                    style={{ background: '#f8fafc', borderRadius: '16px', overflow: 'hidden', border: '1px solid #e2e8f0', cursor: 'pointer', display: 'flex', flexDirection: 'column', height: '100%', boxShadow: '0 4px 12px rgba(0,0,0,0.06)', touchAction: 'manipulation', boxSizing: 'border-box' }}
+                  >
+                    <div style={{ flex: 1, minHeight: 0, width: '100%', background: '#0f172a', position: 'relative', overflow: 'hidden' }}>
+                      <img
+                        src={thumbSrc}
+                        alt={spot.title}
+                        onError={(e) => {
+                          (e.currentTarget as HTMLImageElement).src = createCustomSpotPlaceholder(spot.title || spot.cityName || 'WAP', spot.fileType === 'video');
+                        }}
+                        style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                      />
+                    </div>
+                    <div style={{ padding: '6px 10px', flexShrink: 0, background: '#ffffff' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '5px', marginBottom: '2px' }}>
+                        <div style={{ width: '16px', height: '16px', borderRadius: '50%', background: spotAvSrc ? `url(${spotAvSrc}) center/cover` : PIN_BLUE_COLOR, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '9px', fontWeight: 'bold', flexShrink: 0, overflow: 'hidden' }}>
+                          {!spotAvSrc && spot.userName.charAt(0)}
+                        </div>
+                        <span style={{ fontSize: '10px', fontWeight: 'bold', color: '#475569', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{spot.userName}</span>
+                      </div>
+                      <div style={{ fontSize: '12px', fontWeight: 'bold', color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{spot.title}</div>
+                      <div style={{ fontSize: '10px', color: '#64748b', marginTop: '2px' }}>❤️ {spot.savedCount} ・ 👀 {spot.viewsCount}</div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {selectedCalendarDate && (
+          <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 8500, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px' }}>
+            <div style={{ background: '#ffffff', color: '#0f172a', borderRadius: '24px', maxWidth: '380px', width: '100%', maxHeight: '80vh', padding: '24px', boxShadow: '0 20px 50px rgba(0,0,0,0.3)', display: 'flex', flexDirection: 'column', boxSizing: 'border-box' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '900', color: PIN_BLUE_COLOR }}>📅 {selectedCalendarDate}</h3>
+                <button onClick={() => setSelectedCalendarDate(null)} style={{ background: 'transparent', border: 'none', fontSize: '16px', cursor: 'pointer' }}>✕</button>
+              </div>
+
+              <div className="scrollable-content" style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '10px', paddingRight: '4px' }}>
+                {(() => {
+                  const targetNorm = normalizeDateKey(selectedCalendarDate);
+                  const daySpots = mySpots.filter(s => {
+                    if (getSpotPhotoDateKey(s) === targetNorm) return true;
+                    if (s.mediaList?.some(m => normalizeDateKey(m.createdAt) === targetNorm)) return true;
+                    return false;
+                  });
+
+                  if (daySpots.length === 0) {
+                    return <div style={{ textAlign: 'center', padding: '30px', color: '#64748b', fontSize: '12px' }}>📭</div>;
+                  }
+
+                  return daySpots.map(s => (
+                    <div key={s.id} onClick={() => { setSelectedCalendarDate(null); handleOpenSpot(s); }} style={{ display: 'flex', gap: '10px', background: '#f8fafc', padding: '10px', borderRadius: '12px', border: '1px solid #e2e8f0', cursor: 'pointer', alignItems: 'center' }}>
+                      <div style={{ width: '50px', height: '50px', borderRadius: '8px', overflow: 'hidden', background: '#0f172a', flexShrink: 0 }}>
+                        <img
+                          src={resolveSpotThumbnailSrc(s)}
+                          alt={s.title}
+                          onError={(e) => {
+                            (e.currentTarget as HTMLImageElement).src = createCustomSpotPlaceholder(s.title || s.cityName || 'WAP', s.fileType === 'video');
+                          }}
+                          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                        />
+                      </div>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontSize: '13px', fontWeight: 'bold', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{s.title}</div>
+                        <div style={{ fontSize: '11px', color: '#64748b' }}>📍 {s.cityName} ・ {getSpotPhotoDateKey(s)}</div>
+                      </div>
+                    </div>
+                  ));
+                })()}
+              </div>
+
+              <button
+                onClick={() => setSelectedCalendarDate(null)}
+                style={{ width: '100%', marginTop: '12px', padding: '10px', background: themeAccent, color: '#fff', border: 'none', borderRadius: '10px', fontWeight: 'bold', fontSize: '13px', cursor: 'pointer' }}
+              >
+                {t('close')}
+              </button>
+            </div>
           </div>
         )}
 
@@ -6251,7 +7735,7 @@ return (
             </button>
           </div>
         </header>
-
+        ```tsx
         <div style={{ flex: 1, minHeight: 0, height: 'calc(100dvh - 48px - env(safe-area-inset-top, 0px))', position: 'relative', overflow: 'hidden', display: 'flex', flexDirection: 'column', background: '#ffffff', padding: 0, margin: 0, boxSizing: 'border-box' }}>
 
           {/* マップタブ */}
@@ -7202,6 +8686,12 @@ return (
             </button>
           </nav>
         )}
+
+      </div>
+    </>
+  );
+}
+```tsx
         {isSettingsOpen && (
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 6000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', touchAction: 'manipulation' }}>
             <div className="scrollable-content" style={{ background: '#ffffff', color: '#0f172a', padding: '24px', paddingBottom: 'calc(36px + env(safe-area-inset-bottom, 0px))', borderRadius: '20px', maxWidth: '400px', width: '100%', maxHeight: '85vh', overflowY: 'auto', touchAction: 'pan-y' }}>
