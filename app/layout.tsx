@@ -1,32 +1,3 @@
-ベースコードの全文を受け取りました！構造・型・Supabase連携・Leafletマップ・タイムライン・マイページ・オンボーディング・モーダル群まで完全に把握しました。
-
-今回の4つの改善点を、既存の機能・UI・型・定数を壊さずに正確に組み込みます：
-
-1. **翻訳機能（23言語・APIキー不要MyMemory API＋既存辞書フォールバック）**
-* `handleTranslateDescription` を非同期化し、MyMemory無料翻訳API（`[https://api.mymemory.translated.net/get](https://api.mymemory.translated.net/get)`）を23言語コードマッピング付きで呼び出し、通信エラーや制限時は既存の `buildTranslatedSpotText` に自動フォールバックします（翻訳中はローディング状態も管理）。
-
-
-2. **引き継ぎコード入力画面の表示制御**
-* オンボーディング Step 3 にある直接入力欄を初期非表示にし、**「引き継ぎコードをお持ちの方」ボタン**のみを表示します。
-* ボタンを押したときだけ `isTransferModalOpen` が開き、引き継ぎコード入力画面が表示されるようにします。
-
-
-3. **いいねボタン押下時のフリーズ解消**
-* `handleToggleLike` 内で、状態更新用の `updatedTarget` を `setSpots` のアップデータ関数の外で同期的に計算し、連打時の重複発火ガード（`likingSpotIdsRef`）を追加することで、再レンダリング競合や状態不整合によるフリーズを完全に解消します。
-
-
-4. **アプリ起動・マップ表示待ち画面**
-* `!isClient` の初期描画時および、オンボーディング完了後でマップの初期タイル／初期化が完了するまで（`!isMapReady`）、白画面（`#ffffff`）中央に大きく青い文字（`#0284c7` / `PIN_BLUE_COLOR`）で「WAP」、その下部にスピナー（クルクル）を表示します。
-
-
-
----
-
-コードが長いため、途中で切れないよう **2パート（Part 1 / Part 2）** に分割して完全版を出力します。
-
-### 【Part 1 / 2】ヘルパー関数（MyMemory 23言語翻訳）〜 `LeafletMapComponent`（マップ準備完了コールバック付き）まで
-
-```tsx
 'use client';
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
