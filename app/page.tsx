@@ -14,17 +14,21 @@ const OFFICIAL_SHIBUYA_IMAGE_URL = 'https://images.unsplash.com/photo-1542051841
 const PIN_BLUE_COLOR = '#0284c7';
 const MEDIA_BUCKET = 'wap-media';
 
-const INSTAGRAM_USERNAME_REGEX = /^[a-zA-Z0-9._]+$/;
+// ユーザーネーム：.（ドット）、_（アンダースコア）、アルファベット（a-z, A-Z）のみ・上限30文字
+const USERNAME_ALLOWED_REGEX = /^[a-zA-Z._]+$/;
+const USERNAME_MAX_LEN = 30;
+const USERNAME_CHANGE_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
+const USERNAME_CHANGE_MAX_COUNT = 2;
 
-function sanitizeInstagramUsernameInput(raw: string): string {
+function sanitizeUsernameInput(raw: string): string {
   return raw
     .normalize('NFKC')
-    .replace(/[^a-zA-Z0-9._]/g, '')
+    .replace(/[^a-zA-Z._]/g, '')
     .replace(/\.{2,}/g, '.')
-    .slice(0, 20);
+    .slice(0, USERNAME_MAX_LEN);
 }
 
-function validateInstagramUsernameFormat(candidate: string): { ok: boolean; reason: string } {
+function validateUsernameFormat(candidate: string): { ok: boolean; reason: string } {
   const v = (candidate || '').trim().normalize('NFKC');
   if (!v || v.length < 2) {
     return {
@@ -32,16 +36,16 @@ function validateInstagramUsernameFormat(candidate: string): { ok: boolean; reas
       reason: '⚠️ ユーザー名は2文字以上で入力してください（空欄のままでは進めません）。',
     };
   }
-  if (v.length > 20) {
+  if (v.length > USERNAME_MAX_LEN) {
     return {
       ok: false,
-      reason: '⚠️ ユーザー名は20文字以内で入力してください。',
+      reason: `⚠️ ユーザー名は${USERNAME_MAX_LEN}文字以内で入力してください。`,
     };
   }
-  if (!INSTAGRAM_USERNAME_REGEX.test(v)) {
+  if (!USERNAME_ALLOWED_REGEX.test(v)) {
     return {
       ok: false,
-      reason: '⚠️ ユーザー名は半角英数字・ドット（.）・アンダースコア（_）のみ使用できます。',
+      reason: '⚠️ ユーザー名はアルファベット（A-Z, a-z）・ドット（.）・アンダースコア（_）のみ使用できます。',
     };
   }
   if (v.startsWith('.') || v.endsWith('.')) {
@@ -268,7 +272,7 @@ export const BLOCK_REASONS = [
 
 export type BlockReasonId = (typeof BLOCK_REASONS)[number]['id'];
 
-export type NotificationKind = 'like' | 'comment' | 'friend_request' | 'mention' | 'action';
+export type NotificationKind = 'like' | 'comment' | 'friend_request' | 'mention' | 'action' | 'ranking';
 
 export interface AppNotificationItem {
 id: string;
@@ -526,7 +530,6 @@ resolve('');
 });
 }
 
-// ピンのサムネイルを確実に取得するヘルパー（SVGプレースホルダーも画像として扱えるようにフォールバック強化）
 function resolveSpotThumbnailSrc(spot: Spot): string {
 const firstMedia = spot.mediaList && spot.mediaList.length > 0 ? spot.mediaList[0] : undefined;
 const candidates = [
@@ -1159,6 +1162,15 @@ matched.push(item.label);
 return matched;
 }
 
+// 優先表示スコア（いいね数 + 新着順 + 現在の季節マッチ）
+function computePriorityScore(spot: Spot, currentSeason?: SeasonKey): number {
+const likesScore = Number(spot.savedCount || 0) * 100;
+const numericMatch = String(spot.id || '').match(/(\d{10,})/);
+const ts = numericMatch ? Number(numericMatch[1]) : 1760000000000;
+const recencyScore = Math.max(0, (ts - 1700000000000) / 10000000);
+const seasonBoost = currentSeason && spot.season === currentSeason ? 25 : 0;
+return likesScore + recencyScore + seasonBoost;
+}
 const MAJOR_COUNTRY_LABEL_CODES = [
 'RU', 'CA', 'US', 'CN', 'BR', 'AU', 'IN', 'AR', 'KZ', 'DZ',
 'MX', 'ID', 'LY', 'IR', 'MN', 'PE', 'SA', 'SD', 'CD', 'ZA',
@@ -1307,7 +1319,7 @@ remoteTakenUserNames?: Set<string>,
 myFriendCode?: string
 ): { ok: boolean; reason: string; normalizedName: string } {
 const trimmed = candidateName.trim().normalize('NFKC');
-const formatCheck = validateInstagramUsernameFormat(trimmed);
+const formatCheck = validateUsernameFormat(trimmed);
 if (!formatCheck.ok) {
 return {
 ok: false,
@@ -1443,6 +1455,7 @@ sauna: 'サウナ',
 inn: '宿',
 petOk: 'ペットOK',
 parkingOk: '駐車場あり',
+savedOnlyFilter: '保存済み',
 myMap: 'マイマップ',
 friends: 'フレンド',
 world: 'ワールド',
@@ -1454,13 +1467,13 @@ searchPlaceholder: '🔍 地域・都市・#タグを検索（例: 京都、#絶
 timelineSearchPlaceholder: '🔍 タグやワードで検索（例: #絶景, 東京）',
 countrySearchPlaceholder: '🔍 国名で検索（例: 日本、フランス）',
 settings: '⚙️ 設定メニュー',
-notifSettingLabel: '✉️ 通知設定（いいねされた時・コメント・申請・メンション）',
+notifSettingLabel: '✉️ 通知設定（いいね・コメント・ランクイン・申請・メンション）',
 notifSettingDesc: 'フリックボタンで通知のオン/オフを切り替え',
 deviceBannerLabel: '📲 携帯・端末バナー通知',
 deviceBannerDesc: 'アプリを開いていない時も携帯に通知を表示',
 transferMenuBtn: '🔄 データ引き継ぎ（機種変更・削除時のバックアップ/復元）',
 editProfileBtn: '✏️ プロフィール編集',
-userNameLabel: 'ユーザー名（半角英数字・._・2〜20文字・先頭末尾連続ドット不可）',
+userNameLabel: 'ユーザー名（アルファベット・._のみ・2〜30文字・14日間で2回まで変更可）',
 nicknameLabel: 'ニックネーム（表示用・1〜20文字）',
 bioLabel: '自己紹介',
 saveProfileBtn: '保存する',
@@ -1515,8 +1528,9 @@ guideFullText: `📖【wap（ワップ）かんたん操作ガイド（小学生
 ━━━━━━━━━━━━━━━━━━━━
 1. 🗺️ マップ（地図）のつかいかた
 ━━━━━━━━━━━━━━━━━━━━
-・画面をスワイプ（指でなぞる）して地図を動かせるよ。
-・ピンをズームアウト（小さく）すると、近くのピンが「+数字」でまとまるよ。タップすると一覧が見られるよ！
+・画面を指でなぞって地図を動かせるよ。
+・1つの画面には「いいね数＋新着順＋今の季節」で人気の高い上位20個が写真ピンで大きく表示され、それ以外は小さな青いドットで表示されるから地図が見やすいよ！
+・ピンをタップするとそのピンがいちばん前に大きく表示されて、まわりのピンは半透明になるよ。もう一度タップすると投稿の詳細が開くよ！
 ・右下のボタン：
   🎯＝いまいる場所にとぶよ
   🪟＝地図を少しひろく見るよ
@@ -1526,231 +1540,50 @@ guideFullText: `📖【wap（ワップ）かんたん操作ガイド（小学生
 2. 🔎 ピンのしぼりこみ・さがしかた
 ━━━━━━━━━━━━━━━━━━━━
 ・上の検索バーに「京都」や「#絶景」と入れると、場所やハッシュタグでさがせるよ。
-・左の「ピンを絞り込む」ボタンから、9つのジャンル（景色・グルメ・雨の日・カフェ・温泉・ショッピング・コテージ・ヴィラ・サウナ・宿）や「🐕 ペットOK」「🅿️ 駐車場あり」、季節の自然タグでしぼりこめるよ！
-・右のセレクトから「🌎 ワールド」「👥 フレンド」「📍 マイマップ」を切り替えられるよ。
+・左の「ピンを絞り込む」ボタンから、9つのジャンルや「🅿️ 駐車場あり」「🐕 ペットOK」「❤️ 保存済み」、さらに「今いる季節」に自動であわせた旬のタグでしぼりこめるよ！
 
 ━━━━━━━━━━━━━━━━━━━━
 3. 📷＋ 写真・動画のとうこう方法
 ━━━━━━━━━━━━━━━━━━━━
 ・左下の「📷＋ 写真 / 動画を追加」から写真や動画を選ぼう！
-・写真は指で動かしたり「＋」「－」ボタンで大きさや見える場所をちょうせいできるよ。画面からはみ出た部分も動かすと出てくるよ！
-・タイトルやキャプションは書かなくても投稿できるけど、書くと他の人から「❤️ いいね」されやすくなるよ！
+・写真は指で動かしたり「＋」「－」ボタンで大きさや位置をちょうせいできるよ。
 
 ━━━━━━━━━━━━━━━━━━━━
-4. 🗓️ タイムライン＆🏆 ランキング
+4. 🗓️ タイムライン＆🏆 ランキング（100位まで）
 ━━━━━━━━━━━━━━━━━━━━
-・タイムラインでは、写真や動画をスワイプで次々と見られるよ。
-・❤️ を押すと「いいね（保存）」できるよ。
-・ランキングでは、たくさんの人に見られたり「いいね」された人気スポットがわかるよ！
+・タイムラインでは、写真や動画をたてスワイプで次々と見られるよ。フルスクリーン（⛶）にした写真は2本指ピンチや「＋」「－」でズームもできるよ！
+・ランキングは100位まで見られて、1位・2位・3位とトップ10は特別な色で表示されるよ。自分の投稿がランクインすると通知が届くよ！
 
 ━━━━━━━━━━━━━━━━━━━━
 5. 👤 マイページ＆👥 フレンド＆⚙️ せってい
 ━━━━━━━━━━━━━━━━━━━━
-・マイページでは、自分の投稿・📅 ログカレンダー（写真を撮った日に記録されるよ！）・❤️ 保存・🏅 バッジ・👥 フレンドが見られるよ。
-・自分のQRコードやフレンドコード（WAP-XXXX-XXXX）を使うと、友だちとつながれるよ！
-・左上の「☰」から、表示言語・マップの色・通知のオン/オフ（フリックでも切り替えられるよ！）・データ引き継ぎ・アカウント削除ができるよ。`
+・マイページでは、自分の投稿・📅 ログカレンダー・❤️ 保存・🏅 バッジ・👥 フレンドが見られるよ。
+・ユーザー名はアルファベット・.（ドット）・_（アンダーバー）のみ30文字までで、14日間に2回まで変更できるよ。
+・左上の「☰」から、言語・マップの色・通知のフリック切り替え・データ引き継ぎ・アカウント削除ができるよ。`
 };
 
 if (langCode === 'ja') return jaDict;
 return { ...jaDict };
 }
+
 export const COUNTRIES: Record<string, { names: Record<string, string>; flag: string; region: string; lat: number; lon: number; zoom: number }> = {
 JP: { names: { ja: '日本', en: 'Japan', ko: '일본', zh: '日本' }, flag: '🇯🇵', region: '🌏 東アジア', lat: 36.2048, lon: 138.2529, zoom: 5 },
 KR: { names: { ja: '韓国', en: 'South Korea', ko: '한국', zh: '韩国' }, flag: '🇰🇷', region: '🌏 東アジア', lat: 35.9078, lon: 127.7669, zoom: 7 },
-KP: { names: { ja: '北朝鮮', en: 'North Korea', ko: '북한', zh: '朝鲜' }, flag: '🇰🇵', region: '🌏 東アジア', lat: 40.3399, lon: 127.5101, zoom: 6 },
 CN: { names: { ja: '中国', en: 'China', ko: '중국', zh: '中国' }, flag: '🇨🇳', region: '🌏 東アジア', lat: 35.8617, lon: 104.1954, zoom: 4 },
 TW: { names: { ja: '台湾', en: 'Taiwan', ko: '대만', zh: '台湾' }, flag: '🇹🇼', region: '🌏 東アジア', lat: 23.6978, lon: 120.9605, zoom: 7 },
-MN: { names: { ja: 'モンゴル', en: 'Mongolia', ko: '몽골', zh: '蒙古' }, flag: '🇲🇳', region: '🌏 東アジア', lat: 46.8625, lon: 103.8467, zoom: 5 },
 TH: { names: { ja: 'タイ', en: 'Thailand', ko: '태국', zh: '泰国' }, flag: '🇹🇭', region: '🌴 東南アジア', lat: 15.8700, lon: 100.9925, zoom: 6 },
 VN: { names: { ja: 'ベトナム', en: 'Vietnam', ko: '베트남', zh: '越南' }, flag: '🇻🇳', region: '🌴 東南アジア', lat: 14.0583, lon: 108.2772, zoom: 6 },
 SG: { names: { ja: 'シンガポール', en: 'Singapore', ko: '싱가포르', zh: '新加坡' }, flag: '🇸🇬', region: '🌴 東南アジア', lat: 1.3521, lon: 103.8198, zoom: 11 },
-MY: { names: { ja: 'マレーシア', en: 'Malaysia', ko: '말레이시아', zh: '马来西亚' }, flag: '🇲🇾', region: '🌴 東南アジア', lat: 4.2105, lon: 101.9758, zoom: 6 },
 ID: { names: { ja: 'インドネシア', en: 'Indonesia', ko: '인도네시아', zh: '印度尼西亚' }, flag: '🇮🇩', region: '🌴 東南アジア', lat: -0.7893, lon: 113.9213, zoom: 5 },
-PH: { names: { ja: 'フィリピン', en: 'Philippines', ko: '필리핀', zh: '菲律宾' }, flag: '🇵🇭', region: '🌴 東南アジア', lat: 12.8797, lon: 121.7740, zoom: 6 },
-KH: { names: { ja: 'カンボジア', en: 'Cambodia', ko: '캄보디아', zh: '柬埔寨' }, flag: '🇰🇭', region: '🌴 東南アジア', lat: 12.5657, lon: 104.9910, zoom: 7 },
-LA: { names: { ja: 'ラオス', en: 'Laos', ko: '라오스', zh: '老挝' }, flag: '🇱🇦', region: '🌴 東南アジア', lat: 19.8563, lon: 102.4955, zoom: 6 },
-MM: { names: { ja: 'ミャンマー', en: 'Myanmar', ko: '미얀마', zh: '缅甸' }, flag: '🇲🇲', region: '🌴 東南アジア', lat: 21.9162, lon: 95.9560, zoom: 6 },
-BN: { names: { ja: 'ブルネイ', en: 'Brunei', ko: '브루나이', zh: '文莱' }, flag: '🇧🇳', region: '🌴 東南アジア', lat: 4.5353, lon: 114.7277, zoom: 9 },
-TL: { names: { ja: '東ティモール', en: 'Timor-Leste', ko: '동티모르', zh: '东帝汶' }, flag: '🇹🇱', region: '🌴 東南アジア', lat: -8.8742, lon: 125.7275, zoom: 8 },
-IN: { names: { ja: 'インド', en: 'India', ko: '인도', zh: '印度' }, flag: '🇮🇳', region: '🍛 南・中央アジア', lat: 20.5937, lon: 78.9629, zoom: 5 },
-NP: { names: { ja: 'ネパール', en: 'Nepal', ko: '네팔', zh: '尼泊尔' }, flag: '🇳🇵', region: '🍛 南・中央アジア', lat: 28.3949, lon: 84.1240, zoom: 7 },
-LK: { names: { ja: 'スリランカ', en: 'Sri Lanka', ko: '스리랑카', zh: '斯里兰卡' }, flag: '🇱🇰', region: '🍛 南・中央アジア', lat: 7.8731, lon: 80.7718, zoom: 7 },
-MV: { names: { ja: 'モルディブ', en: 'Maldives', ko: '몰디브', zh: '马尔代夫' }, flag: '🇲🇻', region: '🍛 南・中央アジア', lat: 3.2028, lon: 73.2207, zoom: 7 },
-BD: { names: { ja: 'バングラデシュ', en: 'Bangladesh', ko: '방글라데시', zh: '孟加拉国' }, flag: '🇧🇩', region: '🍛 南・中央アジア', lat: 23.6850, lon: 90.3563, zoom: 7 },
-PK: { names: { ja: 'パキスタン', en: 'Pakistan', ko: '파키스탄', zh: '巴基斯坦' }, flag: '🇵🇰', region: '🍛 南・中央アジア', lat: 30.3753, lon: 69.3451, zoom: 5 },
-BT: { names: { ja: 'ブータン', en: 'Bhutan', ko: '부탄', zh: '不丹' }, flag: '🇧🇹', region: '🍛 南・中央アジア', lat: 27.5142, lon: 90.4336, zoom: 8 },
-AF: { names: { ja: 'アフガニスタン', en: 'Afghanistan', ko: '아프가니스탄', zh: '阿富汗' }, flag: '🇦🇫', region: '🍛 南・中央アジア', lat: 33.9391, lon: 67.7100, zoom: 6 },
-KZ: { names: { ja: 'カザフスタン', en: 'Kazakhstan', ko: '카자흐스탄', zh: '哈萨克斯坦' }, flag: '🇰🇿', region: '🍛 南・中央アジア', lat: 48.0196, lon: 66.9237, zoom: 4 },
-UZ: { names: { ja: 'ウズベキスタン', en: 'Uzbekistan', ko: '우즈베키스탄', zh: '乌兹别克斯坦' }, flag: '🇺🇿', region: '🍛 南・中央アジア', lat: 41.3775, lon: 64.5853, zoom: 6 },
-KG: { names: { ja: 'キルギス', en: 'Kyrgyzstan', ko: '키르기스스탄', zh: '吉尔吉斯斯坦' }, flag: '🇰🇬', region: '🍛 南・中央アジア', lat: 41.2044, lon: 74.7661, zoom: 6 },
-TJ: { names: { ja: 'タジキスタン', en: 'Tajikistan', ko: '타지키스탄', zh: '塔吉克斯坦' }, flag: '🇹🇯', region: '🍛 南・中央アジア', lat: 38.8610, lon: 71.2761, zoom: 6 },
-TM: { names: { ja: 'トルクメニスタン', en: 'Turkmenistan', ko: '투르크메니스탄', zh: '土库曼斯坦' }, flag: '🇹🇲', region: '🍛 南・中央アジア', lat: 38.9697, lon: 59.5563, zoom: 6 },
-AE: { names: { ja: 'アラブ首長国連邦', en: 'UAE', ko: '아랍에미리트', zh: '阿联酋' }, flag: '🇦🇪', region: '🕌 中東', lat: 23.4241, lon: 53.8478, zoom: 7 },
-SA: { names: { ja: 'サウジアラビア', en: 'Saudi Arabia', ko: '사우디아라비아', zh: '沙特阿拉伯' }, flag: '🇸🇦', region: '🕌 中東', lat: 23.8859, lon: 45.0792, zoom: 5 },
-QA: { names: { ja: 'カタール', en: 'Qatar', ko: '카타르', zh: '卡塔尔' }, flag: '🇶🇦', region: '🕌 中東', lat: 25.3548, lon: 51.1839, zoom: 8 },
-KW: { names: { ja: 'クウェート', en: 'Kuwait', ko: '쿠웨이트', zh: '科威特' }, flag: '🇰🇼', region: '🕌 中東', lat: 29.3117, lon: 47.4818, zoom: 8 },
-BH: { names: { ja: 'バーレーン', en: 'Bahrain', ko: '바레인', zh: '巴林' }, flag: '🇧🇭', region: '🕌 中東', lat: 26.0667, lon: 50.5577, zoom: 10 },
-OM: { names: { ja: 'オマーン', en: 'Oman', ko: '오만', zh: '阿曼' }, flag: '🇴🇲', region: '🕌 中東', lat: 21.4735, lon: 55.9754, zoom: 6 },
-YE: { names: { ja: 'イエメン', en: 'Yemen', ko: '예멘', zh: '也门' }, flag: '🇾🇪', region: '🕌 中東', lat: 15.5527, lon: 48.5164, zoom: 6 },
-JO: { names: { ja: 'ヨルダン', en: 'Jordan', ko: '요르단', zh: '约旦' }, flag: '🇯🇴', region: '🕌 中東', lat: 30.5852, lon: 36.2384, zoom: 7 },
-IL: { names: { ja: 'イスラエル', en: 'Israel', ko: '이스라엘', zh: '以色列' }, flag: '🇮🇱', region: '🕌 中東', lat: 31.0461, lon: 34.8516, zoom: 7 },
-PS: { names: { ja: 'パレスチナ', en: 'Palestine', ko: '팔레스타인', zh: '巴勒斯坦' }, flag: '🇵🇸', region: '🕌 中東', lat: 31.9522, lon: 35.2332, zoom: 9 },
-LB: { names: { ja: 'レバノン', en: 'Lebanon', ko: '레바논', zh: '黎巴嫩' }, flag: '🇱🇧', region: '🕌 中東', lat: 33.8547, lon: 35.8623, zoom: 8 },
-SY: { names: { ja: 'シリア', en: 'Syria', ko: '시리아', zh: '叙利亚' }, flag: '🇸🇾', region: '🕌 中東', lat: 34.8021, lon: 38.9968, zoom: 6 },
-IQ: { names: { ja: 'イラク', en: 'Iraq', ko: '이라크', zh: '伊拉克' }, flag: '🇮🇶', region: '🕌 中東', lat: 33.2232, lon: 43.6793, zoom: 6 },
-IR: { names: { ja: 'イラン', en: 'Iran', ko: '이란', zh: '伊朗' }, flag: '🇮🇷', region: '🕌 中東', lat: 32.4279, lon: 53.6880, zoom: 5 },
-TR: { names: { ja: 'トルコ', en: 'Turkey', ko: '튀르키예', zh: '土耳其' }, flag: '🇹🇷', region: '🕌 中東', lat: 38.9637, lon: 35.2433, zoom: 6 },
-GE: { names: { ja: 'ジョージア', en: 'Georgia', ko: '조지아', zh: '格鲁吉亚' }, flag: '🇬🇪', region: '🕌 中東', lat: 42.3154, lon: 43.3569, zoom: 7 },
-AM: { names: { ja: 'アルメニア', en: 'Armenia', ko: '아르메니아', zh: '亚美尼亚' }, flag: '🇦🇲', region: '🕌 中東', lat: 40.0691, lon: 45.0382, zoom: 8 },
-AZ: { names: { ja: 'アゼルバイジャン', en: 'Azerbaijan', ko: '아제르바이잔', zh: '阿塞拜疆' }, flag: '🇦🇿', region: '🕌 中東', lat: 40.1431, lon: 47.5769, zoom: 7 },
 FR: { names: { ja: 'フランス', en: 'France', ko: '프랑스', zh: '法国' }, flag: '🇫🇷', region: '🇪🇺 ヨーロッパ', lat: 46.6034, lon: 1.8883, zoom: 5 },
-ES: { names: { ja: 'スペイン', en: 'Spain', ko: '스페인', zh: '西班牙' }, flag: '🇪🇸', region: '🇪🇺 ヨーロッパ', lat: 40.4637, lon: -3.7492, zoom: 6 },
 IT: { names: { ja: 'イタリア', en: 'Italy', ko: '이탈리아', zh: '意大利' }, flag: '🇮🇹', region: '🇪🇺 ヨーロッパ', lat: 41.8719, lon: 12.5674, zoom: 6 },
 GB: { names: { ja: 'イギリス', en: 'United Kingdom', ko: '영국', zh: '英国' }, flag: '🇬🇧', region: '🇪🇺 ヨーロッパ', lat: 55.3781, lon: -3.4360, zoom: 5 },
 DE: { names: { ja: 'ドイツ', en: 'Germany', ko: '독일', zh: '德国' }, flag: '🇩🇪', region: '🇪🇺 ヨーロッパ', lat: 51.1657, lon: 10.4515, zoom: 5 },
-NL: { names: { ja: 'オランダ', en: 'Netherlands', ko: '네덜란드', zh: '荷兰' }, flag: '🇳🇱', region: '🇪🇺 ヨーロッパ', lat: 52.1326, lon: 5.2913, zoom: 7 },
-BE: { names: { ja: 'ベルギー', en: 'Belgium', ko: '벨기에', zh: '比利时' }, flag: '🇧🇪', region: '🇪🇺 ヨーロッパ', lat: 50.5039, lon: 4.4699, zoom: 7 },
-LU: { names: { ja: 'ルクセンブルク', en: 'Luxembourg', ko: '룩셈부르크', zh: '卢森堡' }, flag: '🇱🇺', region: '🇪🇺 ヨーロッパ', lat: 49.8153, lon: 6.1296, zoom: 9 },
-CH: { names: { ja: 'スイス', en: 'Switzerland', ko: '스위스', zh: '瑞士' }, flag: '🇨🇭', region: '🇪🇺 ヨーロッパ', lat: 46.8182, lon: 8.2275, zoom: 7 },
-AT: { names: { ja: 'オーストリア', en: 'Austria', ko: '오스트리아', zh: '奥地利' }, flag: '🇦🇹', region: '🇪🇺 ヨーロッパ', lat: 47.5162, lon: 14.5501, zoom: 7 },
-PT: { names: { ja: 'ポルトガル', en: 'Portugal', ko: '포르투갈', zh: '葡萄牙' }, flag: '🇵🇹', region: '🇪🇺 ヨーロッパ', lat: 39.3999, lon: -8.2245, zoom: 6 },
-IE: { names: { ja: 'アイルランド', en: 'Ireland', ko: '아일랜드', zh: '爱尔兰' }, flag: '🇮🇪', region: '🇪🇺 ヨーロッパ', lat: 53.1424, lon: -7.6921, zoom: 6 },
-SE: { names: { ja: 'スウェーデン', en: 'Sweden', ko: '스웨덴', zh: '瑞典' }, flag: '🇸🇪', region: '🇪🇺 ヨーロッパ', lat: 60.1282, lon: 18.6435, zoom: 5 },
-NO: { names: { ja: 'ノルウェー', en: 'Norway', ko: '노르웨이', zh: '挪威' }, flag: '🇳🇴', region: '🇪🇺 ヨーロッパ', lat: 60.4720, lon: 8.4689, zoom: 5 },
-FI: { names: { ja: 'フィンランド', en: 'Finland', ko: '핀란드', zh: '芬兰' }, flag: '🇫🇮', region: '🇪🇺 ヨーロッパ', lat: 61.9241, lon: 25.7482, zoom: 5 },
-DK: { names: { ja: 'デンマーク', en: 'Denmark', ko: '덴마크', zh: '丹麦' }, flag: '🇩🇰', region: '🇪🇺 ヨーロッパ', lat: 56.2639, lon: 9.5018, zoom: 6 },
 IS: { names: { ja: 'アイスランド', en: 'Iceland', ko: '아이슬란드', zh: '冰岛' }, flag: '🇮🇸', region: '🇪🇺 ヨーロッパ', lat: 64.9631, lon: -19.0208, zoom: 6 },
-PL: { names: { ja: 'ポーランド', en: 'Poland', ko: '폴란드', zh: '波兰' }, flag: '🇵🇱', region: '🇪🇺 ヨーロッパ', lat: 51.9194, lon: 19.1451, zoom: 6 },
-CZ: { names: { ja: 'チェコ', en: 'Czechia', ko: '체코', zh: '捷克' }, flag: '🇨🇿', region: '🇪🇺 ヨーロッパ', lat: 49.8175, lon: 15.4730, zoom: 7 },
-SK: { names: { ja: 'スロバキア', en: 'Slovakia', ko: '슬로바키아', zh: '斯洛伐克' }, flag: '🇸🇰', region: '🇪🇺 ヨーロッパ', lat: 48.6690, lon: 19.6990, zoom: 7 },
-HU: { names: { ja: 'ハンガリー', en: 'Hungary', ko: '헝가리', zh: '匈牙利' }, flag: '🇭🇺', region: '🇪🇺 ヨーロッパ', lat: 47.1625, lon: 19.5033, zoom: 7 },
-RO: { names: { ja: 'ルーマニア', en: 'Romania', ko: '루마니아', zh: '罗马尼亚' }, flag: '🇷🇴', region: '🇪🇺 ヨーロッパ', lat: 45.9432, lon: 24.9668, zoom: 6 },
-BG: { names: { ja: 'ブルガリア', en: 'Bulgaria', ko: '불가리아', zh: '保加利亚' }, flag: '🇧🇬', region: '🇪🇺 ヨーロッパ', lat: 42.7339, lon: 25.4858, zoom: 7 },
-GR: { names: { ja: 'ギリシャ', en: 'Greece', ko: '그리스', zh: '希腊' }, flag: '🇬🇷', region: '🇪🇺 ヨーロッパ', lat: 39.0742, lon: 21.8243, zoom: 6 },
-HR: { names: { ja: 'クロアチア', en: 'Croatia', ko: '크로아티아', zh: '克罗地亚' }, flag: '🇭🇷', region: '🇪🇺 ヨーロッパ', lat: 45.1000, lon: 15.2000, zoom: 7 },
-SI: { names: { ja: 'スロベニア', en: 'Slovenia', ko: '슬로베니아', zh: '斯洛文尼亚' }, flag: '🇸🇮', region: '🇪🇺 ヨーロッパ', lat: 46.1512, lon: 14.9955, zoom: 8 },
-RS: { names: { ja: 'セルビア', en: 'Serbia', ko: '세르비아', zh: '塞尔维亚' }, flag: '🇷🇸', region: '🇪🇺 ヨーロッパ', lat: 44.0165, lon: 21.0059, zoom: 7 },
-BA: { names: { ja: 'ボスニア・ヘルツェゴビナ', en: 'Bosnia and Herzegovina', ko: '보스니아 헤르체고비나', zh: '波黑' }, flag: '🇧🇦', region: '🇪🇺 ヨーロッパ', lat: 43.9159, lon: 17.6791, zoom: 7 },
-ME: { names: { ja: 'モンテネグロ', en: 'Montenegro', ko: '몬테네그로', zh: '黑山' }, flag: '🇲🇪', region: '🇪🇺 ヨーロッパ', lat: 42.7087, lon: 19.3744, zoom: 8 },
-MK: { names: { ja: '北マケドニア', en: 'North Macedonia', ko: '북마케도니아', zh: '北马其顿' }, flag: '🇲🇰', region: '🇪🇺 ヨーロッパ', lat: 41.6086, lon: 21.7453, zoom: 8 },
-AL: { names: { ja: 'アルバニア', en: 'Albania', ko: '알바니아', zh: '阿尔巴尼亚' }, flag: '🇦🇱', region: '🇪🇺 ヨーロッパ', lat: 41.1533, lon: 20.1683, zoom: 7 },
-EE: { names: { ja: 'エストニア', en: 'Estonia', ko: '에스토니아', zh: '爱沙尼亚' }, flag: '🇪🇪', region: '🇪🇺 ヨーロッパ', lat: 58.5953, lon: 25.0136, zoom: 7 },
-LV: { names: { ja: 'ラトビア', en: 'Latvia', ko: '라트비아', zh: '拉脱维亚' }, flag: '🇱🇻', region: '🇪🇺 ヨーロッパ', lat: 56.8796, lon: 24.6032, zoom: 7 },
-LT: { names: { ja: 'リトアニア', en: 'Lithuania', ko: '리투아니아', zh: '立陶宛' }, flag: '🇱🇹', region: '🇪🇺 ヨーロッパ', lat: 55.1694, lon: 23.8813, zoom: 7 },
-UA: { names: { ja: 'ウクライナ', en: 'Ukraine', ko: '우크라이나', zh: '乌克兰' }, flag: '🇺🇦', region: '🇪🇺 ヨーロッパ', lat: 48.3794, lon: 31.1656, zoom: 5 },
-BY: { names: { ja: 'ベラルーシ', en: 'Belarus', ko: '벨라루스', zh: '白俄罗斯' }, flag: '🇧🇾', region: '🇪🇺 ヨーロッパ', lat: 53.7098, lon: 27.9534, zoom: 6 },
-MD: { names: { ja: 'モルドバ', en: 'Moldova', ko: '몰도바', zh: '摩尔多瓦' }, flag: '🇲🇩', region: '🇪🇺 ヨーロッパ', lat: 47.4116, lon: 28.3699, zoom: 7 },
-RU: { names: { ja: 'ロシア', en: 'Russia', ko: '러시아', zh: '俄罗斯' }, flag: '🇷🇺', region: '🇪🇺 ヨーロッパ', lat: 61.5240, lon: 105.3188, zoom: 3 },
-CY: { names: { ja: 'キプロス', en: 'Cyprus', ko: '키프로스', zh: '塞浦路斯' }, flag: '🇨🇾', region: '🇪🇺 ヨーロッパ', lat: 35.1264, lon: 33.4299, zoom: 8 },
-MT: { names: { ja: 'マルタ', en: 'Malta', ko: '몰타', zh: '马耳他' }, flag: '🇲🇹', region: '🇪🇺 ヨーロッパ', lat: 35.9375, lon: 14.3754, zoom: 11 },
-MC: { names: { ja: 'モナコ', en: 'Monaco', ko: '모나코', zh: '摩纳哥' }, flag: '🇲🇨', region: '🇪🇺 ヨーロッパ', lat: 43.7384, lon: 7.4246, zoom: 13 },
-SM: { names: { ja: 'サンマリノ', en: 'San Marino', ko: '산마리노', zh: '圣马力诺' }, flag: '🇸🇲', region: '🇪🇺 ヨーロッパ', lat: 43.9424, lon: 12.4578, zoom: 12 },
-VA: { names: { ja: 'バチカン市国', en: 'Vatican City', ko: '바티칸 시국', zh: '梵蒂冈' }, flag: '🇻🇦', region: '🇪🇺 ヨーロッパ', lat: 41.9029, lon: 12.4534, zoom: 14 },
-AD: { names: { ja: 'アンドラ', en: 'Andorra', ko: '안도라', zh: '安道尔' }, flag: '🇦🇩', region: '🇪🇺 ヨーロッパ', lat: 42.5063, lon: 1.5218, zoom: 10 },
-LI: { names: { ja: 'リヒテンシュタイン', en: 'Liechtenstein', ko: '리히텐슈タ인', zh: '列支敦士登' }, flag: '🇱🇮', region: '🇪🇺 ヨーロッパ', lat: 47.1660, lon: 9.5554, zoom: 11 },
 US: { names: { ja: 'アメリカ', en: 'United States', ko: '미국', zh: '美国' }, flag: '🇺🇸', region: '🗽 北米・中米', lat: 37.0902, lon: -95.7129, zoom: 4 },
 CA: { names: { ja: 'カナダ', en: 'Canada', ko: '캐나다', zh: '加拿大' }, flag: '🇨🇦', region: '🗽 北米・中米', lat: 56.1304, lon: -106.3468, zoom: 3 },
-MX: { names: { ja: 'メキシコ', en: 'Mexico', ko: '멕시코', zh: '墨西哥' }, flag: '🇲🇽', region: '🗽 北米・中米', lat: 23.6345, lon: -102.5528, zoom: 5 },
-GT: { names: { ja: 'グアテマラ', en: 'Guatemala', ko: '과테말라', zh: '危地马拉' }, flag: '🇬🇹', region: '🗽 北米・中米', lat: 15.7835, lon: -90.2308, zoom: 7 },
-BZ: { names: { ja: 'ベリーズ', en: 'Belize', ko: '벨리즈', zh: '伯利兹' }, flag: '🇧🇿', region: '🗽 北米・中米', lat: 17.1899, lon: -88.4976, zoom: 8 },
-SV: { names: { ja: 'エルサルバドル', en: 'El Salvador', ko: '엘살바도르', zh: '萨尔瓦多' }, flag: '🇸🇻', region: '🗽 北米・中米', lat: 13.7942, lon: -88.8965, zoom: 8 },
-HN: { names: { ja: 'ホンジュラス', en: 'Honduras', ko: '온두라스', zh: '洪都拉斯' }, flag: '🇭🇳', region: '🗽 北米・中米', lat: 15.2000, lon: -86.2419, zoom: 7 },
-NI: { names: { ja: 'ニカラグア', en: 'Nicaragua', ko: '니카라과', zh: '尼加拉瓜' }, flag: '🇳🇮', region: '🗽 北米・中米', lat: 12.8654, lon: -85.2072, zoom: 7 },
-CR: { names: { ja: 'コスタリカ', en: 'Costa Rica', ko: '코스타리카', zh: '哥斯达黎加' }, flag: '🇨🇷', region: '🗽 北米・中米', lat: 9.7489, lon: -83.7534, zoom: 7 },
-PA: { names: { ja: 'パナマ', en: 'Panama', ko: '파나마', zh: '巴拿马' }, flag: '🇵🇦', region: '🗽 北米・中米', lat: 8.5380, lon: -80.7821, zoom: 7 },
-CU: { names: { ja: 'キューバ', en: 'Cuba', ko: '쿠바', zh: '古巴' }, flag: '🇨🇺', region: '🗽 北米・中米', lat: 21.5218, lon: -77.7812, zoom: 6 },
-JM: { names: { ja: 'ジャマイカ', en: 'Jamaica', ko: '자메이카', zh: '牙买加' }, flag: '🇯🇲', region: '🗽 北米・中米', lat: 18.1096, lon: -77.2975, zoom: 8 },
-HT: { names: { ja: 'ハイチ', en: 'Haiti', ko: '아이티', zh: '海地' }, flag: '🇭🇹', region: '🗽 北米・中米', lat: 18.9712, lon: -72.2852, zoom: 8 },
-DO: { names: { ja: 'ドミニカ共和国', en: 'Dominican Republic', ko: '도미니카 공화국', zh: '多米尼加' }, flag: '🇩🇴', region: '🗽 北米・中米', lat: 18.7357, lon: -70.1627, zoom: 8 },
-BS: { names: { ja: 'バハマ', en: 'Bahamas', ko: '바하마', zh: '巴哈马' }, flag: '🇧🇸', region: '🗽 北米・中米', lat: 25.0343, lon: -77.3963, zoom: 7 },
-BB: { names: { ja: 'バルバドス', en: 'Barbados', ko: '바베이도스', zh: '巴巴多斯' }, flag: '🇧🇧', region: '🗽 北米・中米', lat: 13.1939, lon: -59.5432, zoom: 10 },
-TT: { names: { ja: 'トリニダード・トバゴ', en: 'Trinidad and Tobago', ko: '트리니다드 토바고', zh: '特立尼达和多巴哥' }, flag: '🇹🇹', region: '🗽 北米・中米', lat: 10.6918, lon: -61.2225, zoom: 9 },
-AG: { names: { ja: 'アンティグア・バーブーダ', en: 'Antigua and Barbuda', ko: '앤티가 바부다', zh: '安提瓜和巴布达' }, flag: '🇦🇬', region: '🗽 北米・中米', lat: 17.0608, lon: -61.7964, zoom: 10 },
-DM: { names: { ja: 'ドミニカ国', en: 'Dominica', ko: '도미니카 연방', zh: '多米尼克' }, flag: '🇩🇲', region: '🗽 北米・中米', lat: 15.4150, lon: -61.3710, zoom: 10 },
-GD: { names: { ja: 'グレナダ', en: 'Grenada', ko: '그레나다', zh: '格林纳达' }, flag: '🇬🇩', region: '🗽 北米・中米', lat: 12.1165, lon: -61.6790, zoom: 10 },
-KN: { names: { ja: 'セントクリストファー・ネイビス', en: 'Saint Kitts and Nevis', ko: '세인트키츠 네비스', zh: '圣基茨和尼维斯' }, flag: '🇰🇳', region: '🗽 北米・中米', lat: 17.3578, lon: -62.7830, zoom: 10 },
-LC: { names: { ja: 'セントルシア', en: 'Saint Lucia', ko: '세인트루시아', zh: '圣卢西亚' }, flag: '🇱🇨', region: '🗽 北米・中米', lat: 13.9094, lon: -60.9789, zoom: 10 },
-VC: { names: { ja: 'セントビンセント・グレナディーン', en: 'Saint Vincent and the Grenadines', ko: '세인트빈센트 그레나딘', zh: '圣文森特和格林纳丁斯' }, flag: '🇻🇨', region: '🗽 北米・中米', lat: 12.9843, lon: -61.2872, zoom: 10 },
-BR: { names: { ja: 'ブラジル', en: 'Brazil', ko: '브라질', zh: '巴西' }, flag: '🇧🇷', region: '💃 南米', lat: -14.2350, lon: -51.9253, zoom: 4 },
-AR: { names: { ja: 'アルゼンチン', en: 'Argentina', ko: '아르헨티나', zh: '阿根廷' }, flag: '🇦🇷', region: '💃 南米', lat: -38.4161, lon: -63.6167, zoom: 4 },
-CL: { names: { ja: 'チリ', en: 'Chile', ko: '칠레', zh: '智利' }, flag: '🇨🇱', region: '💃 南米', lat: -35.6751, lon: -71.5430, zoom: 4 },
-PE: { names: { ja: 'ペルー', en: 'Peru', ko: '페루', zh: '秘鲁' }, flag: '🇵🇪', region: '💃 南米', lat: -9.1900, lon: -75.0152, zoom: 5 },
-CO: { names: { ja: 'コロンビア', en: 'Colombia', ko: '콜롬비아', zh: '哥伦比亚' }, flag: '🇨🇴', region: '💃 南米', lat: 4.5709, lon: -74.2973, zoom: 5 },
-VE: { names: { ja: 'ベネズエラ', en: 'Venezuela', ko: '베네수엘라', zh: '委内瑞拉' }, flag: '🇻🇪', region: '💃 南米', lat: 6.4238, lon: -66.5897, zoom: 5 },
-EC: { names: { ja: 'エクアドル', en: 'Ecuador', ko: '에콰도르', zh: '厄瓜多尔' }, flag: '🇪🇨', region: '💃 南米', lat: -1.8312, lon: -78.1834, zoom: 6 },
-BO: { names: { ja: 'ボリビア', en: 'Bolivia', ko: '볼리비아', zh: '玻利维亚' }, flag: '🇧🇴', region: '💃 南米', lat: -16.2902, lon: -63.5887, zoom: 5 },
-PY: { names: { ja: 'パラグアイ', en: 'Paraguay', ko: '파라과이', zh: '巴拉圭' }, flag: '🇵🇾', region: '💃 南米', lat: -23.4425, lon: -58.4438, zoom: 6 },
-UY: { names: { ja: 'ウルグアイ', en: 'Uruguay', ko: '우루과이', zh: '乌拉圭' }, flag: '🇺🇾', region: '💃 南米', lat: -32.5228, lon: -55.7658, zoom: 6 },
-GY: { names: { ja: 'ガイアナ', en: 'Guyana', ko: '가이아나', zh: '圭亚那' }, flag: '🇬🇾', region: '💃 南米', lat: 4.8604, lon: -58.9302, zoom: 6 },
-SR: { names: { ja: 'スリナム', en: 'Suriname', ko: '수리남', zh: '苏里南' }, flag: '🇸🇷', region: '💃 南米', lat: 3.9193, lon: -56.0278, zoom: 7 },
 AU: { names: { ja: 'オーストラリア', en: 'Australia', ko: '호주', zh: '澳大利亚' }, flag: '🇦🇺', region: '🦘 オセアニア', lat: -25.2744, lon: 133.7751, zoom: 4 },
 NZ: { names: { ja: 'ニュージーランド', en: 'New Zealand', ko: '뉴질랜드', zh: '新西兰' }, flag: '🇳🇿', region: '🦘 オセアニア', lat: -40.9006, lon: 174.8860, zoom: 5 },
-FJ: { names: { ja: 'フィジー', en: 'Fiji', ko: '피지', zh: '斐济' }, flag: '🇫🇯', region: '🦘 オセアニア', lat: -17.7134, lon: 178.0650, zoom: 7 },
-PG: { names: { ja: 'パプアニューギニア', en: 'Papua New Guinea', ko: '파푸아뉴기니', zh: '巴布亚新几内亚' }, flag: '🇵🇬', region: '🦘 オセアニア', lat: -6.3150, lon: 143.9555, zoom: 6 },
-PW: { names: { ja: 'パラオ', en: 'Palau', ko: '팔라우', zh: '帕劳' }, flag: '🇵🇼', region: '🦘 オセアニア', lat: 7.5150, lon: 134.5825, zoom: 9 },
-FM: { names: { ja: 'ミクロネシア連邦', en: 'Micronesia', ko: '미크로네시아', zh: '密克罗尼西亚' }, flag: '🇫🇲', region: '🦘 オセアニア', lat: 7.4256, lon: 150.5508, zoom: 7 },
-MH: { names: { ja: 'マーシャル諸島', en: 'Marshall Islands', ko: '마셜 제도', zh: '马绍尔群岛' }, flag: '🇲🇭', region: '🦘 オセアニア', lat: 7.1315, lon: 171.1845, zoom: 7 },
-WS: { names: { ja: 'サモア', en: 'Samoa', ko: '사모아', zh: '萨摩亚' }, flag: '🇼🇸', region: '🦘 オセアニア', lat: -13.7590, lon: -172.1046, zoom: 9 },
-TO: { names: { ja: 'トンガ', en: 'Tonga', ko: '통가', zh: '汤加' }, flag: '🇹🇴', region: '🦘 オセアニア', lat: -21.1790, lon: -175.1982, zoom: 8 },
-VU: { names: { ja: 'バヌアツ', en: 'Vanuatu', ko: '바누아투', zh: '瓦努阿图' }, flag: '🇻🇺', region: '🦘 オセアニア', lat: -15.3767, lon: 166.9592, zoom: 7 },
-SB: { names: { ja: 'ソロモン諸島', en: 'Solomon Islands', ko: '솔로몬 제도', zh: '所罗门群岛' }, flag: '🇸🇧', region: '🦘 オセアニア', lat: -9.6457, lon: 160.1562, zoom: 7 },
-KI: { names: { ja: 'キリバス', en: 'Kiribati', ko: '키리바시', zh: '基里巴斯' }, flag: '🇰🇮', region: '🦘 オセアニア', lat: -3.3704, lon: -168.7340, zoom: 6 },
-NR: { names: { ja: 'ナウル', en: 'Nauru', ko: '나우루', zh: '瑙鲁' }, flag: '🇳🇷', region: '🦘 オセアニア', lat: -0.5228, lon: 166.9315, zoom: 12 },
-TV: { names: { ja: 'ツバル', en: 'Tuvalu', ko: '투발루', zh: '图瓦卢' }, flag: '🇹🇻', region: '🦘 オセアニア', lat: -7.1095, lon: 177.6493, zoom: 9 },
-EG: { names: { ja: 'エジプト', en: 'Egypt', ko: '이집트', zh: '埃及' }, flag: '🇪🇬', region: '🌍 アフリカ', lat: 26.8206, lon: 30.8025, zoom: 5 },
-MA: { names: { ja: 'モロッコ', en: 'Morocco', ko: '모로코', zh: '摩洛哥' }, flag: '🇲🇦', region: '🌍 アフリカ', lat: 31.7917, lon: -7.0926, zoom: 6 },
-TN: { names: { ja: 'チュニジア', en: 'Tunisia', ko: '튀니지', zh: '突尼斯' }, flag: '🇹🇳', region: '🌍 アフリカ', lat: 33.8869, lon: 9.5375, zoom: 6 },
-DZ: { names: { ja: 'アルジェリア', en: 'Algeria', ko: '알제리', zh: '阿尔及利亚' }, flag: '🇩🇿', region: '🌍 アフリカ', lat: 28.0339, lon: 1.6596, zoom: 5 },
-LY: { names: { ja: 'リビア', en: 'Libya', ko: '리비아', zh: '利比亚' }, flag: '🇱🇾', region: '🌍 アフリカ', lat: 26.3351, lon: 17.2283, zoom: 5 },
-ZA: { names: { ja: '南アフリカ', en: 'South Africa', ko: '남아프리카 공화국', zh: '南非' }, flag: '🇿🇦', region: '🌍 アフリカ', lat: -30.5595, lon: 22.9375, zoom: 5 },
-KE: { names: { ja: 'ケニア', en: 'Kenya', ko: '케냐', zh: '肯尼亚' }, flag: '🇰🇪', region: '🌍 アフリカ', lat: -0.0236, lon: 37.9062, zoom: 6 },
-TZ: { names: { ja: 'タンザニア', en: 'Tanzania', ko: '탄자니아', zh: '坦桑尼亚' }, flag: '🇹🇿', region: '🌍 アフリカ', lat: -6.3690, lon: 34.8888, zoom: 6 },
-ET: { names: { ja: 'エチオピア', en: 'Ethiopia', ko: '에티오피아', zh: '埃塞俄比亚' }, flag: '🇪🇹', region: '🌍 アフリカ', lat: 9.1450, lon: 40.4897, zoom: 6 },
-NG: { names: { ja: 'ナイジェリア', en: 'Nigeria', ko: '나이지리아', zh: '尼日利亚' }, flag: '🇳🇬', region: '🌍 アフリカ', lat: 9.0820, lon: 8.6753, zoom: 6 },
-GH: { names: { ja: 'ガーナ', en: 'Ghana', ko: '가나', zh: '加纳' }, flag: '🇬🇭', region: '🌍 アフリカ', lat: 7.9465, lon: -1.0232, zoom: 6 },
-CI: { names: { ja: 'コートジボワール', en: "Cote d'Ivoire", ko: '코트디부아르', zh: '科特迪瓦' }, flag: '🇨🇮', region: '🌍 アフリカ', lat: 7.5400, lon: -5.5471, zoom: 6 },
-SN: { names: { ja: 'セネガル', en: 'Senegal', ko: '세네갈', zh: '塞内加尔' }, flag: '🇸🇳', region: '🌍 アフリカ', lat: 14.4974, lon: -14.4524, zoom: 7 },
-NA: { names: { ja: 'ナミビア', en: 'Namibia', ko: '나미비아', zh: '纳米比亚' }, flag: '🇳🇦', region: '🌍 アフリカ', lat: -22.9576, lon: 18.4904, zoom: 5 },
-BW: { names: { ja: 'ボツワナ', en: 'Botswana', ko: '보츠와나', zh: '博茨瓦纳' }, flag: '🇧🇼', region: '🌍 アフリカ', lat: -22.3285, lon: 24.6849, zoom: 6 },
-ZW: { names: { ja: 'ジンバブエ', en: 'Zimbabwe', ko: '짐바브웨', zh: '津巴布韦' }, flag: '🇿🇼', region: '🌍 アフリカ', lat: -19.0154, lon: 29.1549, zoom: 6 },
-ZM: { names: { ja: 'ザンビア', en: 'Zambia', ko: '잠비아', zh: '赞比亚' }, flag: '🇿🇲', region: '🌍 アフリカ', lat: -13.1339, lon: 27.8493, zoom: 6 },
-UG: { names: { ja: 'ウガンダ', en: 'Uganda', ko: '우간다', zh: '乌干达' }, flag: '🇺🇬', region: '🌍 アフリカ', lat: 1.3733, lon: 32.2903, zoom: 7 },
-RW: { names: { ja: 'ルワンダ', en: 'Rwanda', ko: '르완다', zh: '卢旺达' }, flag: '🇷🇼', region: '🌍 アフリカ', lat: -1.9403, lon: 29.8739, zoom: 8 },
-MG: { names: { ja: 'マダガスカル', en: 'Madagascar', ko: '마다가스카르', zh: '马达加斯加' }, flag: '🇲🇬', region: '🌍 アフリカ', lat: -18.7669, lon: 46.8691, zoom: 5 },
-MU: { names: { ja: 'モーリシャス', en: 'Mauritius', ko: '모리셔스', zh: '毛里求斯' }, flag: '🇲🇺', region: '🌍 アフリカ', lat: -20.3484, lon: 57.5522, zoom: 9 },
-SC: { names: { ja: 'セーシェル', en: 'Seychelles', ko: '세이셸', zh: '塞舌尔' }, flag: '🇸🇨', region: '🌍 アフリカ', lat: -4.6796, lon: 55.4920, zoom: 9 },
-AO: { names: { ja: 'アンゴラ', en: 'Angola', ko: '앙골라', zh: '安哥拉' }, flag: '🇦🇴', region: '🌍 アフリカ', lat: -11.2027, lon: 17.8739, zoom: 5 },
-BJ: { names: { ja: 'ベナン', en: 'Benin', ko: '베냉', zh: '贝宁' }, flag: '🇧🇯', region: '🌍 アフリカ', lat: 9.3077, lon: 2.3158, zoom: 7 },
-BF: { names: { ja: 'ブルキナファソ', en: 'Burkina Faso', ko: '부르키나파소', zh: '布基纳法索' }, flag: '🇧🇫', region: '🌍 アフリカ', lat: 12.2383, lon: -1.5616, zoom: 6 },
-BI: { names: { ja: 'ブルンジ', en: 'Burundi', ko: '부룬디', zh: '布隆迪' }, flag: '🇧🇮', region: '🌍 アフリカ', lat: -3.3731, lon: 29.9189, zoom: 8 },
-CV: { names: { ja: 'カーボベルデ', en: 'Cabo Verde', ko: '카보베르데', zh: '佛得角' }, flag: '🇨🇻', region: '🌍 アフリカ', lat: 16.5388, lon: -23.0418, zoom: 8 },
-CM: { names: { ja: 'カメルーン', en: 'Cameroon', ko: '카메룬', zh: '喀麦隆' }, flag: '🇨🇲', region: '🌍 アフリカ', lat: 7.3697, lon: 12.3547, zoom: 6 },
-CF: { names: { ja: '中央アフリカ', en: 'Central African Republic', ko: '중앙아프리카 공화국', zh: '中非' }, flag: '🇨🇫', region: '🌍 アフリカ', lat: 6.6111, lon: 20.9394, zoom: 6 },
-TD: { names: { ja: 'チャド', en: 'Chad', ko: '차드', zh: '乍得' }, flag: '🇹🇩', region: '🌍 アフリカ', lat: 15.4542, lon: 18.7322, zoom: 5 },
-KM: { names: { ja: 'コモロ', en: 'Comoros', ko: '코모로', zh: '科摩罗' }, flag: '🇰🇲', region: '🌍 アフリカ', lat: -11.6455, lon: 43.3333, zoom: 9 },
-CG: { names: { ja: 'コンゴ共和国', en: 'Republic of the Congo', ko: '콩고 공화국', zh: '刚果（布）' }, flag: '🇨🇬', region: '🌍 アフリカ', lat: -0.2280, lon: 15.8277, zoom: 6 },
-CD: { names: { ja: 'コンゴ民主共和国', en: 'DR Congo', ko: '콩고 민주 공화국', zh: '刚果（金）' }, flag: '🇨🇩', region: '🌍 アフリカ', lat: -4.0383, lon: 21.7587, zoom: 5 },
-DJ: { names: { ja: 'ジブチ', en: 'Djibouti', ko: '지부티', zh: '吉布提' }, flag: '🇩🇯', region: '🌍 アフリカ', lat: 11.8251, lon: 42.5903, zoom: 8 },
-GQ: { names: { ja: '赤道ギニア', en: 'Equatorial Guinea', ko: '적도 기니', zh: '赤道几内亚' }, flag: '🇬🇶', region: '🌍 アフリカ', lat: 1.6508, lon: 10.2679, zoom: 8 },
-ER: { names: { ja: 'エリトリア', en: 'Eritrea', ko: '에리트레아', zh: '厄立特里亚' }, flag: '🇪🇷', region: '🌍 アフリカ', lat: 15.1794, lon: 39.7823, zoom: 6 },
-SZ: { names: { ja: 'エスワティニ', en: 'Eswatini', ko: '에스와티니', zh: '斯威士兰' }, flag: '🇸🇿', region: '🌍 アフリカ', lat: -26.5225, lon: 31.4659, zoom: 8 },
-GA: { names: { ja: 'ガボン', en: 'Gabon', ko: '가봉', zh: '加蓬' }, flag: '🇬🇦', region: '🌍 アフリカ', lat: -0.8037, lon: 11.6094, zoom: 7 },
-GM: { names: { ja: 'ガンビア', en: 'Gambia', ko: '감비아', zh: '冈比亚' }, flag: '🇬🇲', region: '🌍 アフリカ', lat: 13.4432, lon: -15.3101, zoom: 8 },
-GN: { names: { ja: 'ギニア', en: 'Guinea', ko: '기니', zh: '几内亚' }, flag: '🇬🇳', region: '🌍 アフリカ', lat: 9.9456, lon: -9.6966, zoom: 6 },
-GW: { names: { ja: 'ギニアビサウ', en: 'Guinea-Bissau', ko: '기니비사우', zh: '几内亚比绍' }, flag: '🇬🇼', region: '🌍 アフリカ', lat: 11.8037, lon: -15.1804, zoom: 8 },
-LS: { names: { ja: 'レソト', en: 'Lesotho', ko: '레소토', zh: '莱索托' }, flag: '🇱🇸', region: '🌍 アフリカ', lat: -29.6100, lon: 28.2336, zoom: 8 },
-LR: { names: { ja: 'リベリア', en: 'Liberia', ko: '라이베리아', zh: '利比里亚' }, flag: '🇱🇷', region: '🌍 アフリカ', lat: 6.4281, lon: -9.4295, zoom: 7 },
-MW: { names: { ja: 'マラウイ', en: 'Malawi', ko: '말라위', zh: '马拉维' }, flag: '🇲🇼', region: '🌍 アフリカ', lat: -13.2543, lon: 34.3015, zoom: 6 },
-ML: { names: { ja: 'マリ', en: 'Mali', ko: '말리', zh: '马里' }, flag: '🇲🇱', region: '🌍 アフリカ', lat: 17.5707, lon: -3.9962, zoom: 5 },
-MR: { names: { ja: 'モーリタニア', en: 'Mauritania', ko: '모리타니', zh: '毛里塔尼亚' }, flag: '🇲🇷', region: '🌍 アフリカ', lat: 21.0079, lon: -10.9408, zoom: 5 },
-MZ: { names: { ja: 'モザンビーク', en: 'Mozambique', ko: '모잠비크', zh: '莫桑比克' }, flag: '🇲🇿', region: '🌍 アフリカ', lat: -18.6657, lon: 35.5296, zoom: 5 },
-NE: { names: { ja: 'ニジェール', en: 'Niger', ko: '니제르', zh: '尼日尔' }, flag: '🇳🇪', region: '🌍 アフリカ', lat: 17.6078, lon: 8.0817, zoom: 5 },
-ST: { names: { ja: 'サントメ・プリンシペ', en: 'Sao Tome and Principe', ko: '상투메 프린시페', zh: '圣多美和普林西比' }, flag: '🇸🇹', region: '🌍 アフリカ', lat: 0.1864, lon: 6.6131, zoom: 9 },
-SL: { names: { ja: 'シエラレオネ', en: 'Sierra Leone', ko: '시에라리온', zh: '塞拉利昂' }, flag: '🇸🇱', region: '🌍 アフリカ', lat: 8.4606, lon: -11.7799, zoom: 7 },
-SO: { names: { ja: 'ソマリア', en: 'Somalia', ko: '소말리아', zh: '索马里' }, flag: '🇸🇴', region: '🌍 アフリカ', lat: 5.1521, lon: 46.1996, zoom: 5 },
-SS: { names: { ja: '南スーダン', en: 'South Sudan', ko: '남수단', zh: '南苏丹' }, flag: '🇸🇸', region: '🌍 アフリカ', lat: 6.8770, lon: 31.3070, zoom: 6 },
-SD: { names: { ja: 'スーダン', en: 'Sudan', ko: '수단', zh: '苏丹' }, flag: '🇸🇩', region: '🌍 アフリカ', lat: 12.8628, lon: 30.2176, zoom: 5 },
-TG: { names: { ja: 'トーゴ', en: 'Togo', ko: '토고', zh: '多哥' }, flag: '🇹🇬', region: '🌍 アフリカ', lat: 8.6195, lon: 0.8248, zoom: 7 },
 };
 
 const INITIAL_SPOTS: Spot[] = [
@@ -2017,7 +1850,7 @@ user_avatar: spot.userAvatar || '',
 is_official: Boolean(spot.isOfficial),
 is_featured: Boolean(spot.isFeatured),
 is_first_explorer: Boolean(spot.isFirstExplorer),
-views_count: Number(spot.viewsCount || 1),
+views_count: Number(spot.viewsCount || 0),
 saved_count: Number(spot.savedCount || 0),
 title: spot.title,
 description: spot.description || '',
@@ -2041,6 +1874,7 @@ comments: spot.comments || [],
 report_count: Number(spot.reportCount || 0),
 };
 }
+
 // ==========================================
 // 2. タイムライン動画専用プレイヤー
 // ==========================================
@@ -2200,7 +2034,10 @@ touchAction: 'manipulation',
 };
 
 // ==========================================
-// 3. Leaflet コンポーネント（ピンサムネイル即時確実表示）
+// 3. Leaflet コンポーネント
+//   ・1画面最大20個サムネイルピン（いいね数+新着順+季節スコア上位）
+//   ・それ以外は小さなドットピン表示
+//   ・タップしたピンを最前面＆拡大し他を半透明縮小
 // ==========================================
 const LeafletMapComponent = ({
 spots,
@@ -2210,6 +2047,9 @@ targetCenter,
 targetZoom,
 theme,
 userLang = 'ja',
+currentSeason,
+focusedSpotId,
+onFocusSpot,
 isVisibleTab,
 onMapReady,
 onMoveEnd,
@@ -2224,6 +2064,9 @@ targetCenter: [number, number] | null;
 targetZoom: number | null;
 theme: MapThemeType;
 userLang?: string;
+currentSeason?: SeasonKey;
+focusedSpotId: string | null;
+onFocusSpot: (spotId: string | null) => void;
 isVisibleTab?: boolean;
 onMapReady?: () => void;
 onMoveEnd: (center: [number, number], zoom: number) => void;
@@ -2243,12 +2086,16 @@ const onMoveEndRef = useRef(onMoveEnd);
 const onSelectSpotRef = useRef(onSelectSpot);
 const onSelectClusterRef = useRef(onSelectCluster);
 const onDoubleTapRef = useRef(onDoubleTap);
+const onFocusSpotRef = useRef(onFocusSpot);
+const focusedSpotIdRef = useRef(focusedSpotId);
 
 onMapReadyRef.current = onMapReady;
 onMoveEndRef.current = onMoveEnd;
 onSelectSpotRef.current = onSelectSpot;
 onSelectClusterRef.current = onSelectCluster;
 onDoubleTapRef.current = onDoubleTap;
+onFocusSpotRef.current = onFocusSpot;
+focusedSpotIdRef.current = focusedSpotId;
 
 const [thumbCache, setThumbCache] = useState<Record<string, string>>({});
 const [mapTick, setMapTick] = useState<number>(0);
@@ -2288,7 +2135,6 @@ settled = true;
 setThumbCache((prev) => (prev[url] ? prev : { ...prev, [url]: val }));
 };
 
-// CORS対応画像でcanvas変換を試みつつ、失敗やタイムアウト時も必ず実URLまたはプレースホルダーを即時セット
 const img = new Image();
 img.crossOrigin = 'anonymous';
 img.onload = () => {
@@ -2393,12 +2239,19 @@ if (!mapInstanceRef.current || isCancelled) return;
 const c = mapInstanceRef.current.getCenter();
 const z = mapInstanceRef.current.getZoom();
 setCurrentZoomForCluster(z);
+setMapTick((v) => v + 1);
 onMoveEndRef.current([c.lat, c.lng], z);
 });
 };
 
 map.on('zoomend', syncViewportState);
 map.on('moveend', syncViewportState);
+
+map.on('click', () => {
+if (focusedSpotIdRef.current) {
+onFocusSpotRef.current(null);
+}
+});
 
 map.on('dblclick', (e: any) => {
 if (e?.latlng) {
@@ -2539,6 +2392,7 @@ L.marker([place.lat, place.lon], { icon, interactive: false }).addTo(labelGroup)
 
 useEffect(() => {
 const L = leafletLibRef.current;
+const map = mapInstanceRef.current;
 const markerGroup = markerLayerRef.current;
 if (!L || !markerGroup) return;
 
@@ -2553,10 +2407,11 @@ activeZoom <= 9 ? 0.18 :
 activeZoom <= 11 ? 0.035 :
 activeZoom <= 13 ? 0.006 : 0.0008;
 
-const clusters: { lat: number; lon: number; spots: Spot[] }[] = [];
+const clusters: { lat: number; lon: number; spots: Spot[]; score: number }[] = [];
 
 spots.forEach((spot) => {
-let matchedCluster: { lat: number; lon: number; spots: Spot[] } | null = null;
+const sScore = computePriorityScore(spot, currentSeason);
+let matchedCluster: { lat: number; lon: number; spots: Spot[]; score: number } | null = null;
 for (const cl of clusters) {
 const dLat = Math.abs(cl.lat - spot.lat);
 const dLon = Math.abs(cl.lon - spot.lon);
@@ -2570,30 +2425,110 @@ const n = matchedCluster.spots.length;
 matchedCluster.lat = (matchedCluster.lat * n + spot.lat) / (n + 1);
 matchedCluster.lon = (matchedCluster.lon * n + spot.lon) / (n + 1);
 matchedCluster.spots.push(spot);
+matchedCluster.score = Math.max(matchedCluster.score, sScore);
 } else {
-clusters.push({ lat: spot.lat, lon: spot.lon, spots: [spot] });
+clusters.push({ lat: spot.lat, lon: spot.lon, spots: [spot], score: sScore });
 }
 });
 
+// 画面内の表示範囲を取得し、画面内のサムネイルピンをスコア順（いいね数＋新着順＋季節）で最大20個までに制限
+let bounds: any = null;
+try {
+if (map) bounds = map.getBounds();
+} catch {}
+
+const inViewClusters: typeof clusters = [];
+const outViewClusters: typeof clusters = [];
+
 clusters.forEach((cl) => {
-const groupSpots = cl.spots;
+const isFocused = focusedSpotId && cl.spots.some((sp) => sp.id === focusedSpotId);
+const inBounds = !bounds || bounds.contains([cl.lat, cl.lon]) || isFocused;
+if (inBounds) {
+inViewClusters.push(cl);
+} else {
+outViewClusters.push(cl);
+}
+});
+
+inViewClusters.sort((a, b) => {
+const aFocused = focusedSpotId && a.spots.some((sp) => sp.id === focusedSpotId) ? 1 : 0;
+const bFocused = focusedSpotId && b.spots.some((sp) => sp.id === focusedSpotId) ? 1 : 0;
+if (aFocused !== bFocused) return bFocused - aFocused;
+return b.score - a.score;
+});
+
+const top20InView = new Set(inViewClusters.slice(0, 20));
+
+clusters.forEach((cl) => {
+const groupSpots = [...cl.spots].sort(
+(a, b) => computePriorityScore(b, currentSeason) - computePriorityScore(a, currentSeason)
+);
 const spot = groupSpots[0];
 const count = groupSpots.length;
+const isFocused = Boolean(focusedSpotId && groupSpots.some((sp) => sp.id === focusedSpotId));
+const hasAnyFocus = Boolean(focusedSpotId);
+const isTopThumbnail = top20InView.has(cl) || isFocused;
+
+const scaleStyle = isFocused
+? 'transform: scale(1.24); opacity: 1;'
+: hasAnyFocus
+? 'transform: scale(0.84); opacity: 0.48;'
+: 'transform: scale(1); opacity: 1;';
+
+const zIndexOffset = isFocused ? 1200 : isTopThumbnail ? 500 : 250;
+
+if (!isTopThumbnail) {
+// 上位20個以外は小さなドットピンとして表示
+const dotHtml = `
+<div title="${escapeHtmlAttr(spot.title || '')}" style="width:18px;height:18px;display:flex;align-items:center;justify-content:center;cursor:pointer;transition:all 0.2s ease;${scaleStyle}">
+  <div style="width:12px;height:12px;border-radius:50%;background:${PIN_BLUE_COLOR};border:2px solid #ffffff;box-shadow:0 2px 6px rgba(0,0,0,0.32);"></div>
+</div>
+`;
+const dotIcon = L.divIcon({
+html: dotHtml,
+className: 'wap-leaflet-dot-icon',
+iconSize: [18, 18],
+iconAnchor: [9, 9],
+});
+const dotMarker = L.marker([cl.lat, cl.lon], { icon: dotIcon, zIndexOffset });
+dotMarker.on('click', (e: any) => {
+if (e?.originalEvent) L.DomEvent.stopPropagation(e.originalEvent);
+if (!isFocused) {
+onFocusSpotRef.current(spot.id);
+return;
+}
+if (count > 1) {
+onSelectClusterRef.current(groupSpots);
+} else {
+onSelectSpotRef.current(spot);
+}
+});
+dotMarker.addTo(markerGroup);
+return;
+}
+
 const rawUrl = resolveSpotThumbnailSrc(spot);
 const fallbackSvg = escapeHtmlAttr(createCustomSpotPlaceholder(spot.title || 'WAP', spot.fileType === 'video'));
 const imgUrl = escapeHtmlAttr(thumbCache[rawUrl] || rawUrl);
 const safeTitle = escapeHtmlAttr(
 count > 1 ? `${spot.title}（他${count - 1}件）` : (spot.title || '')
 );
+const isSeasonMatch = currentSeason && spot.season === currentSeason;
 
 const badgeHtml =
 count > 1
 ? `<div style="position:absolute;top:-2px;right:-2px;min-width:20px;height:20px;padding:0 4px;border-radius:999px;background:#ef4444;color:#ffffff;border:2px solid #ffffff;font-size:10px;font-weight:900;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,0.3);z-index:3;">+${Math.min(99, count - 1)}</div>`
+: isSeasonMatch
+? `<div style="position:absolute;top:-2px;right:-2px;width:18px;height:18px;border-radius:999px;background:#0ea5e9;color:#ffffff;border:1.5px solid #ffffff;font-size:10px;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 5px rgba(0,0,0,0.28);z-index:3;">${SEASON_META[currentSeason!].emoji}</div>`
 : '';
 
+const borderHighlight = isFocused
+? 'border:3px solid #f59e0b;box-shadow:0 6px 18px rgba(245,158,11,0.55);'
+: 'border:2.5px solid #ffffff;box-shadow:0 3px 10px rgba(0,0,0,0.32);';
+
 const html = `
-<div title="${safeTitle}" style="width:44px;height:50px;position:relative;cursor:pointer;">
-  <div style="width:36px;height:36px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:${PIN_BLUE_COLOR};border:2.5px solid #ffffff;box-shadow:0 3px 10px rgba(0,0,0,0.32);position:absolute;top:2px;left:4px;overflow:hidden;">
+<div title="${safeTitle}" style="width:44px;height:50px;position:relative;cursor:pointer;transition:all 0.2s ease;transform-origin:bottom center;${scaleStyle}">
+  <div style="width:36px;height:36px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:${PIN_BLUE_COLOR};${borderHighlight}position:absolute;top:2px;left:4px;overflow:hidden;">
     <img src="${imgUrl}" alt="" onerror="this.onerror=null;this.src='${fallbackSvg}'" style="width:100%;height:100%;object-fit:cover;transform:rotate(45deg) scale(1.22);display:block;background:${PIN_BLUE_COLOR};" />
   </div>
   ${badgeHtml}
@@ -2607,8 +2542,13 @@ iconSize: [44, 50],
 iconAnchor: [22, 48],
 });
 
-const marker = L.marker([cl.lat, cl.lon], { icon });
-marker.on('click', () => {
+const marker = L.marker([cl.lat, cl.lon], { icon, zIndexOffset });
+marker.on('click', (e: any) => {
+if (e?.originalEvent) L.DomEvent.stopPropagation(e.originalEvent);
+if (!isFocused) {
+onFocusSpotRef.current(spot.id);
+return;
+}
 if (count > 1) {
 onSelectClusterRef.current(groupSpots);
 } else {
@@ -2617,15 +2557,15 @@ onSelectSpotRef.current(spot);
 });
 marker.addTo(markerGroup);
 });
-}, [spots, thumbCache, currentZoomForCluster, mapTick]);
+}, [spots, thumbCache, currentZoomForCluster, mapTick, focusedSpotId, currentSeason]);
 
 return (
 <div style={{ width: '100%', height: '100%', position: 'absolute', inset: 0, background: bgColor, touchAction: 'auto' }}>
 <style>{`
-.wap-leaflet-pin-icon {
+.wap-leaflet-pin-icon,
+.wap-leaflet-dot-icon {
 background: transparent !important;
 border: none !important;
-z-index: 450 !important;
 }
 .wap-lang-country-label,
 .wap-lang-city-label {
@@ -2667,6 +2607,19 @@ const [userCountry, setUserCountry] = useState<string>('JP');
 const [countrySearchQuery, setCountrySearchQuery] = useState<string>('');
 
 const [userName, setUserName] = useState<string>('');
+const [savedUserName, setSavedUserName] = useState<string>('');
+const [usernameChangeTimestamps, setUsernameChangeTimestamps] = useState<number[]>(() => {
+if (typeof window !== 'undefined') {
+try {
+const raw = localStorage.getItem('wap_username_change_history_v1');
+if (raw) {
+const parsed = JSON.parse(raw);
+if (Array.isArray(parsed)) return parsed.map((n) => Number(n)).filter((n) => Number.isFinite(n));
+}
+} catch {}
+}
+return [];
+});
 const [nickname, setNickname] = useState<string>('');
 const [remoteTakenUserNames, setRemoteTakenUserNames] = useState<Set<string>>(() => new Set());
 const [userBio, setUserBio] = useState<string>('世界中を旅して記録中 🌏✈️');
@@ -2724,6 +2677,8 @@ const [selectedCategories, setSelectedCategories] = useState<ViewCategory[]>([
 ]);
 const [filterPetOk, setFilterPetOk] = useState<boolean>(false);
 const [filterParkingOk, setFilterParkingOk] = useState<boolean>(false);
+const [filterSavedOnly, setFilterSavedOnly] = useState<boolean>(false);
+const [focusedSpotId, setFocusedSpotId] = useState<string | null>(null);
 const [isModeSelectScreenOpen, setIsModeSelectScreenOpen] = useState<boolean>(false);
 const [mapTheme, setMapTheme] = useState<MapThemeType>('light');
 const [displayScope, setDisplayScope] = useState<DisplayScope>('world');
@@ -2946,6 +2901,7 @@ const nowDateObj = useMemo(() => new Date(), []);
 const currentActualYear = nowDateObj.getFullYear();
 const currentActualMonth = nowDateObj.getMonth() + 1;
 
+// 今いる季節の自動適用（例：12月〜2月は自動的に「冬」を選択・優先表示）
 const currentCountrySeason = useMemo(
 () => getSeasonFromMonth(currentActualMonth, userCountry),
 [currentActualMonth, userCountry]
@@ -3024,9 +2980,10 @@ groups[c.region].push([code, c]);
 return groups;
 }, [countrySearchQuery]);
 
-// 場所検索（activeSearchFilter）でマップ移動してもピンが消えないように保持
+// 絞り込み（保存済みフィルター + 駐車場・ペットOK + 季節タグ + 優先スコア順ソート）
 const filteredSpots = useMemo(() => {
-return spots.filter((s) => {
+return spots
+.filter((s) => {
 if (!hasRealMediaOrValidSpot(s)) return false;
 if (deletedSpotIds.includes(s.id)) return false;
 if (deletedUserIds.includes(s.userId)) return false;
@@ -3034,6 +2991,10 @@ if (blockedUsers.includes(s.userId) || blockedUsers.includes(s.userName) || (s.u
 if (reportedSpotIds.includes(s.id)) return false;
 if ((s.reportCount || 0) >= AUTO_HIDE_REPORT_THRESHOLD) return false;
 if (!selectedCategories.includes(s.category)) return false;
+
+if (filterSavedOnly) {
+if (!likedSpotIds.includes(s.id)) return false;
+}
 
 if (filterPetOk) {
 const hasPetTag = s.tags?.some((tag) => tag.includes('ペット') || tag.toLowerCase().includes('pet'));
@@ -3073,8 +3034,9 @@ const rawTag = activeSearchFilter.trim().toLowerCase().replace('#', '');
 return s.tags?.some((t) => t.toLowerCase().includes(rawTag)) || s.description.toLowerCase().includes(activeSearchFilter.trim().toLowerCase());
 }
 return true;
-});
-}, [spots, deletedSpotIds, deletedUserIds, blockedUsers, reportedSpotIds, selectedCategories, filterPetOk, filterParkingOk, selectedSeasonalTagLabels, displayScope, acceptedFriends, activeSearchFilter, myOwnerIds, userName, nickname]);
+})
+.sort((a, b) => computePriorityScore(b, currentCountrySeason) - computePriorityScore(a, currentCountrySeason));
+}, [spots, deletedSpotIds, deletedUserIds, blockedUsers, reportedSpotIds, selectedCategories, filterSavedOnly, likedSpotIds, filterPetOk, filterParkingOk, selectedSeasonalTagLabels, displayScope, acceptedFriends, activeSearchFilter, myOwnerIds, userName, nickname, currentCountrySeason]);
 
 const timelineSpots = useMemo(() => {
 const validSpots = spots.filter(
@@ -3088,8 +3050,12 @@ hasRealMediaOrValidSpot(s) &&
 !reportedSpotIds.includes(s.id) &&
 (s.reportCount || 0) < AUTO_HIDE_REPORT_THRESHOLD
 );
-const baseCountrySpots = validSpots.filter(s => s.countryCode === userCountry);
-const otherCountrySpots = validSpots.filter(s => s.countryCode !== userCountry);
+const baseCountrySpots = validSpots
+.filter(s => s.countryCode === userCountry)
+.sort((a, b) => computePriorityScore(b, currentCountrySeason) - computePriorityScore(a, currentCountrySeason));
+const otherCountrySpots = validSpots
+.filter(s => s.countryCode !== userCountry)
+.sort((a, b) => computePriorityScore(b, currentCountrySeason) - computePriorityScore(a, currentCountrySeason));
 const sortedSpots = [...baseCountrySpots, ...otherCountrySpots];
 
 if (!timelineSearchKeyword.trim()) return sortedSpots;
@@ -3101,8 +3067,9 @@ return s.tags?.some(t => t.toLowerCase().includes(rawTag)) || s.description.toLo
 }
 return s.title.toLowerCase().includes(kw) || s.description.toLowerCase().includes(kw) || s.cityName.toLowerCase().includes(kw);
 });
-}, [spots, deletedSpotIds, deletedUserIds, blockedUsers, reportedSpotIds, timelineSearchKeyword, userCountry]);
+}, [spots, deletedSpotIds, deletedUserIds, blockedUsers, reportedSpotIds, timelineSearchKeyword, userCountry, currentCountrySeason]);
 
+// ランキング上位100位まで
 const rankingSpots = useMemo(() => {
 return [...spots]
 .filter(
@@ -3116,7 +3083,8 @@ hasRealMediaOrValidSpot(s) &&
 !reportedSpotIds.includes(s.id) &&
 (s.reportCount || 0) < AUTO_HIDE_REPORT_THRESHOLD
 )
-.sort((a, b) => ((b.savedCount || 0) * 3 + (b.viewsCount || 0)) - ((a.savedCount || 0) * 3 + (a.viewsCount || 0)));
+.sort((a, b) => ((b.savedCount || 0) * 3 + (b.viewsCount || 0)) - ((a.savedCount || 0) * 3 + (a.viewsCount || 0)))
+.slice(0, 100);
 }, [spots, deletedSpotIds, deletedUserIds, blockedUsers, reportedSpotIds]);
 
 const mySpots = useMemo(
@@ -3156,7 +3124,6 @@ const receivedSaves = mySpots.reduce((acc, cur) => acc + (cur.savedCount || 0), 
 const myLikedSaves = savedSpots.filter((s) => !isMyOwnedSpot(s)).length;
 return receivedSaves + myLikedSaves;
 }, [mySpots, savedSpots]);
-// 自分の投稿を自分で見たview数は除外（他のユーザーが見たview数のみ集計）
 const totalMyViewsCount = useMemo(
 () => mySpots.reduce((acc, cur) => acc + Math.max(0, Number(cur.viewsCount || 0)), 0),
 [mySpots]
@@ -3199,7 +3166,7 @@ return (b.savedCount || 0) - (a.savedCount || 0);
 if (multiPostSortType === 'views') {
 return (b.viewsCount || 0) - (a.viewsCount || 0);
 }
-return b.id.localeCompare(a.id);
+return computePriorityScore(b, currentCountrySeason) - computePriorityScore(a, currentCountrySeason);
 });
 
 if (!kw) return baseSorted;
@@ -3216,7 +3183,7 @@ return titleHit || descHit || userHit || tagHit || seasonalHit;
 const matched = baseSorted.filter(isMatch);
 const unmatched = baseSorted.filter((s) => !isMatch(s));
 return [...matched, ...unmatched];
-}, [multiPostsList, multiPostSearchKeyword, multiPostSortType, blockedUsers, reportedSpotIds, deletedSpotIds, deletedUserIds]);
+}, [multiPostsList, multiPostSearchKeyword, multiPostSortType, blockedUsers, reportedSpotIds, deletedSpotIds, deletedUserIds, currentCountrySeason]);
 
 const allUniqueSeasonalTagsForEdit = useMemo(() => {
 const seen = new Set<string>();
@@ -3234,12 +3201,19 @@ const currentUserNameCheck = useMemo(
 () => validateUniqueUserName(userName, spots, friendsList, myOwnerIds, remoteTakenUserNames, myFriendCode),
 [userName, spots, friendsList, myOwnerIds, remoteTakenUserNames, myFriendCode]
 );
+
+const remainingUsernameChanges = useMemo(() => {
+const cutoff = Date.now() - USERNAME_CHANGE_WINDOW_MS;
+const recentCount = usernameChangeTimestamps.filter((ts) => ts > cutoff).length;
+return Math.max(0, USERNAME_CHANGE_MAX_COUNT - recentCount);
+}, [usernameChangeTimestamps]);
   // --- 関数定義 ---
 const t = (key: string) => dict[key] || buildDictionaryForLang('ja')[key] || key;
 
 const isMyOwnedSpot = (s: Spot) => {
 return (
 myOwnerIds.has(s.userId) ||
+(Boolean(savedUserName) && (s.userHandle === savedUserName || s.userName === savedUserName)) ||
 (Boolean(userName) && (s.userHandle === userName || s.userName === userName)) ||
 (Boolean(nickname) && s.userName === nickname)
 );
@@ -3264,7 +3238,7 @@ return comment.userAvatar || '';
 };
 
 const getSpotAuthorHandleLabel = (spot: Spot): string => {
-if (isMyOwnedSpot(spot) && userName.trim()) return `@${userName.trim()}`;
+if (isMyOwnedSpot(spot) && (savedUserName || userName).trim()) return `@${(savedUserName || userName).trim()}`;
 const rawHandle = (spot.userHandle || '').trim();
 if (rawHandle) return `@${rawHandle}`;
 return `@${(spot.userName || 'traveler').trim()}`;
@@ -3367,7 +3341,7 @@ if (perm === 'granted') {
 showToast('✅ 通知バナー ON');
 triggerDeviceBannerNotification(
 'wap',
-'いいね・コメント・申請の通知バナーが有効になりました',
+'いいね・コメント・ランクイン・申請の通知バナーが有効になりました',
 'wap-test'
 );
 } else {
@@ -3457,7 +3431,7 @@ v: 1,
 p: {
 uid: currentUserId,
 fc: myFriendCode,
-un: userName,
+un: savedUserName || userName,
 nn: nickname,
 ub: userBio,
 ua: userAvatar,
@@ -3784,8 +3758,9 @@ setMyFriendCode(restoredFc);
 localStorage.setItem('wap_my_friend_code_v1', restoredFc);
 }
 if (nextName) {
-restoredUserName = sanitizeInstagramUsernameInput(String(nextName));
+restoredUserName = sanitizeUsernameInput(String(nextName));
 setUserName(restoredUserName);
+setSavedUserName(restoredUserName);
 }
 if (typeof nextNick === 'string') {
 restoredNickname = String(nextNick);
@@ -3853,7 +3828,8 @@ showToast('✅');
 showWarning('⚠️ WAP1-...');
 }
 };
-  const upsertFriendRowWithFallback = async (
+
+const upsertFriendRowWithFallback = async (
 fullRow: Record<string, any>,
 basicRow: Record<string, any>
 ): Promise<{ ok: boolean; errorMsg: string }> => {
@@ -3960,7 +3936,7 @@ const receivedId = `${targetUserId || normalizedCode}_${myFriendCode}`;
 const sentBasic = {
 id: sentId,
 owner_user_id: currentUserId,
-owner_user_name: userName.trim() || effectiveNick,
+owner_user_name: (savedUserName || userName).trim() || effectiveNick,
 owner_friend_code: myFriendCode,
 friend_user_id: targetUserId,
 friend_name: targetUserName,
@@ -3998,7 +3974,7 @@ status: 'pending_received',
 const receivedFull = {
 ...receivedBasic,
 owner_nickname: targetUserName,
-friend_user_name: userName.trim() || effectiveNick,
+friend_user_name: (savedUserName || userName).trim() || effectiveNick,
 friend_nickname: effectiveNick,
 };
 
@@ -4162,6 +4138,7 @@ setSelectedFriend(null);
 showToast('🗑️');
 };
 
+// プロフィール保存：ユーザーネーム変更は14日間に2回まで制限
 const handleSaveProfileWithValidation = async (closeModalOnSuccess: boolean): Promise<boolean> => {
 if (isSavingProfile) return false;
 
@@ -4196,12 +4173,31 @@ showWarning(nameValidation.reason);
 return false;
 }
 
+const isChangingExistingUsername =
+Boolean(savedUserName) && nameValidation.normalizedName !== savedUserName;
+
+if (isChangingExistingUsername) {
+const nowTs = Date.now();
+const cutoff = nowTs - USERNAME_CHANGE_WINDOW_MS;
+const recentChanges = usernameChangeTimestamps.filter((ts) => ts > cutoff);
+if (recentChanges.length >= USERNAME_CHANGE_MAX_COUNT) {
+showWarning('⚠️ ユーザー名の変更は14日間に2回までです。期間経過後に再度お試しください。');
+return false;
+}
+const nextHistory = [...recentChanges, nowTs];
+setUsernameChangeTimestamps(nextHistory);
+try {
+localStorage.setItem('wap_username_change_history_v1', JSON.stringify(nextHistory));
+} catch {}
+}
+
 setIsSavingProfile(true);
 try {
 if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
 document.activeElement.blur();
 }
 setUserName(nameValidation.normalizedName);
+setSavedUserName(nameValidation.normalizedName);
 setNickname(trimmedNick);
 
 Promise.race([
@@ -4229,8 +4225,7 @@ return true;
 setIsSavingProfile(false);
 }
 };
-
-const resetPreviewToSafeCenter = () => {
+  const resetPreviewToSafeCenter = () => {
 setPreviewScale(1);
 setPreviewOffset({ x: 0, y: 0 });
 };
@@ -4282,7 +4277,7 @@ userAvatar: d.user_avatar,
 isOfficial: d.is_official,
 isFeatured: d.is_featured,
 isFirstExplorer: d.is_first_explorer,
-viewsCount: d.views_count || 1,
+viewsCount: d.views_count || 0,
 savedCount: d.saved_count || 0,
 title: d.title,
 description: d.description || '',
@@ -4451,6 +4446,7 @@ const handleClearCategoryFilter = () => {
 setSelectedCategories(ALL_MODES.map((m) => m.cat));
 setFilterPetOk(false);
 setFilterParkingOk(false);
+setFilterSavedOnly(false);
 setSelectedSeasonalTagLabels([]);
 setShowOtherSeasons(false);
 setActiveFilterSeason(currentCountrySeason);
@@ -4576,12 +4572,12 @@ const compressed = await compressImageToDataUrl(file, 320, 0.85);
 const dataUrl = compressed || (await readFileAsPersistentDataUrl(file));
 if (dataUrl) {
 setUserAvatar(dataUrl);
-if (userName.trim() || nickname.trim()) {
+if ((savedUserName || userName).trim() || nickname.trim()) {
 registerSelfFriendDirectory(
 currentUserId,
 myFriendCode,
-userName.trim(),
-nickname.trim() || userName.trim(),
+(savedUserName || userName).trim(),
+nickname.trim() || (savedUserName || userName).trim(),
 userBio,
 dataUrl,
 true
@@ -4592,7 +4588,6 @@ showToast('🖼️');
 }
 };
 
-// 自分の投稿を開いたときは自分のview数を増やさない
 const handleOpenSpot = (spot: Spot) => {
 if (!isSpotVisibleForUser(spot)) return;
 const ownedByMe = isMyOwnedSpot(spot);
@@ -4722,8 +4717,8 @@ await supabase.from('friends').delete().or(`owner_user_id.eq.${uid},friend_user_
 if (myFriendCode) {
 await supabase.from('friends').delete().or(`owner_friend_code.eq.${myFriendCode},friend_code.eq.${myFriendCode}`);
 }
-if (userName) {
-await supabase.from('spots').delete().eq('user_name', userName);
+if (savedUserName || userName) {
+await supabase.from('spots').delete().eq('user_name', savedUserName || userName);
 }
 if (nickname) {
 await supabase.from('spots').delete().eq('user_name', nickname);
@@ -4748,6 +4743,7 @@ localStorage.removeItem('wap_liked_spot_ids_v1');
 localStorage.removeItem('wap_onboarded_v1');
 localStorage.removeItem('wap_device_user_id_v1');
 localStorage.removeItem('wap_my_friend_code_v1');
+localStorage.removeItem('wap_username_change_history_v1');
 
 const nextDeviceId = `usr_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
 const nextFriendCode = generateFriendCode();
@@ -4756,6 +4752,8 @@ localStorage.setItem('wap_my_friend_code_v1', nextFriendCode);
 setCurrentUserId(nextDeviceId);
 setMyFriendCode(nextFriendCode);
 setUserName('');
+setSavedUserName('');
+setUsernameChangeTimestamps([]);
 setNickname('');
 setUserBio('世界中を旅して記録中 🌏✈️');
 setUserAvatar('');
@@ -4778,7 +4776,6 @@ setIsDeletingAccount(false);
 }
 };
 
-// いいね押下時のエラー・固まり解消＆いいね数即時反映（複数投稿モーダルも同期更新）
 const handleToggleLike = (spotId: string) => {
 if (!spotId || likingSpotIdsRef.current.has(spotId)) return;
 likingSpotIdsRef.current.add(spotId);
@@ -4839,7 +4836,8 @@ likingSpotIdsRef.current.delete(spotId);
 }, 120);
 }
 };
-  const openReportModalForSpot = (spot: Spot) => {
+
+const openReportModalForSpot = (spot: Spot) => {
 setReportTargetInfo({
 spotId: spot.id,
 targetTitle: spot.title,
@@ -4896,7 +4894,7 @@ setSelectedSpot(null);
 }
 
 const payload = {
-reporter_id: userName || nickname || 'anonymous',
+reporter_id: (savedUserName || userName) || nickname || 'anonymous',
 spot_id: spotId,
 comment_id: commentId || null,
 reason: selectedReportReason,
@@ -4940,6 +4938,7 @@ targetIdentifier === 'user-official' ||
 targetIdentifier === 'wap 公式' ||
 myOwnerIds.has(targetIdentifier) ||
 targetIdentifier === userName ||
+targetIdentifier === savedUserName ||
 targetIdentifier === nickname
 ) {
 showWarning('⚠️');
@@ -5376,7 +5375,7 @@ const newSpot: Spot = {
 id: `${current.id}-${Date.now()}`,
 userId: currentUserId,
 userName: displayName,
-userHandle: userName.trim() || undefined,
+userHandle: (savedUserName || userName).trim() || undefined,
 userBadge: userRank.title,
 userAvatar,
 isFirstExplorer,
@@ -5619,6 +5618,33 @@ localStorage.setItem('wap_notifications_list_v1', JSON.stringify(notificationsLi
 } catch {}
 }, [notificationsList]);
 
+// 自分の投稿がランクイン（上位100位以内）した時に通知
+useEffect(() => {
+if (!isClient || !notificationsEnabled) return;
+rankingSpots.forEach((spot, idx) => {
+if (!isMyOwnedSpot(spot)) return;
+const rankNum = idx + 1;
+const notifId = `rank_in_${spot.id}_${rankNum}`;
+setNotificationsList((prev) => {
+if (prev.some((n) => n.id === notifId)) return prev;
+const rankBadge = rankNum === 1 ? '🥇 1位' : rankNum === 2 ? '🥈 2位' : rankNum === 3 ? '🥉 3位' : rankNum <= 10 ? `🔥 TOP10 (${rankNum}位)` : `🏆 ${rankNum}位`;
+const body = `あなたの投稿「${spot.title}」が${rankBadge}にランクインしました！`;
+const item: AppNotificationItem = {
+id: notifId,
+kind: 'ranking',
+title: 'ランクイン通知',
+body,
+actorName: displayName,
+targetSpotId: spot.id,
+createdAt: formatZeroPaddedDate(new Date()),
+read: false,
+};
+triggerDeviceBannerNotification('wap: ランクイン通知', body, notifId);
+return [item, ...prev].slice(0, 50);
+});
+});
+}, [rankingSpots, isClient, notificationsEnabled, displayName]);
+
 useEffect(() => {
 if (!isClient || !notificationsEnabled) return;
 mySpots.forEach((spot) => {
@@ -5833,12 +5859,12 @@ setNetworkErrorNotice(null);
 flushPendingSpotsQueue();
 flushPendingReportsQueue();
 if (storedDeviceUserId && storedFriendCode) {
-if (userName.trim() || nickname.trim()) {
+if ((savedUserName || userName).trim() || nickname.trim()) {
 registerSelfFriendDirectory(
 storedDeviceUserId,
 storedFriendCode,
-userName.trim(),
-nickname.trim() || userName.trim(),
+(savedUserName || userName).trim(),
+nickname.trim() || (savedUserName || userName).trim(),
 userBio,
 userAvatar,
 true
@@ -5864,12 +5890,12 @@ window.removeEventListener('offline', handleOffline);
 useEffect(() => {
 if (!isClient) return;
 if (currentTab === 'profile' || profileSubTab === 'friends') {
-if (userName.trim() || nickname.trim()) {
+if ((savedUserName || userName).trim() || nickname.trim()) {
 registerSelfFriendDirectory(
 currentUserId,
 myFriendCode,
-userName.trim(),
-nickname.trim() || userName.trim(),
+(savedUserName || userName).trim(),
+nickname.trim() || (savedUserName || userName).trim(),
 userBio,
 userAvatar,
 true
@@ -6006,7 +6032,8 @@ setNetworkErrorNotice('Network');
 }, 300);
 return () => clearTimeout(timer);
 }, [addressSearchQuery, userLangCode]);
-  const themeAccent = mapTheme === 'dark' ? '#38bdf8' : mapTheme === 'pastel' ? '#d97706' : PIN_BLUE_COLOR;
+
+const themeAccent = mapTheme === 'dark' ? '#38bdf8' : mapTheme === 'pastel' ? '#d97706' : PIN_BLUE_COLOR;
 const currentBackgroundColor = '#ffffff';
 const headerBgColor = '#ffffff';
 const headerTextColor = '#0f172a';
@@ -6016,11 +6043,13 @@ const isAllModesSelected =
 ALL_MODES.every((m) => selectedCategories.includes(m.cat)) &&
 !filterPetOk &&
 !filterParkingOk &&
+!filterSavedOnly &&
 selectedSeasonalTagLabels.length === 0;
 const selectedModeLabels = [
 ...ALL_MODES.filter((m) => selectedCategories.includes(m.cat)).map((m) => `${m.emoji}${t(m.labelKey)}`),
-...(filterPetOk ? [`🐕${t('petOk')}`] : []),
 ...(filterParkingOk ? [`🅿️${t('parkingOk')}`] : []),
+...(filterPetOk ? [`🐕${t('petOk')}`] : []),
+...(filterSavedOnly ? [`❤️${t('savedOnlyFilter')}`] : []),
 ...selectedSeasonalTagLabels.map((st) => `🌿${st}`),
 ];
 
@@ -6276,6 +6305,7 @@ const next = clampFsPan(fullscreenZoom, {
 x: e.touches[0].clientX - fullscreenDragStartRef.current.x,
 y: e.touches[0].clientY - fullscreenDragStartRef.current.y,
 });
+setFullscreenZoom(next.z);
 setFullscreenPan({ x: next.x, y: next.y });
 }
 }}
@@ -6319,6 +6349,7 @@ const next = clampFsPan(fullscreenZoom, {
 x: e.clientX - fullscreenDragStartRef.current.x,
 y: e.clientY - fullscreenDragStartRef.current.y,
 });
+setFullscreenZoom(next.z);
 setFullscreenPan({ x: next.x, y: next.y });
 }}
 onMouseUp={() => {
@@ -6558,6 +6589,7 @@ comment: '💬',
 friend_request: '🤝',
 mention: '📢',
 action: '✨',
+ranking: '🏆',
 };
 return (
 <div
@@ -6672,7 +6704,8 @@ style={{ width: '100%', padding: '10px', background: PIN_BLUE_COLOR, color: '#ff
 </div>
 </div>
 )}
-  {blockStageInfo && (
+
+{blockStageInfo && (
 <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.72)', zIndex: 100008, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '18px', touchAction: 'manipulation' }}>
 <div style={{ background: '#ffffff', color: '#0f172a', borderRadius: '22px', maxWidth: '390px', width: '100%', padding: '22px', boxShadow: '0 24px 60px rgba(0,0,0,0.35)' }}>
 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
@@ -7069,6 +7102,34 @@ touchAction: 'manipulation',
 
 <button
 type="button"
+onClick={() => setFilterParkingOk((prev) => !prev)}
+style={{
+height: '48px',
+padding: '0 12px',
+borderRadius: '14px',
+border: `2px solid ${filterParkingOk ? '#16a34a' : '#e2e8f0'}`,
+background: filterParkingOk ? '#f0fdf4' : '#ffffff',
+color: filterParkingOk ? '#15803d' : '#334155',
+fontWeight: '900',
+fontSize: '13px',
+cursor: 'pointer',
+display: 'flex',
+alignItems: 'center',
+justifyContent: 'space-between',
+gap: '8px',
+boxShadow: filterParkingOk ? '0 4px 14px rgba(22,163,74,0.16)' : 'none',
+touchAction: 'manipulation',
+}}
+>
+<span style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+<span style={{ fontSize: '18px', flexShrink: 0 }}>🅿️</span>
+<span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t('parkingOk')}</span>
+</span>
+<span style={{ flexShrink: 0 }}>{filterParkingOk ? '✓' : ''}</span>
+</button>
+
+<button
+type="button"
 onClick={() => setFilterPetOk((prev) => !prev)}
 style={{
 height: '48px',
@@ -7097,14 +7158,15 @@ touchAction: 'manipulation',
 
 <button
 type="button"
-onClick={() => setFilterParkingOk((prev) => !prev)}
+onClick={() => setFilterSavedOnly((prev) => !prev)}
 style={{
+gridColumn: '1 / -1',
 height: '48px',
 padding: '0 12px',
 borderRadius: '14px',
-border: `2px solid ${filterParkingOk ? '#16a34a' : '#e2e8f0'}`,
-background: filterParkingOk ? '#f0fdf4' : '#ffffff',
-color: filterParkingOk ? '#15803d' : '#334155',
+border: `2px solid ${filterSavedOnly ? '#f43f5e' : '#e2e8f0'}`,
+background: filterSavedOnly ? '#fff1f2' : '#ffffff',
+color: filterSavedOnly ? '#e11d48' : '#334155',
 fontWeight: '900',
 fontSize: '13px',
 cursor: 'pointer',
@@ -7112,15 +7174,15 @@ display: 'flex',
 alignItems: 'center',
 justifyContent: 'space-between',
 gap: '8px',
-boxShadow: filterParkingOk ? '0 4px 14px rgba(22,163,74,0.16)' : 'none',
+boxShadow: filterSavedOnly ? '0 4px 14px rgba(244,63,94,0.16)' : 'none',
 touchAction: 'manipulation',
 }}
 >
 <span style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
-<span style={{ fontSize: '18px', flexShrink: 0 }}>🅿️</span>
-<span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t('parkingOk')}</span>
+<span style={{ fontSize: '18px', flexShrink: 0 }}>❤️</span>
+<span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t('savedOnlyFilter')}</span>
 </span>
-<span style={{ flexShrink: 0 }}>{filterParkingOk ? '✓' : ''}</span>
+<span style={{ flexShrink: 0 }}>{filterSavedOnly ? '✓' : ''}</span>
 </button>
 </div>
 
@@ -7363,13 +7425,13 @@ boxShadow: '0 6px 16px rgba(2,132,199,0.3)', cursor: 'pointer', position: 'relat
 <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b' }}>{t('userNameLabel')}</label>
 <input
 type="text"
-maxLength={20}
+maxLength={USERNAME_MAX_LEN}
 autoCapitalize="none"
 autoCorrect="off"
 spellCheck={false}
 placeholder="wap_travel.01"
 value={userName}
-onChange={(e) => setUserName(sanitizeInstagramUsernameInput(e.target.value))}
+onChange={(e) => setUserName(sanitizeUsernameInput(e.target.value))}
 style={{
 width: '100%',
 padding: '9px 12px',
@@ -7533,15 +7595,17 @@ cursor: 'pointer', position: 'relative', overflow: 'hidden', boxShadow: '0 4px 1
 </div>
 </div>
 
-<label style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b' }}>{t('userNameLabel')}</label>
+<label style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b' }}>
+{t('userNameLabel')}（残り変更可能: {remainingUsernameChanges}回 / 14日間）
+</label>
 <input
 type="text"
-maxLength={20}
+maxLength={USERNAME_MAX_LEN}
 autoCapitalize="none"
 autoCorrect="off"
 spellCheck={false}
 value={userName}
-onChange={(e) => setUserName(sanitizeInstagramUsernameInput(e.target.value))}
+onChange={(e) => setUserName(sanitizeUsernameInput(e.target.value))}
 style={{
 width: '100%',
 padding: '10px',
@@ -8072,10 +8136,14 @@ targetCenter={targetCenter}
 targetZoom={targetZoom}
 theme={mapTheme}
 userLang={userLangCode}
+currentSeason={currentCountrySeason}
+focusedSpotId={focusedSpotId}
+onFocusSpot={setFocusedSpotId}
 isVisibleTab={currentTab === 'map'}
 onMapReady={() => setIsMapReady(true)}
 onMoveEnd={handleMapMoveEnd}
 onSelectSpot={(spot) => {
+setFocusedSpotId(null);
 const nearby = spots.filter(s => isSpotVisibleForUser(s) && Math.abs(s.lat - spot.lat) < 0.005 && Math.abs(s.lon - spot.lon) < 0.005);
 if (nearby.length > 1) {
 setMultiPostsList(nearby);
@@ -8087,6 +8155,7 @@ handleOpenSpot(spot);
 }
 }}
 onSelectCluster={(groupSpots) => {
+setFocusedSpotId(null);
 setMultiPostsList(groupSpots);
 setMultiPostSearchKeyword('');
 setMultiPostSortType('newest');
@@ -8171,7 +8240,8 @@ boxSizing: 'border-box',
 </label>
 </div>
 </div>
-  {/* タイムラインタブ */}
+
+{/* タイムラインタブ */}
 {currentTab === 'timeline' && (
 <div className="scrollable-content" style={{ flex: 1, overflowY: isAnyTimelineCommentOpen ? 'hidden' : 'auto', background: '#0f172a', display: 'flex', flexDirection: 'column', scrollSnapType: isAnyTimelineCommentOpen ? 'none' : 'y mandatory', height: '100%', WebkitOverflowScrolling: 'touch', touchAction: isAnyTimelineCommentOpen ? 'none' : 'pan-y', paddingBottom: 'calc(104px + env(safe-area-inset-bottom, 0px))', boxSizing: 'border-box' }}>
 <div style={{ position: 'sticky', top: 0, zIndex: 500, padding: '10px 16px', background: 'rgba(15,23,42,0.9)', backdropFilter: 'blur(8px)', display: 'flex', gap: '8px' }}>
@@ -8431,16 +8501,36 @@ style={{ padding: '8px 16px', background: PIN_BLUE_COLOR, color: '#fff', border:
 </div>
 )}
 
-{/* ランキングタブ */}
+{/* ランキングタブ（100位まで・1位/2位/3位/TOP10色分け） */}
 {currentTab === 'ranking' && (
 <div className="scrollable-content" style={{ flex: 1, overflowY: 'auto', padding: '16px', paddingBottom: 'calc(104px + env(safe-area-inset-bottom, 0px))', background: '#ffffff', touchAction: 'pan-y', boxSizing: 'border-box' }}>
-<h2 style={{ fontSize: '16px', fontWeight: 'bold', marginBottom: '12px' }}>🏆 {t('ranking')}</h2>
+<h2 style={{ fontSize: '16px', fontWeight: 'bold', marginBottom: '12px' }}>🏆 {t('ranking')} (TOP 100)</h2>
 {rankingSpots.map((s, i) => {
+const rank = i + 1;
 const distBadge = getSpotDistanceBadgeText(s);
+const rowStyle =
+rank === 1
+? { background: 'linear-gradient(135deg, #fef9c3 0%, #fef08a 100%)', border: '2px solid #eab308', borderRadius: '14px', marginBottom: '8px' }
+: rank === 2
+? { background: 'linear-gradient(135deg, #f8fafc 0%, #e2e8f0 100%)', border: '2px solid #94a3b8', borderRadius: '14px', marginBottom: '8px' }
+: rank === 3
+? { background: 'linear-gradient(135deg, #fff7ed 0%, #ffedd5 100%)', border: '2px solid #ea580c', borderRadius: '14px', marginBottom: '8px' }
+: rank <= 10
+? { background: '#f0f9ff', border: '1.5px solid #7dd3fc', borderRadius: '12px', marginBottom: '6px' }
+: { borderBottom: '1px solid #e2e8f0' };
+
+const rankBadgeColor =
+rank === 1 ? '#ca8a04' : rank === 2 ? '#475569' : rank === 3 ? '#c2410c' : rank <= 10 ? PIN_BLUE_COLOR : '#64748b';
+
+const rankIconLabel =
+rank === 1 ? '🥇' : rank === 2 ? '🥈' : rank === 3 ? '🥉' : rank <= 10 ? '🔥' : '';
+
 return (
-<div key={s.id} onClick={() => handleOpenSpot(s)} style={{ padding: '12px', borderBottom: '1px solid #e2e8f0', display: 'flex', gap: '12px', alignItems: 'center', cursor: 'pointer' }}>
-<span style={{ fontSize: '16px', fontWeight: 'bold', width: '24px' }}>#{i + 1}</span>
-<div style={{ width: '50px', height: '50px', borderRadius: '8px', overflow: 'hidden', background: '#0f172a', flexShrink: 0 }}>
+<div key={s.id} onClick={() => handleOpenSpot(s)} style={{ padding: '12px', display: 'flex', gap: '12px', alignItems: 'center', cursor: 'pointer', ...rowStyle }}>
+<span style={{ fontSize: rank <= 3 ? '17px' : '14px', fontWeight: '900', minWidth: '38px', color: rankBadgeColor }}>
+{rankIconLabel}#{rank}
+</span>
+<div style={{ width: '50px', height: '50px', borderRadius: '8px', overflow: 'hidden', background: '#0f172a', flexShrink: 0, border: rank <= 3 ? `2px solid ${rankBadgeColor}` : 'none' }}>
 <img
 src={resolveSpotThumbnailSrc(s)}
 alt={s.title}
@@ -8450,8 +8540,8 @@ onError={(e) => {
 style={{ width: '100%', height: '100%', objectFit: 'cover' }}
 />
 </div>
-<div style={{ flex: 1 }}>
-<div style={{ fontSize: '14px', fontWeight: 'bold' }}>{s.title}</div>
+<div style={{ flex: 1, minWidth: 0 }}>
+<div style={{ fontSize: '14px', fontWeight: 'bold', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{s.title}</div>
 <div style={{ fontSize: '11px', color: '#64748b' }}>
 📍 {s.cityName}
 {distBadge ? ` (${distBadge})` : ''}
@@ -8477,8 +8567,8 @@ style={{ width: '70px', height: '70px', borderRadius: '50%', background: userAva
 {!userAvatar && <span>👤</span>}
 </div>
 <h2 style={{ margin: '0 0 2px 0', fontSize: '18px' }}>{displayName}</h2>
-{userName && (
-<div style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b', marginBottom: '6px' }}>@{userName}</div>
+{(savedUserName || userName) && (
+<div style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b', marginBottom: '6px' }}>@{savedUserName || userName}</div>
 )}
 <span style={{ fontSize: '11px', background: userRank.color, color: '#fff', padding: '2px 8px', borderRadius: '10px', fontWeight: 'bold', display: 'inline-block', marginBottom: '6px' }}>{userRank.title}</span>
 <p style={{ margin: '0 0 10px 0', fontSize: '12px', color: '#64748b' }}>{userBio}</p>
