@@ -243,7 +243,318 @@ function hasRealMediaOrValidSpot(spot: Spot): boolean {
   return true;
 }
 
-// 動画サムネイルを確実に取得（thumbUrl優先 → firstMedia.thumbUrl → それ以外の画像URL）
+export const IOS_INFO_PLIST_DESCRIPTIONS = {
+  NSLocationWhenInUseUsageDescription:
+    '周辺の旅のスポットを検索・表示し、現在地を中心にマップを表示するために位置情報を利用します',
+  NSCameraUsageDescription:
+    '旅の写真・動画の撮影やQRコードのスキャンによるフレンド追加のためにカメラを利用します',
+  NSPhotoLibraryUsageDescription:
+    '旅のスポット投稿やプロフィール設定、QRコード画像読み取りのために写真・動画ライブラリを利用します',
+} as const;
+
+export const REPORT_REASONS = [
+  { id: 'spam_scam', label: 'スパム・詐欺・外部誘導' },
+  { id: 'harassment', label: '暴言・誹謗中傷・嫌がらせ' },
+  { id: 'sexual_inappropriate', label: '性的・露骨・不適切な表現' },
+  { id: 'illegal_danger', label: '違法行為・危険・自傷・暴力' },
+  { id: 'privacy_copyright', label: '個人情報・著作権・権利侵害' },
+  { id: 'other', label: 'その他' },
+] as const;
+
+export type ReportReasonId = (typeof REPORT_REASONS)[number]['id'];
+
+export const BLOCK_REASONS = [
+  { id: 'spam', label: 'スパム・宣伝・外部誘導が多い' },
+  { id: 'harassment', label: '不快なコメント・嫌がらせ・暴言' },
+  { id: 'inappropriate_content', label: '不適切な写真・動画・投稿内容' },
+  { id: 'other', label: 'その他（関わりたくない）' },
+] as const;
+
+export type BlockReasonId = (typeof BLOCK_REASONS)[number]['id'];
+
+export type NotificationKind = 'like' | 'comment' | 'friend_request' | 'mention' | 'action' | 'ranking' | 'report';
+
+export interface AppNotificationItem {
+  id: string;
+  kind: NotificationKind;
+  title: string;
+  body: string;
+  actorName: string;
+  targetSpotId?: string;
+  createdAt: string;
+  read: boolean;
+}
+
+function formatZeroPaddedDate(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}/${m}/${d}`;
+}
+
+function normalizeDateKey(raw?: string): string {
+  if (!raw) return '';
+  const trimmed = raw.trim();
+
+  const exifColonMatch = trimmed.match(/^(\d{4}):(\d{1,2}):(\d{1,2})/);
+  if (exifColonMatch) {
+    const y = Number(exifColonMatch[1]);
+    const m = String(Number(exifColonMatch[2])).padStart(2, '0');
+    const d = String(Number(exifColonMatch[3])).padStart(2, '0');
+    return `${y}/${m}/${d}`;
+  }
+
+  const slashOrDashMatch = trimmed.match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})/);
+  if (slashOrDashMatch) {
+    const y = Number(slashOrDashMatch[1]);
+    const m = String(Number(slashOrDashMatch[2])).padStart(2, '0');
+    const d = String(Number(slashOrDashMatch[3])).padStart(2, '0');
+    return `${y}/${m}/${d}`;
+  }
+
+  const jpMatch = trimmed.match(/^(\d{4})年(\d{1,2})月(\d{1,2})日/);
+  if (jpMatch) {
+    const y = Number(jpMatch[1]);
+    const m = String(Number(jpMatch[2])).padStart(2, '0');
+    const d = String(Number(jpMatch[3])).padStart(2, '0');
+    return `${y}/${m}/${d}`;
+  }
+
+  const usMatch = trimmed.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (usMatch) {
+    const m = String(Number(usMatch[1])).padStart(2, '0');
+    const d = String(Number(usMatch[2])).padStart(2, '0');
+    const y = Number(usMatch[3]);
+    return `${y}/${m}/${d}`;
+  }
+
+  const parsed = new Date(trimmed);
+  if (!isNaN(parsed.getTime())) {
+    return formatZeroPaddedDate(parsed);
+  }
+
+  return trimmed;
+}
+
+function getSpotPhotoDateKey(spot: Spot): string {
+  const mediaDates = (spot.mediaList || [])
+    .map((m) => normalizeDateKey(m.createdAt))
+    .filter(Boolean);
+  if (mediaDates.length > 0) {
+    return mediaDates[0];
+  }
+  return normalizeDateKey(spot.createdAt) || formatZeroPaddedDate(new Date());
+}
+
+function extractMonthFromDateString(raw: any): number | null {
+  if (!raw) return null;
+  const str = String(raw).trim();
+  const exifColonMatch = str.match(/^(\d{4}):(\d{1,2}):(\d{1,2})/);
+  if (exifColonMatch) {
+    const m = Number(exifColonMatch[2]);
+    if (m >= 1 && m <= 12) return m;
+  }
+  const norm = normalizeDateKey(str);
+  const parts = norm.split('/');
+  if (parts.length >= 2) {
+    const m = Number(parts[1]);
+    if (m >= 1 && m <= 12) return m;
+  }
+  return null;
+}
+
+function encodeCompactTransferCode(obj: unknown): string {
+  const jsonStr = JSON.stringify(obj);
+  const utf8Bytes = new TextEncoder().encode(jsonStr);
+  let binary = '';
+  for (let i = 0; i < utf8Bytes.length; i++) {
+    binary += String.fromCharCode(utf8Bytes[i]);
+  }
+  const base64 = btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return `WAP1-${base64}`;
+}
+
+function decodeCompactTransferCode(input: string): any {
+  const cleaned = input.trim();
+  if (cleaned.startsWith('WAP1-')) {
+    let b64 = cleaned.slice(5).replace(/-/g, '+').replace(/_/g, '/');
+    while (b64.length % 4 !== 0) {
+      b64 += '=';
+    }
+    const binary = atob(b64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    const jsonStr = new TextDecoder().decode(bytes);
+    return JSON.parse(jsonStr);
+  }
+  return JSON.parse(cleaned);
+}
+
+function calculateDistanceKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const nLat1 = Number(lat1);
+  const nLon1 = Number(lon1);
+  const nLat2 = Number(lat2);
+  const nLon2 = Number(lon2);
+  if (![nLat1, nLon1, nLat2, nLon2].every((v) => Number.isFinite(v))) {
+    return NaN;
+  }
+  if (
+    Math.abs(nLat1) > 90 ||
+    Math.abs(nLat2) > 90 ||
+    Math.abs(nLon1) > 180 ||
+    Math.abs(nLon2) > 180
+  ) {
+    return NaN;
+  }
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const R = 6371.0088;
+  const dLat = toRad(nLat2 - nLat1);
+  const dLon = toRad(nLon2 - nLon1);
+  const rLat1 = toRad(nLat1);
+  const rLat2 = toRad(nLat2);
+  const sinDLat = Math.sin(dLat / 2);
+  const sinDLon = Math.sin(dLon / 2);
+  const a = sinDLat * sinDLat + Math.cos(rLat1) * Math.cos(rLat2) * sinDLon * sinDLon;
+  const clampedA = Math.max(0, Math.min(1, a));
+  const c = 2 * Math.atan2(Math.sqrt(clampedA), Math.sqrt(1 - clampedA));
+  return R * c;
+}
+
+function formatDistanceLabel(km: number): string {
+  if (!Number.isFinite(km) || km < 0) return '';
+  if (km < 0.01) {
+    return '10m未満';
+  }
+  if (km < 1) {
+    return `${Math.round(km * 1000)}m`;
+  }
+  if (km < 10) {
+    return `${(Math.round(km * 100) / 100).toFixed(2).replace(/\.?0+$/, '')}km`;
+  }
+  if (km < 100) {
+    return `${(Math.round(km * 10) / 10).toFixed(1).replace(/\.0$/, '')}km`;
+  }
+  return `${Math.round(km).toLocaleString()}km`;
+}
+
+function formatSpotAddressDisplay(spot: Spot, langCode = 'ja'): string {
+  const rawAddr = (spot.address || spot.cityName || '').trim();
+  const countryInfo = COUNTRIES[spot.countryCode];
+  const countryLabel = countryInfo
+    ? getLocalizedLabelText(countryInfo.names, langCode)
+    : '';
+
+  if (rawAddr && !/^-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?$/.test(rawAddr)) {
+    if (countryLabel && !rawAddr.includes(countryLabel) && spot.countryCode !== 'JP') {
+      return `${countryLabel} ${rawAddr}`;
+    }
+    return rawAddr;
+  }
+  if (countryLabel) {
+    return `${countryLabel}のスポット`;
+  }
+  return '登録された場所';
+}
+
+function getLocationAccuracyLabel(spot: { isExifLocation?: boolean; hasGps?: boolean }): string {
+  return spot.isExifLocation ? '正確な位置情報' : 'おおよその位置情報';
+}
+
+function isBlobUrl(url?: string): boolean {
+  return Boolean(url && url.trim().startsWith('blob:'));
+}
+
+function isUsableImageUrl(url?: string): boolean {
+  if (!url) return false;
+  const u = url.trim();
+  if (!u || isBlobUrl(u)) return false;
+  return (
+    u.startsWith('https://') ||
+    u.startsWith('http://') ||
+    u.startsWith('data:image/') ||
+    u.startsWith('/')
+  );
+}
+
+function isUsableVideoUrl(url?: string): boolean {
+  if (!url) return false;
+  const u = url.trim();
+  if (!u) return false;
+  return (
+    u.startsWith('https://') ||
+    u.startsWith('http://') ||
+    u.startsWith('blob:') ||
+    u.startsWith('data:video/')
+  );
+}
+
+function compressImageToDataUrl(file: File, maxSide = 1280, quality = 0.82): Promise<string> {
+  return new Promise((resolve) => {
+    try {
+      const tempUrl = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        try {
+          let w = img.naturalWidth || img.width;
+          let h = img.naturalHeight || img.height;
+          if (w > maxSide || h > maxSide) {
+            if (w >= h) {
+              h = Math.round((h * maxSide) / w);
+              w = maxSide;
+            } else {
+              w = Math.round((w * maxSide) / h);
+              h = maxSide;
+            }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, w);
+          canvas.height = Math.max(1, h);
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            const dataUrl = canvas.toDataURL('image/jpeg', quality);
+            URL.revokeObjectURL(tempUrl);
+            resolve(dataUrl);
+            return;
+          }
+        } catch {}
+        URL.revokeObjectURL(tempUrl);
+        resolve('');
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(tempUrl);
+        resolve('');
+      };
+      img.src = tempUrl;
+    } catch {
+      resolve('');
+    }
+  });
+}
+
+function readFileAsPersistentDataUrl(file: File): Promise<string> {
+  return new Promise((resolve) => {
+    try {
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string') {
+          resolve(reader.result);
+        } else {
+          resolve('');
+        }
+      };
+      reader.onerror = () => resolve('');
+      reader.readAsDataURL(file);
+    } catch {
+      resolve('');
+    }
+  });
+}
+
 function resolveSpotThumbnailSrc(spot: Spot): string {
   const firstMedia = spot.mediaList && spot.mediaList.length > 0 ? spot.mediaList[0] : undefined;
   const candidates = [
@@ -272,6 +583,1570 @@ function resolveMediaSrc(
   if (secondary && secondary.trim() !== '') return secondary.trim();
   return createCustomSpotPlaceholder(fallbackLabel, isVideo);
 }
+const MYMEMORY_LANG_MAP: Record<string, string> = {
+  ja: 'ja-JP',
+  en: 'en-US',
+  ko: 'ko-KR',
+  zh: 'zh-CN',
+  zh_tw: 'zh-TW',
+  es: 'es-ES',
+  fr: 'fr-FR',
+  de: 'de-DE',
+  pt: 'pt-PT',
+  it: 'it-IT',
+  ru: 'ru-RU',
+  ar: 'ar-SA',
+  hi: 'hi-IN',
+  th: 'th-TH',
+  vi: 'vi-VN',
+  id: 'id-ID',
+  ms: 'ms-MY',
+  tl: 'fil-PH',
+  tr: 'tr-TR',
+  nl: 'nl-NL',
+  pl: 'pl-PL',
+  sv: 'sv-SE',
+  uk: 'uk-UA',
+};
+
+function detectSourceLangForMyMemory(text: string, targetCode: string): string {
+  if (/[\u3040-\u30ff]/.test(text)) return targetCode === 'ja-JP' ? 'en-US' : 'ja-JP';
+  if (/[\uac00-\ud7af]/.test(text)) return targetCode === 'ko-KR' ? 'en-US' : 'ko-KR';
+  if (/[\u0600-\u06ff]/.test(text)) return targetCode === 'ar-SA' ? 'en-US' : 'ar-SA';
+  if (/[\u0400-\u04ff]/.test(text)) return targetCode === 'ru-RU' ? 'en-US' : 'ru-RU';
+  if (/[\u0e00-\u0e7f]/.test(text)) return targetCode === 'th-TH' ? 'en-US' : 'th-TH';
+  if (/[\u0900-\u097f]/.test(text)) return targetCode === 'hi-IN' ? 'en-US' : 'hi-IN';
+  if (/[\u4e00-\u9fff]/.test(text)) return targetCode === 'zh-CN' ? 'ja-JP' : 'zh-CN';
+  return targetCode === 'en-US' ? 'ja-JP' : 'en-US';
+}
+
+function buildTranslatedSpotText(text: string, langCode: string): string {
+  const stripped = (text || '')
+    .replace(/^\[[^\]]+\]\s*\n?/, '')
+    .replace(/^【[^】]+】\s*\n?/, '')
+    .trim();
+  if (!stripped) return '';
+
+  const phrasePairs: Record<string, Record<string, string>> = {
+    en: {
+      'おすすめのスポットです': 'A recommended spot to visit',
+      '旅の思い出': 'Travel memories',
+      '絶景': 'scenic view',
+      '温泉': 'hot spring',
+      'カフェ': 'cafe',
+      'グルメ': 'gourmet',
+      '桜': 'cherry blossoms',
+      '紅葉': 'autumn leaves',
+      '夜景': 'night view',
+      '星空': 'starry sky',
+      '海': 'ocean',
+      '山': 'mountain',
+      '旅': 'travel',
+      '東京': 'Tokyo',
+      '京都': 'Kyoto',
+      '大阪': 'Osaka',
+      '渋谷': 'Shibuya',
+      'スクランブル交差点': 'Scramble Crossing',
+      '公式スポット': 'official spot',
+    },
+    ko: {
+      'おすすめのスポットです': '추천하는 스팟입니다',
+      '旅の思い出': '여행의 추억',
+      '絶景': '절경',
+      '温泉': '온천',
+      'カフェ': '카페',
+      'グルメ': '맛집',
+      '桜': '벚꽃',
+      '紅葉': '단풍',
+      '夜景': '야경',
+      '星空': '밤하늘 별빛',
+      '海': '바다',
+      '山': '산',
+      '旅': '여행',
+      '東京': '도쿄',
+      '京都': '교토',
+      '大阪': '오사카',
+      '渋谷': '시부야',
+      'スクランブル交差点': '스크램블 교차로',
+      '公式スポット': '공식 스팟',
+    },
+    zh: {
+      'おすすめのスポットです': '值得推荐的景点',
+      '旅の思い出': '旅行回忆',
+      '絶景': '绝景',
+      '温泉': '温泉',
+      'カフェ': '咖啡馆',
+      'グルメ': '美食',
+      '桜': '樱花',
+      '紅葉': '红叶',
+      '夜景': '夜景',
+      '星空': '星空',
+      '海': '大海',
+      '山': '山脉',
+      '旅': '旅行',
+      '東京': '东京',
+      '京都': '京都',
+      '大阪': '大阪',
+      '渋谷': '涩谷',
+      'スクランブル交差点': '十字路口',
+      '公式スポット': '官方景点',
+    },
+    zh_tw: {
+      'おすすめのスポットです': '值得推薦的景點',
+      '旅の思い出': '旅遊回憶',
+      '絶景': '絕景',
+      '温泉': '溫泉',
+      'カフェ': '咖啡廳',
+      'グルメ': '美食',
+      '桜': '櫻花',
+      '紅葉': '楓葉',
+      '夜景': '夜景',
+      '星空': '星空',
+      '海': '大海',
+      '山': '山脈',
+      '旅': '旅遊',
+      '東京': '東京',
+      '京都': '京都',
+      '大阪': '大阪',
+      '渋谷': '澀谷',
+      'スクランブル交差点': '十字路口',
+      '公式景點': '官方景點',
+    },
+    ja: {
+      'scenic view': '絶景',
+      'hot spring': '温泉',
+      'cafe': 'カフェ',
+      'gourmet': 'グルメ',
+      'cherry blossoms': '桜',
+      'autumn leaves': '紅葉',
+      'night view': '夜景',
+      'starry sky': '星空',
+      'ocean': '海',
+      'mountain': '山',
+      'travel': '旅',
+      'Tokyo': '東京',
+      'Kyoto': '京都',
+      'Osaka': '大阪',
+      'Shibuya': '渋谷',
+    },
+  };
+
+  let converted = stripped;
+  const map = phrasePairs[langCode] || phrasePairs.en;
+  Object.entries(map).forEach(([srcWord, dstWord]) => {
+    converted = converted.split(srcWord).join(dstWord);
+  });
+
+  const headers: Record<string, string> = {
+    ja: '[日本語訳]',
+    en: '[English]',
+    ko: '[한국어]',
+    zh: '[简体中文]',
+    zh_tw: '[繁體中文]',
+    es: '[Español]',
+    fr: '[Français]',
+    de: '[Deutsch]',
+    pt: '[Português]',
+    it: '[Italiano]',
+    ru: '[Русский]',
+    ar: '[العربية]',
+    hi: '[हिन्दी]',
+    th: '[ไทย]',
+    vi: '[Tiếng Việt]',
+    id: '[Bahasa Indonesia]',
+    ms: '[Bahasa Melayu]',
+    tl: '[Tagalog]',
+    tr: '[Türkçe]',
+    nl: '[Nederlands]',
+    pl: '[Polski]',
+    sv: '[Svenska]',
+    uk: '[Українська]',
+  };
+
+  const prefix = headers[langCode] || `[${langCode.toUpperCase()}]`;
+  return `${prefix} ${converted}`;
+}
+
+async function translateSpotTextWithFreeApi(text: string, langCode: string): Promise<string> {
+  const stripped = (text || '')
+    .replace(/^\[[^\]]+\]\s*\n?/, '')
+    .replace(/^【[^】]+】\s*\n?/, '')
+    .trim();
+  if (!stripped) return '';
+
+  const targetCode = MYMEMORY_LANG_MAP[langCode] || 'en-US';
+  const sourceCode = detectSourceLangForMyMemory(stripped, targetCode);
+
+  const headers: Record<string, string> = {
+    ja: '[日本語訳]',
+    en: '[English]',
+    ko: '[한국어]',
+    zh: '[简体中文]',
+    zh_tw: '[繁體中文]',
+    es: '[Español]',
+    fr: '[Français]',
+    de: '[Deutsch]',
+    pt: '[Português]',
+    it: '[Italiano]',
+    ru: '[Русский]',
+    ar: '[العربية]',
+    hi: '[हिन्दी]',
+    th: '[ไทย]',
+    vi: '[Tiếng Việt]',
+    id: '[Bahasa Indonesia]',
+    ms: '[Bahasa Melayu]',
+    tl: '[Tagalog]',
+    tr: '[Türkçe]',
+    nl: '[Nederlands]',
+    pl: '[Polski]',
+    sv: '[Svenska]',
+    uk: '[Українська]',
+  };
+  const prefix = headers[langCode] || `[${langCode.toUpperCase()}]`;
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 5000);
+
+  try {
+    const queryText = stripped.slice(0, 480);
+    const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(queryText)}&langpair=${encodeURIComponent(`${sourceCode}|${targetCode}`)}`;
+    const res = await fetch(url, { signal: controller.signal });
+    if (res.ok) {
+      const data = await res.json();
+      const translated: string | undefined = data?.responseData?.translatedText;
+      const isInvalid =
+        !translated ||
+        translated.toUpperCase().includes('MYMEMORY WARNING') ||
+        translated.toUpperCase().includes('INVALID LANGUAGE PAIR') ||
+        translated.toUpperCase().includes('PLEASE SELECT TWO DISTINCT LANGUAGES');
+      if (!isInvalid && translated.trim()) {
+        return `${prefix} ${translated.trim()}`;
+      }
+    }
+  } catch {
+  } finally {
+    clearTimeout(timeoutId);
+  }
+
+  return buildTranslatedSpotText(stripped, langCode);
+}
+
+function extractStoragePath(url?: string): string | null {
+  if (!url) return null;
+  const marker = `/storage/v1/object/public/${MEDIA_BUCKET}/`;
+  const idx = url.indexOf(marker);
+  if (idx === -1) return null;
+  const p = url.slice(idx + marker.length).split('?')[0];
+  return p ? decodeURIComponent(p) : null;
+}
+
+async function deleteStorageMediaForSpots(targetSpots: Spot[]) {
+  if (!supabase || targetSpots.length === 0) return;
+  const paths = new Set<string>();
+  targetSpots.forEach((s) => {
+    const p1 = extractStoragePath(s.fileUrl);
+    const p2 = extractStoragePath(s.thumbUrl);
+    if (p1) paths.add(p1);
+    if (p2) paths.add(p2);
+    s.mediaList?.forEach((m) => {
+      const mp1 = extractStoragePath(m.fileUrl);
+      const mp2 = extractStoragePath(m.thumbUrl);
+      if (mp1) paths.add(mp1);
+      if (mp2) paths.add(mp2);
+    });
+  });
+  if (paths.size > 0) {
+    try {
+      await supabase.storage.from(MEDIA_BUCKET).remove(Array.from(paths));
+    } catch {}
+  }
+}
+
+function clampPreviewTransform(
+  scale: number,
+  offset: { x: number; y: number },
+  containerWidth = 360,
+  containerHeight = 250
+): { scale: number; offset: { x: number; y: number } } {
+  const safeScale = Math.max(1, Math.min(4.5, scale));
+  const maxX = Math.max(containerWidth * 0.45, ((safeScale - 1) * containerWidth) / 2 + containerWidth * 0.25);
+  const maxY = Math.max(containerHeight * 0.45, ((safeScale - 1) * containerHeight) / 2 + containerHeight * 0.25);
+  const clampedX = Math.max(-maxX, Math.min(maxX, offset.x));
+  const clampedY = Math.max(-maxY, Math.min(maxY, offset.y));
+  return { scale: safeScale, offset: { x: clampedX, y: clampedY } };
+}
+
+// ==========================================
+// 1. 型定義 & 多言語・196カ国・季節・自然現象マスターデータ
+// ==========================================
+export type ViewCategory =
+  | 'view'
+  | 'gourmet'
+  | 'rain'
+  | 'cafe'
+  | 'onsen'
+  | 'shopping'
+  | 'cottage_villa'
+  | 'sauna'
+  | 'inn';
+export type DisplayScope = 'my' | 'friends' | 'world';
+export type TabType = 'map' | 'timeline' | 'ranking' | 'profile';
+export type MapThemeType = 'light' | 'dark' | 'pastel';
+export type MultiPostSortType = 'newest' | 'likes' | 'views';
+export type SeasonKey = 'spring' | 'summer' | 'autumn' | 'winter';
+export type FriendRelationStatus = 'accepted' | 'pending_sent' | 'pending_received';
+
+export interface SeasonNaturalTag {
+  id: string;
+  label: string;
+  emoji: string;
+  season: SeasonKey;
+  keywords: string[];
+}
+
+export interface CommentItem {
+  id: string;
+  userId?: string;
+  userName: string;
+  nickname?: string;
+  userAvatar?: string;
+  text: string;
+  replyTo?: string;
+  createdAt: string;
+}
+
+export interface FriendUser {
+  id: string;
+  userId?: string;
+  userName?: string;
+  friendCode: string;
+  name: string;
+  avatar: string;
+  bio: string;
+  postsCount: number;
+  status?: FriendRelationStatus;
+}
+
+export interface MediaItem {
+  fileUrl: string;
+  thumbUrl: string;
+  fileType: 'image' | 'video';
+  fileName: string;
+  title?: string;
+  description?: string;
+  createdAt?: string;
+  isExifLocation?: boolean;
+}
+
+export interface Spot {
+  id: string;
+  userId: string;
+  userName: string;
+  userHandle?: string;
+  userBadge?: string;
+  userAvatar?: string;
+  isOfficial?: boolean;
+  isFeatured?: boolean;
+  isFirstExplorer?: boolean;
+  viewsCount: number;
+  savedCount: number;
+  title: string;
+  description: string;
+  fileName: string;
+  fileUrl: string;
+  thumbUrl: string;
+  fileType: 'image' | 'video';
+  mediaList?: MediaItem[];
+  lat: number;
+  lon: number;
+  countryCode: string;
+  cityName: string;
+  address?: string;
+  isExifLocation?: boolean;
+  category: ViewCategory;
+  scopes: DisplayScope[];
+  hasParking?: boolean;
+  isPetFriendly?: boolean;
+  tags?: string[];
+  seasonalTags?: string[];
+  season?: SeasonKey;
+  comments?: CommentItem[];
+  reportCount?: number;
+  createdAt: string;
+}
+
+export interface PendingUploadItem {
+  id: string;
+  file: File;
+  fileUrl: string;
+  thumbUrl?: string;
+  fileType: 'image' | 'video';
+  lat?: number;
+  lon?: number;
+  hasGps: boolean;
+  isExifLocation?: boolean;
+  dateTime?: string;
+  photoMonth?: number | null;
+  title: string;
+  description: string;
+  hasParking: boolean;
+  isPetFriendly: boolean;
+  seasonalTags?: string[];
+}
+
+export interface PlaceSuggestion {
+  place_id: number;
+  display_name: string;
+  lat: string;
+  lon: string;
+}
+
+interface LocalizedPlaceLabel {
+  id: string;
+  lat: number;
+  lon: number;
+  minZoom: number;
+  names: Record<string, string>;
+}
+
+const SEASON_META: Record<SeasonKey, { label: string; emoji: string }> = {
+  spring: { label: '春', emoji: '🌸' },
+  summer: { label: '夏', emoji: '☀️' },
+  autumn: { label: '秋', emoji: '🍁' },
+  winter: { label: '冬', emoji: '❄️' },
+};
+
+const ALL_SEASON_KEYS: SeasonKey[] = ['spring', 'summer', 'autumn', 'winter'];
+
+const SEASONAL_PHENOMENON_MASTER: SeasonNaturalTag[] = [
+  { id: 'sakura', label: '桜・お花見', emoji: '🌸', season: 'spring', keywords: ['桜', 'さくら', 'お花見', 'cherry blossom', 'sakura'] },
+  { id: 'flower_field', label: '花畑・ひまわり畑', emoji: '🌻', season: 'spring', keywords: ['花畑', 'ひまわり', 'チューリップ', 'flower', 'tulip', 'sunflower'] },
+  { id: 'fresh_greenery', label: '新緑', emoji: '🌿', season: 'spring', keywords: ['新緑', '若葉', '森林', 'greenery', 'fresh green'] },
+  { id: 'hotaru', label: '蛍（ほたる）', emoji: '✨', season: 'spring', keywords: ['蛍', 'ほたる', 'ホタル', 'firefly'] },
+  { id: 'beach', label: '海水浴場・ビーチ', emoji: '🏖️', season: 'summer', keywords: ['海水浴', 'ビーチ', '海', 'beach', 'coast', 'island'] },
+  { id: 'pool', label: 'プール', emoji: '🏊', season: 'summer', keywords: ['プール', 'pool', 'resort'] },
+  { id: 'diving', label: 'ダイビング', emoji: '🤿', season: 'summer', keywords: ['ダイビング', 'シュノーケル', 'diving', 'snorkel', 'coral'] },
+  { id: 'sunset', label: 'サンセット', emoji: '🌅', season: 'summer', keywords: ['サンセット', '夕日', '夕焼け', 'sunset', 'dusk'] },
+  { id: 'fireworks', label: '花火・夏祭り', emoji: '🎆', season: 'summer', keywords: ['花火', '夏祭り', '祭り', 'fireworks', 'festival'] },
+  { id: 'starry_sky', label: '星空', emoji: '🌌', season: 'summer', keywords: ['星空', '天の川', '星', 'starry', 'stargazing', 'milky way'] },
+  { id: 'koyo', label: '紅葉', emoji: '🍁', season: 'autumn', keywords: ['紅葉', 'もみじ', '秋葉', 'autumn leaves', 'fall foliage', 'maple'] },
+  { id: 'sea_of_clouds', label: '雲海・朝霧', emoji: '🌫️', season: 'autumn', keywords: ['雲海', '朝霧', '霧', 'sea of clouds', 'mist', 'fog'] },
+  { id: 'autumn_sunset', label: 'サンセット', emoji: '🌇', season: 'autumn', keywords: ['サンセット', '夕日', 'sunset'] },
+  { id: 'autumn_stars', label: '星空', emoji: '✨', season: 'autumn', keywords: ['星空', '星', 'stargazing'] },
+  { id: 'drift_ice', label: '流氷・氷河', emoji: '🧊', season: 'winter', keywords: ['流氷', '氷河', '氷', 'glacier', 'drift ice', 'ice'] },
+  { id: 'snowboard_ski', label: 'スノボー・スキー', emoji: '🏂', season: 'winter', keywords: ['スノボー', 'スキー', '雪山', 'ski', 'snowboard', 'snow'] },
+  { id: 'illumination', label: 'イルミネーション', emoji: '🎄', season: 'winter', keywords: ['イルミネーション', 'ライトアップ', 'illumination', 'lights'] },
+  { id: 'christmas_market', label: 'クリスマスマーケット', emoji: '🎅', season: 'winter', keywords: ['クリスマスマーケット', 'クリスマス', 'christmas market', 'christmas'] },
+  { id: 'aurora', label: 'オーロラ', emoji: '🌠', season: 'winter', keywords: ['オーロラ', 'aurora', 'northern lights'] },
+  { id: 'yukimi_onsen', label: '雪見温泉', emoji: '♨️', season: 'winter', keywords: ['雪見温泉', '温泉', 'onsen', 'hot spring'] },
+];
+
+const SOUTHERN_HEMISPHERE_COUNTRIES = new Set<string>([
+  'AU', 'NZ', 'FJ', 'PG', 'VU', 'WS', 'NC', 'PF', 'SB', 'TO', 'KI', 'TV',
+  'BR', 'AR', 'CL', 'PE', 'BO', 'PY', 'UY', 'EC',
+  'ZA', 'KE', 'TZ', 'MU', 'SC', 'MG', 'RW', 'UG', 'ZM', 'ZW', 'BW', 'NA', 'AO', 'MZ', 'CD', 'CG', 'KM', 'LS', 'MW', 'ST',
+  'ID', 'TL',
+]);
+
+const COUNTRY_SEASON_TAG_IDS: Record<string, Record<SeasonKey, string[]>> = {
+  JP: {
+    spring: ['sakura', 'flower_field', 'fresh_greenery', 'hotaru'],
+    summer: ['beach', 'pool', 'diving', 'sunset', 'fireworks', 'starry_sky'],
+    autumn: ['koyo', 'sea_of_clouds', 'autumn_sunset', 'autumn_stars'],
+    winter: ['snowboard_ski', 'illumination', 'christmas_market', 'yukimi_onsen', 'drift_ice'],
+  },
+  IS: {
+    spring: ['fresh_greenery', 'flower_field'],
+    summer: ['sunset', 'starry_sky', 'diving'],
+    autumn: ['sea_of_clouds', 'autumn_sunset', 'aurora'],
+    winter: ['aurora', 'drift_ice', 'snowboard_ski', 'yukimi_onsen'],
+  },
+  NO: {
+    spring: ['fresh_greenery', 'flower_field'],
+    summer: ['beach', 'sunset', 'diving', 'starry_sky'],
+    autumn: ['koyo', 'sea_of_clouds', 'aurora'],
+    winter: ['aurora', 'drift_ice', 'snowboard_ski', 'christmas_market'],
+  },
+  SE: {
+    spring: ['fresh_greenery', 'flower_field'],
+    summer: ['beach', 'sunset', 'starry_sky'],
+    autumn: ['koyo', 'sea_of_clouds', 'aurora'],
+    winter: ['aurora', 'drift_ice', 'snowboard_ski', 'christmas_market', 'illumination'],
+  },
+  FI: {
+    spring: ['fresh_greenery', 'flower_field'],
+    summer: ['beach', 'sunset', 'starry_sky'],
+    autumn: ['koyo', 'aurora'],
+    winter: ['aurora', 'drift_ice', 'snowboard_ski', 'christmas_market', 'yukimi_onsen'],
+  },
+  CA: {
+    spring: ['sakura', 'flower_field', 'fresh_greenery'],
+    summer: ['beach', 'sunset', 'fireworks', 'starry_sky'],
+    autumn: ['koyo', 'sea_of_clouds', 'aurora'],
+    winter: ['aurora', 'snowboard_ski', 'christmas_market', 'illumination'],
+  },
+  US: {
+    spring: ['sakura', 'flower_field', 'fresh_greenery'],
+    summer: ['beach', 'pool', 'diving', 'sunset', 'fireworks', 'starry_sky'],
+    autumn: ['koyo', 'sea_of_clouds', 'autumn_sunset'],
+    winter: ['aurora', 'snowboard_ski', 'christmas_market', 'illumination'],
+  },
+  DE: {
+    spring: ['flower_field', 'fresh_greenery'],
+    summer: ['beach', 'pool', 'sunset', 'fireworks'],
+    autumn: ['koyo', 'sea_of_clouds', 'autumn_sunset'],
+    winter: ['christmas_market', 'illumination', 'snowboard_ski'],
+  },
+  FR: {
+    spring: ['flower_field', 'fresh_greenery'],
+    summer: ['beach', 'flower_field', 'sunset', 'fireworks'],
+    autumn: ['koyo', 'autumn_sunset'],
+    winter: ['christmas_market', 'illumination', 'snowboard_ski'],
+  },
+  AU: {
+    spring: ['flower_field', 'fresh_greenery', 'beach'],
+    summer: ['beach', 'pool', 'diving', 'sunset', 'fireworks', 'starry_sky'],
+    autumn: ['koyo', 'autumn_sunset', 'autumn_stars'],
+    winter: ['snowboard_ski', 'illumination'],
+  },
+  NZ: {
+    spring: ['flower_field', 'fresh_greenery'],
+    summer: ['beach', 'diving', 'sunset', 'starry_sky'],
+    autumn: ['koyo', 'sea_of_clouds', 'autumn_stars'],
+    winter: ['snowboard_ski', 'drift_ice', 'aurora'],
+  },
+  KR: {
+    spring: ['sakura', 'flower_field', 'fresh_greenery'],
+    summer: ['beach', 'pool', 'sunset', 'fireworks', 'starry_sky'],
+    autumn: ['koyo', 'sea_of_clouds', 'autumn_sunset'],
+    winter: ['snowboard_ski', 'illumination', 'christmas_market'],
+  },
+  TW: {
+    spring: ['sakura', 'flower_field', 'fresh_greenery'],
+    summer: ['beach', 'pool', 'diving', 'sunset', 'fireworks', 'starry_sky'],
+    autumn: ['koyo', 'sea_of_clouds', 'autumn_sunset'],
+    winter: ['yukimi_onsen', 'illumination', 'christmas_market'],
+  },
+  TH: {
+    spring: ['pool', 'diving', 'sunset'],
+    summer: ['beach', 'pool', 'diving', 'sunset', 'starry_sky'],
+    autumn: ['sea_of_clouds', 'autumn_sunset'],
+    winter: ['sunset', 'starry_sky', 'illumination'],
+  },
+};
+
+function getSeasonFromMonth(month: number, countryCode: string): SeasonKey {
+  const isSouthern = SOUTHERN_HEMISPHERE_COUNTRIES.has(countryCode);
+  let northernSeason: SeasonKey;
+  if (month >= 3 && month <= 5) northernSeason = 'spring';
+  else if (month >= 6 && month <= 8) northernSeason = 'summer';
+  else if (month >= 9 && month <= 11) northernSeason = 'autumn';
+  else northernSeason = 'winter';
+
+  if (!isSouthern) return northernSeason;
+  const flipMap: Record<SeasonKey, SeasonKey> = {
+    spring: 'autumn',
+    summer: 'winter',
+    autumn: 'spring',
+    winter: 'summer',
+  };
+  return flipMap[northernSeason];
+}
+
+function getTagsForCountryAndSeason(countryCode: string, season: SeasonKey): SeasonNaturalTag[] {
+  const specificIds = COUNTRY_SEASON_TAG_IDS[countryCode]?.[season];
+  let sourceList: SeasonNaturalTag[];
+
+  if (specificIds && specificIds.length > 0) {
+    sourceList = specificIds
+      .map((id) => SEASONAL_PHENOMENON_MASTER.find((m) => m.id === id))
+      .filter((m): m is SeasonNaturalTag => Boolean(m));
+  } else {
+    sourceList = SEASONAL_PHENOMENON_MASTER.filter((item) => item.season === season);
+  }
+
+  const seen = new Set<string>();
+  const combined: SeasonNaturalTag[] = [];
+  sourceList.forEach((tag) => {
+    if (!seen.has(tag.id)) {
+      seen.add(tag.id);
+      combined.push(tag);
+    }
+  });
+  return combined;
+}
+
+function inferSpotSeasonalTags(spot: Spot): string[] {
+  if (spot.seasonalTags && spot.seasonalTags.length > 0) {
+    return spot.seasonalTags;
+  }
+  const haystack = `${spot.title || ''} ${spot.description || ''} ${(spot.tags || []).join(' ')}`.toLowerCase();
+  const matched: string[] = [];
+  SEASONAL_PHENOMENON_MASTER.forEach((item) => {
+    const hit = item.keywords.some((kw) => haystack.includes(kw.toLowerCase())) || haystack.includes(item.label.toLowerCase());
+    if (hit && !matched.includes(item.label)) {
+      matched.push(item.label);
+    }
+  });
+  return matched;
+}
+
+function computePriorityScore(
+  spot: Spot,
+  currentSeason?: SeasonKey,
+  baseCountryCode?: string,
+  isViewModeActive = false
+): number {
+  const likesScore = Number(spot.savedCount || 0) * 100;
+  const numericMatch = String(spot.id || '').match(/(\d{10,})/);
+  const ts = numericMatch ? Number(numericMatch[1]) : 1760000000000;
+  const recencyScore = Math.max(0, (ts - 1700000000000) / 10000000);
+  const isSameCountry = Boolean(baseCountryCode && spot.countryCode === baseCountryCode);
+  const isSameSeason = Boolean(currentSeason && spot.season === currentSeason);
+
+  let seasonBoost = 0;
+  if (isViewModeActive) {
+    if (isSameCountry && isSameSeason) seasonBoost = 220;
+    else if (isSameSeason) seasonBoost = 90;
+    else if (isSameCountry) seasonBoost = 50;
+  } else {
+    if (isSameCountry && isSameSeason) seasonBoost = 80;
+    else if (isSameSeason) seasonBoost = 25;
+  }
+
+  return likesScore + recencyScore + seasonBoost;
+}
+
+const MAJOR_COUNTRY_LABEL_CODES = [
+  'RU', 'CA', 'US', 'CN', 'BR', 'AU', 'IN', 'AR', 'KZ', 'DZ',
+  'MX', 'ID', 'LY', 'IR', 'MN', 'PE', 'SA', 'SD', 'CD', 'ZA',
+  'JP', 'KR', 'TW', 'TH', 'VN', 'MY', 'PH', 'FR', 'ES', 'IT',
+  'GB', 'DE', 'UA', 'SE', 'NO', 'FI', 'NZ', 'EG', 'TR', 'SG'
+];
+
+function getCountryFontSizePx(countryCode: string): number {
+  const areaSqKm: Record<string, number> = {
+    RU: 17098242, CA: 9984670, US: 9833517, CN: 9596961, BR: 8515767,
+    AU: 7692024, IN: 3287263, AR: 2780400, KZ: 2724900, DZ: 2381741,
+    CD: 2344858, SA: 2149690, MX: 1964375, ID: 1904569, LY: 1759540,
+    IR: 1648195, MN: 1564116, PE: 1285216, ZA: 1221037, EG: 1002450,
+    TR: 783562, UA: 603550, FR: 551695, TH: 513120, ES: 505992,
+    SE: 450295, NO: 385207, JP: 377975, DE: 357114, FI: 338424,
+    VN: 331212, MY: 330803, IT: 301340, PH: 300000, NZ: 268838,
+    GB: 242495, KR: 100210, TW: 36193, SG: 734,
+  };
+  const area = areaSqKm[countryCode] || 150000;
+  if (area >= 7000000) return 18;
+  if (area >= 2000000) return 16;
+  if (area >= 900000) return 14.5;
+  if (area >= 300000) return 13.5;
+  if (area >= 100000) return 12.5;
+  return 11.5;
+}
+
+const LOCALIZED_PLACE_LABELS: LocalizedPlaceLabel[] = [
+  { id: 'hokkaido', lat: 43.4, lon: 142.4, minZoom: 6, names: { ja: '北海道', en: 'Hokkaido', ko: '홋카이도', zh: '北海道', zh_tw: '北海道' } },
+  { id: 'sapporo', lat: 43.0618, lon: 141.3545, minZoom: 8, names: { ja: '札幌', en: 'Sapporo', ko: '삿포로', zh: '札幌', zh_tw: '札幌' } },
+  { id: 'tokyo', lat: 35.68, lon: 139.76, minZoom: 6, names: { ja: '東京都', en: 'Tokyo', ko: '도쿄', zh: '东京', zh_tw: '東京' } },
+  { id: 'kyoto', lat: 35.02, lon: 135.75, minZoom: 7, names: { ja: '京都府', en: 'Kyoto', ko: '교토', zh: '京都', zh_tw: '京都' } },
+  { id: 'osaka', lat: 34.68, lon: 135.50, minZoom: 7, names: { ja: '大阪府', en: 'Osaka', ko: '오사카', zh: '大阪', zh_tw: '大阪' } },
+  { id: 'fukuoka', lat: 33.59, lon: 130.40, minZoom: 7, names: { ja: '福岡県', en: 'Fukuoka', ko: '후쿠오카', zh: '福冈', zh_tw: '福岡' } },
+  { id: 'okinawa', lat: 26.33, lon: 127.80, minZoom: 7, names: { ja: '沖縄県・那覇', en: 'Okinawa / Naha', ko: '오키나와・나하', zh: '冲绳・那霸', zh_tw: '沖繩・那霸' } },
+  { id: 'seoul', lat: 37.5665, lon: 126.9780, minZoom: 6, names: { ja: 'ソウル', en: 'Seoul', ko: '서울', zh: '首尔', zh_tw: '首爾' } },
+  { id: 'taipei', lat: 25.0330, lon: 121.5654, minZoom: 7, names: { ja: '台北', en: 'Taipei', ko: '타이베이', zh: '台北', zh_tw: '臺北' } },
+  { id: 'bangkok', lat: 13.7563, lon: 100.5018, minZoom: 6, names: { ja: 'バンコク', en: 'Bangkok', ko: '방콕', zh: '曼谷', zh_tw: '曼谷' } },
+  { id: 'london', lat: 51.5072, lon: -0.1276, minZoom: 6, names: { ja: 'ロンドン', en: 'London', ko: '런던', zh: '伦敦', zh_tw: '倫敦' } },
+  { id: 'paris', lat: 48.8566, lon: 2.3522, minZoom: 6, names: { ja: 'パリ', en: 'Paris', ko: '파리', zh: '巴黎', zh_tw: '巴黎' } },
+  { id: 'newyork', lat: 40.7128, lon: -74.0060, minZoom: 6, names: { ja: 'ニューヨーク', en: 'New York', ko: '뉴욕', zh: '纽约', zh_tw: '紐約' } },
+  { id: 'sydney', lat: -33.8688, lon: 151.2093, minZoom: 6, names: { ja: 'シドニー', en: 'Sydney', ko: '시드니', zh: '悉尼', zh_tw: '雪梨' } },
+];
+
+const NG_PATTERNS = [
+  '死ね', 'しね', '死んで', 'しんで', '死にたい', 'しにたい', '死ぬ', 'しぬ', '殺す', 'ころす', '殺して', 'ころして',
+  '殺してやる', 'ぶっ殺す', 'ぶっころす', '消えろ', 'きえろ', '消えたい', 'きえたい', '消え失せろ', 'くたばれ',
+  '自殺', 'じさつ', '自傷', 'じしょう', '飛び降り', 'とびおり', 'リストカット', 'りすかっと', 'リスカ', '首吊り', 'くびつり',
+  '練炭', 'れんたん', 'オーバードーズ', 'おーばーどーず', 'OD', '薬物乱用', '自死', '遺書', 'いしょ', '殺意',
+  'バカ', 'ばか', '馬鹿', 'アホ', 'あほ', '阿呆', 'クズ', 'くず', 'カス', 'かす', 'ゴミ', 'ごみ', 'クソ', 'くそ',
+  'うざい', 'きもい', 'きしょい', 'きもちわるい', 'ブス', 'ぶす', 'デブ', 'でぶ', 'ブサイク', 'チビ', 'ハゲ',
+  '池沼', '知的障害', 'ガイジ', 'きちがい', '気狂い', '障害者', 'かたわ', 'めくら', 'つんぼ', 'おし', '精神異常',
+  '殴る', 'なぐる', '蹴る', 'ける', '刺す', 'さす', '暴力', '暴行', '脅迫', 'ゆすり', 'たかり', 'いじめ', 'いじめる',
+  '嫌がらせ', 'いやがらせ', 'ストーカー', '晒す', 'さらす', '炎上させ', '殺害予告', '爆破予告', 'テロ', '放火',
+  '差別', 'さべつ', 'ヘイト', 'ホモ', 'ほも', 'オカマ', 'おかま', 'レズ', 'ゲイ', 'トランス', '人種差別',
+  '中国人差別', '韓国人差別', '外国人差別', '黒人差別', '白人差別', '在日', 'チョン', 'チャンコロ', 'シナ人', 'アメ公',
+  'セックス', 'せっくす', 'エロ', 'えろ', 'ポルノ', 'ぽるの', 'ちんこ', 'まんこ', 'おっぱい', 'オナニー', 'おなにー',
+  'フェラ', 'クンニ', '中出し', '無修正', 'ハメ撮り', 'レイプ', 'れいぷ', '強姦', '痴漢', '盗撮', '売春', 'ばいしゅん',
+  '買春', '援交', 'えんこう', 'パパ活', 'ママ活', '児童ポルノ', 'ロリコン', 'ショタコン', '未成年淫行', 'わいせつ',
+  'ヌード', '裸体', '性器', '勃起', '射精', '潮吹き', '風俗', 'ソープ', 'デリヘル', 'キャバクラ', 'ガールズバー',
+  'ドラッグ', 'どらっぐ', '覚醒剤', '覚せい剤', 'シャブ', 'しゃぶ', '大麻', 'たいま', 'マリファナ', 'コカイン',
+  'ヘロイン', 'MDMA', 'LSD', '違法薬物', '麻薬', '銃器', '拳銃', '爆弾', '火薬', '毒物', '猛毒', '違法',
+  '詐欺', 'さぎ', 'フィッシング', 'マネーロンダリング', 'マルチ', 'ねずみ講', '情報商材', '副業紹介', '稼げる',
+  '月収100万', '現金配布', 'ギャンブル', 'オンラインカジノ', '裏垢', 'DMください', 'DM下さい', 'LINE追加', 'ライン追加',
+  'カカオ', 'telegram', 'テレグラム', 'discord', 'ディスコード', '招待コード', '勧誘', '投資案件', '儲かる',
+  'fuck', 'shit', 'bitch', 'asshole', 'idiot', 'stupid', 'moron', 'cunt', 'dick', 'pussy', 'whore', 'slut', 'cock',
+  'porn', 'xxx', 'nigger', 'nigga', 'faggot', 'retard', 'suicide', 'selfharm', 'self-harm', 'kill yourself', 'kys',
+  'rape', 'cocaine', 'heroin', 'meth', 'nazi', 'hitler', 'bastard', 'suck', 'scam', 'dm me', 'onlyfans', 'escort',
+  'terror', 'bomb', 'murder', 'pedo', 'paedo', 'molest',
+  '시발', '씨발', '새끼', '개새끼', '병신', '지랄', '미친', '죽여', '죽어', '꺼져', '창녀', '호구', '쓰레기', '자살', '마약', '성매매',
+  '操', '傻逼', '去死', '混蛋', '废物', '滚', '贱人', '妓女', '白痴', '毒品', '自杀', '约炮', '色情', '赌博', '诈骗',
+];
+
+const RESERVED_USERNAMES = [
+  'admin', 'administrator', 'support', 'moderator', 'mod', 'official', 'wap', 'wap公式', '運営', '公式', 'system', 'root', 'null', 'undefined'
+];
+
+const URL_SPAM_REGEX = /(https?:\/\/|www\.|t\.me\/|bit\.ly\/|tinyurl\.com\/|line\.me\/|instagram\.com\/|x\.com\/|twitter\.com\/|tiktok\.com\/@|\b\d{1,3}(?:\.\d{1,3}){3}\b|[a-z0-9-]+\.(com|net|org|jp|co|xyz|top|info|biz|ru|cn|tk|link|click|gg|io|me|tv|app|ly)\b)/i;
+const PHONE_OR_EMAIL_REGEX = /(\b0\d{1,3}[-ー\s]?\d{2,4}[-ー\s]?\d{3,4}\b|\b\+\d{1,3}[-ー\s]?\d{2,4}[-ー\s]?\d{3,4}\b|[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,})/i;
+const REPEATED_CHAR_SPAM_REGEX = /(.)\1{4,}/;
+
+const POST_COOLDOWN_MS = 15000;
+const COMMENT_COOLDOWN_MS = 5000;
+const AUTO_HIDE_REPORT_THRESHOLD = 3;
+
+function normalizeForStrictFilter(text: string): string {
+  return text
+    .toLowerCase()
+    .normalize('NFKC')
+    .replace(/[\s\u3000\-_・.。、,!！?？/\\|+*~^"'`@#$%^&()[\]{}<>:;＝｜／＼＊・。、]/g, '')
+    .replace(/(.)\1{1,}/g, '$1');
+}
+
+function checkSpamAndInappropriateContent(text: string): { isViolating: boolean; reason: string } {
+  if (!text) return { isViolating: false, reason: '' };
+  const trimmed = text.trim();
+
+  if (URL_SPAM_REGEX.test(trimmed)) {
+    return {
+      isViolating: true,
+      reason: '⚠️ 審査・スパム対策のため、URL・外部リンク・SNS誘導の投稿は禁止されています。',
+    };
+  }
+
+  if (PHONE_OR_EMAIL_REGEX.test(trimmed)) {
+    return {
+      isViolating: true,
+      reason: '⚠️ 個人情報保護のため、電話番号やメールアドレスの記載は禁止されています。',
+    };
+  }
+
+  if (REPEATED_CHAR_SPAM_REGEX.test(trimmed)) {
+    return {
+      isViolating: true,
+      reason: '⚠️ 同じ文字の極端な連続入力はスパムとみなされるため送信できません。',
+    };
+  }
+
+  const rawLower = trimmed.toLowerCase().normalize('NFKC');
+  const normalized = normalizeForStrictFilter(trimmed);
+
+  for (const word of NG_PATTERNS) {
+    const target = word.toLowerCase().normalize('NFKC');
+    const normalizedTarget = normalizeForStrictFilter(word);
+    if (
+      rawLower.includes(target) ||
+      normalized.includes(target) ||
+      (normalizedTarget.length >= 2 && normalized.includes(normalizedTarget))
+    ) {
+      return {
+        isViolating: true,
+        reason: '⚠️ 安全基準（Apple審査ガイドライン）に反する不適切な表現が含まれているため送信できません。',
+      };
+    }
+  }
+
+  return { isViolating: false, reason: '' };
+}
+
+function validateUniqueUserName(
+  candidateName: string,
+  existingSpots: Spot[],
+  existingFriends: FriendUser[],
+  myOwnerIds: Set<string>,
+  remoteTakenUserNames?: Set<string>,
+  myFriendCode?: string
+): { ok: boolean; reason: string; normalizedName: string } {
+  const trimmed = candidateName.trim().normalize('NFKC');
+  const formatCheck = validateUsernameFormat(trimmed);
+  if (!formatCheck.ok) {
+    return {
+      ok: false,
+      reason: formatCheck.reason,
+      normalizedName: trimmed,
+    };
+  }
+
+  const contentCheck = checkSpamAndInappropriateContent(trimmed);
+  if (contentCheck.isViolating) {
+    return {
+      ok: false,
+      reason: contentCheck.reason,
+      normalizedName: trimmed,
+    };
+  }
+
+  const lowerTrimmed = trimmed.toLowerCase();
+  if (RESERVED_USERNAMES.some((res) => lowerTrimmed === res || lowerTrimmed === `${res}公式`)) {
+    return {
+      ok: false,
+      reason: '⚠️ このユーザー名は予約語のため使用できません。別の名前を入力してください。',
+      normalizedName: trimmed,
+    };
+  }
+
+  const takenNames = new Set<string>();
+  existingSpots.forEach((s) => {
+    if (!myOwnerIds.has(s.userId) && s.userName) {
+      takenNames.add(s.userName.trim().normalize('NFKC').toLowerCase());
+    }
+  });
+  existingFriends.forEach((f) => {
+    const isSelfRow =
+      (f.userId && myOwnerIds.has(f.userId)) ||
+      (myFriendCode && normalizeFriendCode(f.friendCode) === normalizeFriendCode(myFriendCode));
+    if (!isSelfRow) {
+      if (f.userName) {
+        takenNames.add(f.userName.trim().normalize('NFKC').toLowerCase());
+      }
+      if (f.name) {
+        takenNames.add(f.name.trim().normalize('NFKC').toLowerCase());
+      }
+    }
+  });
+  if (remoteTakenUserNames) {
+    remoteTakenUserNames.forEach((n) => {
+      if (n) takenNames.add(n.trim().normalize('NFKC').toLowerCase());
+    });
+  }
+
+  if (takenNames.has(lowerTrimmed)) {
+    return {
+      ok: false,
+      reason: `⚠️ 「${trimmed}」は既に他のユーザーが使用しています。被らない別のユーザー名を入力してください。`,
+      normalizedName: trimmed,
+    };
+  }
+
+  return { ok: true, reason: '', normalizedName: trimmed };
+}
+
+function getUserTitle(count: number, lang: string) {
+  if (lang !== 'ja') {
+    if (count >= 100) return { title: '👑 Master of 100 Views', color: '#eab308' };
+    if (count >= 50) return { title: '🏔️ Explorer of 50 Views', color: '#8b5cf6' };
+    if (count >= 10) return { title: '🎒 Traveler of 10 Views', color: '#38bdf8' };
+    if (count >= 1) return { title: '🌱 Apprentice Explorer', color: '#22c55e' };
+    return { title: '🐣 Travel Beginner', color: '#94a3b8' };
+  }
+  if (count >= 100) return { title: '👑 百景の覇者', color: '#eab308' };
+  if (count >= 50) return { title: '🏔️ 五十景の開拓者', color: '#8b5cf6' };
+  if (count >= 10) return { title: '🎒 十景のトラベラー', color: '#38bdf8' };
+  if (count >= 1) return { title: '🌱 見習い探検家', color: '#22c55e' };
+  return { title: '🐣 旅のビギナー', color: '#94a3b8' };
+}
+
+export const LANGUAGES: Record<string, { name: string; nativeName: string; flag: string }> = {
+  ja: { name: 'Japanese', nativeName: '日本語', flag: '🇯🇵' },
+  en: { name: 'English', nativeName: 'English', flag: '🇬🇧' },
+  ko: { name: 'Korean', nativeName: '한국어', flag: '🇰🇷' },
+  zh: { name: 'Chinese (Simplified)', nativeName: '简体中文', flag: '🇨🇳' },
+  zh_tw: { name: 'Chinese (Traditional)', nativeName: '繁體中文', flag: '🇹🇼' },
+  es: { name: 'Spanish', nativeName: 'Español', flag: '🇪🇸' },
+  fr: { name: 'French', nativeName: 'Français', flag: '🇫🇷' },
+  de: { name: 'German', nativeName: 'Deutsch', flag: '🇩🇪' },
+  pt: { name: 'Portuguese', nativeName: 'Português', flag: '🇧🇷' },
+  it: { name: 'Italian', nativeName: 'Italiano', flag: '🇮🇹' },
+  ru: { name: 'Russian', nativeName: 'Русский', flag: '🇷🇺' },
+  ar: { name: 'Arabic', nativeName: 'العربية', flag: '🇸🇦' },
+  hi: { name: 'Hindi', nativeName: 'हिन्दी', flag: '🇮🇳' },
+  th: { name: 'Thai', nativeName: 'ไทย', flag: '🇹🇭' },
+  vi: { name: 'Vietnamese', nativeName: 'Tiếng Việt', flag: '🇻🇳' },
+  id: { name: 'Indonesian', nativeName: 'Bahasa Indonesia', flag: '🇮🇩' },
+  ms: { name: 'Malay', nativeName: 'Bahasa Melayu', flag: '🇲🇾' },
+  tl: { name: 'Filipino', nativeName: 'Tagalog', flag: '🇵🇭' },
+  tr: { name: 'Turkish', nativeName: 'Türkçe', flag: '🇹🇷' },
+  nl: { name: 'Dutch', nativeName: 'Nederlands', flag: '🇳🇱' },
+  pl: { name: 'Polish', nativeName: 'Polski', flag: '🇵🇱' },
+  sv: { name: 'Swedish', nativeName: 'Svenska', flag: '🇸🇪' },
+  uk: { name: 'Ukrainian', nativeName: 'Українська', flag: '🇺🇦' }
+};
+
+function buildDictionaryForLang(langCode: string): Record<string, string> {
+  const jaDict: Record<string, string> = {
+    step1Title: 'Step 1: 表示言語を選択',
+    step1Desc: '世界中の人々が使えるよう、お好みの言語を選択してください。',
+    step2Title: 'Step 2: ベースの国（初期マップ）を選択',
+    step2Desc: 'マップの初期表示位置となるメインの国を選んでください（全196カ国対応・地域別）。',
+    step3Title: 'Step 3: 基本情報（プロフィール作成）',
+    step3TitleEula: 'Step 4: 利用規約 & 位置情報ポリシーの確認',
+    next: '次へ進む',
+    back: '戻る',
+    startApp: '🚀 wap をはじめる',
+    eulaAgree: '利用規約および位置情報の利用方針に同意する（必須）',
+    map: 'マップ',
+    feed: 'タイムライン',
+    ranking: 'ランキング',
+    profile: 'マイページ',
+    addMedia: '写真 / 動画を追加',
+    addPhoto: '写真を追加',
+    addVideo: '動画を追加',
+    exportMap: 'マップ保存',
+    filterBtn: 'ピンを絞り込む',
+    selectedModesLabel: '選択中のモード',
+    clearModesBtn: 'クリア',
+    view: '景色',
+    gourmet: 'グルメ',
+    rain: '雨の日',
+    cafe: 'カフェ',
+    onsen: '温泉',
+    shopping: 'ショッピング',
+    cottage_villa: 'コテージ・ヴィラ',
+    sauna: 'サウナ',
+    inn: '宿',
+    petOk: 'ペットOK',
+    parkingOk: '駐車場あり',
+    savedOnlyFilter: '保存済み',
+    myMap: 'マイマップ',
+    friends: 'フレンド',
+    world: 'ワールド',
+    openGoogleMaps: '🧭 Googleマップで経路案内',
+    visited: '訪問国',
+    posts: '投稿',
+    savesLabel: 'Saves',
+    searchPlaceholder: '🔍 地域・都市・#タグを検索（例: 京都、#絶景）',
+    timelineSearchPlaceholder: '🔍 タグやワードで検索（例: #絶景, 東京）',
+    countrySearchPlaceholder: '🔍 国名で検索（例: 日本、フランス）',
+    settings: '⚙️ 設定メニュー',
+    notifSettingLabel: '✉️ 通知設定（いいね・コメント・ランクイン・申請・メンション・通報）',
+    notifSettingDesc: 'フリックボタンで通知のオン/オフを切り替え',
+    deviceBannerLabel: '📲 携帯・端末バナー通知',
+    deviceBannerDesc: 'アプリを開いていない時も携帯に通知を表示',
+    transferMenuBtn: '🔄 データ引き継ぎ（機種変更・削除時のバックアップ/復元）',
+    editProfileBtn: '✏️ プロフィール編集',
+    userNameLabel: 'ユーザー名（アルファベット・._のみ・2〜30文字・14日間で2回まで変更可）',
+    nicknameLabel: 'ニックネーム（表示用・1〜20文字）',
+    bioLabel: '自己紹介',
+    saveProfileBtn: '保存する',
+    langSetting: '🌐 表示言語 (Language)',
+    mapColorSetting: '🎨 マップの色',
+    mapColorWhite: '⬜ ホワイト',
+    mapColorDark: '⬛ ダーク',
+    mapColorBase: '🌿 ナチュラル',
+    baseCountrySetting: '📍 ベースの国 (初期マップ)',
+    blockListTitle: '🚫 ブロック中ユーザー管理',
+    eulaTitle: '📜 利用規約 (EULA)',
+    guideTitle: '📖 アプリの操作説明',
+    translate: '🌐 翻訳する',
+    close: '閉じる',
+    tabPosts: '📸 投稿',
+    tabTimeline: '📅 ログ',
+    tabSaved: '❤️ 保存',
+    tabBadges: '🏅 バッジ',
+    tabFriends: '👥 フレンド',
+    reportSpot: '🚨 通報する',
+    blockUser: '🚫 ブロックする',
+    supportContactBtn: '✉️ サポート・お問い合わせ（メールを送る）',
+    scopeWorld: '🌎 ワールド',
+    scopeFriends: '👥 フレンド',
+    scopeMy: '📍 マイマップ',
+    deleteAccountBtn: '⚠️ アカウントを削除（退会する）',
+    commentPlaceholder: '💬 コメントを入力...',
+    inlineCommentPlaceholder: '💬 タイムラインからコメント...',
+    modalCommentPlaceholder: '💬 すてきなコメントを書く...',
+    commentSend: '送信',
+    myQrCode: '📱 自分のQRコード',
+    scanQrCode: '📷 QRコードをスキャン',
+    retryBtn: '🔄 再試行する',
+    eulaFullText: `【wap 利用規約および位置情報ポリシー（Apple審査対応・ゼロトレランス版）】
+
+第1条（目的および同意・ゼロトレランス方針）
+本規約は、マップ共有アプリ「wap」の利用条件を定めるものです。当サービスは暴言、ハラスメント、差別、性的・露骨な表現、自傷・暴力、違法薬物、詐欺、外部URL/SNS誘導スパム、個人情報晒しなどの不適切コンテンツに対してゼロトレランス（一切容認しない）方針を採用しています。違反が確認された場合、事前の通知なく投稿削除、機能制限、またはアカウント停止措置を行います。
+
+第2条（位置情報の取得・利用について・パーミッション目的）
+1. 当サービスは、ユーザーがマップ画面の「現在地ボタン（🎯）」をタップした際、または写真EXIF/地名検索・距離表示を利用する際に、位置情報を一時的に取得します。
+2. 取得した位置情報（iOS: NSLocationWhenInUseUsageDescription）は、「${IOS_INFO_PLIST_DESCRIPTIONS.NSLocationWhenInUseUsageDescription}」にのみ使用されます。
+3. カメラ・写真ライブラリ（iOS: NSCameraUsageDescription / NSPhotoLibraryUsageDescription）は、写真・動画の撮影や選択、QRコード読み取り・フレンド追加のために利用され、ユーザーの明示的な許可なしにバックグラウンドでの位置情報追跡や第三者への販売・提供を行うことはありません。
+
+第3条（コンテンツの安全性・通報・ブロック・アカウント削除）
+1. ユーザー名の一意性およびNGワード・URL/連絡先・連続投稿制限により安全なコミュニティを維持します。
+2. 各投稿や個別コメント、タイムライン・詳細画面には理由選択式の「通報」機能および悪質ユーザーの「ブロック（🚫）」機能、設定画面からの「アカウント削除（退会）」機能、ならびにお問い合わせ窓口（wap.support.official@gmail.com）を完備しています。`,
+    guideFullText: `📖【wap（ワップ）かんたん操作ガイド（小学生でもわかる！）】
+
+★ wapってどんなアプリ？
+地図の上に「写真」や「動画」のピンを置いて、世界中の旅の思い出やおすすめスポットを共有できる地図アプリだよ！
+
+━━━━━━━━━━━━━━━━━━━━
+1. 🗺️ マップ（地図）のつかいかた
+━━━━━━━━━━━━━━━━━━━━
+・画面を指でなぞって地図を動かせるよ。
+・1つの画面には「いいね数＋新着順＋今の季節」で人気の高い上位20個が写真ピンで大きく表示され、それ以外は小さなドットで表示されるから地図が見やすいよ！
+・ピンをタップするとそのピンがいちばん前に大きく表示されて、まわりのピンは半透明になるよ。もう一度タップすると投稿の詳細が開くよ！
+・複数固まっているピンを押すと投稿一覧が開くよ！
+・右下のボタン：
+  🎯＝いまいる場所にとぶよ
+  🪟＝地図を少しひろく見るよ
+  💾＝いま見ている地図を画像として保存できるよ
+
+━━━━━━━━━━━━━━━━━━━━
+2. 🔎 ピンのしぼりこみ・さがしかた
+━━━━━━━━━━━━━━━━━━━━
+・上の検索バーに「京都」や「#絶景」と入れると、場所やハッシュタグでさがせるよ。
+・左の「ピンを絞り込む」ボタンから、9つのジャンルや「🐕 ペットOK」「🅿️ 駐車場あり」「❤️ 保存済み」、さらに「今いる季節」に自動であわせた旬のタグでしぼりこめるよ！
+
+━━━━━━━━━━━━━━━━━━━━
+3. 📷＋ 写真・動画のとうこう方法
+━━━━━━━━━━━━━━━━━━━━
+・左下の「📷＋ 写真 / 動画を追加」ボタンを押すと、「📷 写真を選ぶ」「🎬 動画を選ぶ」を分けて選べるよ！
+・写真は指で動かしたり「＋」「－」ボタンで大きさや位置をちょうせいできるよ。
+
+━━━━━━━━━━━━━━━━━━━━
+4. 🗓️ タイムライン＆🏆 ランキング（100位まで）
+━━━━━━━━━━━━━━━━━━━━
+・タイムラインでは、写真や動画をたてスワイプで次々と見られるよ。
+・ランキングは100位まで見られて、1位・2位・3位とトップ10は特別な色で表示されるよ。自分の投稿がランクインすると通知が届くよ！
+
+━━━━━━━━━━━━━━━━━━━━
+5. 👤 マイページ＆👥 フレンド＆⚙️ せってい
+━━━━━━━━━━━━━━━━━━━━
+・マイページでは、自分の投稿・📅 ログカレンダー・❤️ 保存・🏅 バッジ・👥 フレンドが見られるよ。
+・ユーザー名はアルファベット・.（ドット）・_（アンダーバー）のみ30文字までで、14日間に2回まで変更できるよ。
+・左上の「☰」から、言語・マップの色・通知のフリック切り替え・データ引き継ぎ・アカウント削除ができるよ。`
+  };
+
+  if (langCode === 'ja') return jaDict;
+  return { ...jaDict };
+}
+
+const RAW_WORLD_COUNTRIES: [string, string, string, string, number, number, number][] = [
+  ['JP', '日本', 'Japan', '🌏 東アジア', 36.2048, 138.2529, 5],
+  ['KR', '韓国', 'South Korea', '🌏 東アジア', 35.9078, 127.7669, 7],
+  ['KP', '北朝鮮', 'North Korea', '🌏 東アジア', 40.3399, 127.5101, 6],
+  ['CN', '中国', 'China', '🌏 東アジア', 35.8617, 104.1954, 4],
+  ['TW', '台湾', 'Taiwan', '🌏 東アジア', 23.6978, 120.9605, 7],
+  ['MN', 'モンゴル', 'Mongolia', '🌏 東アジア', 46.8625, 103.8467, 5],
+  ['HK', '香港', 'Hong Kong', '🌏 東アジア', 22.3193, 114.1694, 11],
+  ['TH', 'タイ', 'Thailand', '🌴 東南アジア', 15.8700, 100.9925, 6],
+  ['VN', 'ベトナム', 'Vietnam', '🌴 東南アジア', 14.0583, 108.2772, 6],
+  ['SG', 'シンガポール', 'Singapore', '🌴 東南アジア', 1.3521, 103.8198, 11],
+  ['MY', 'マレーシア', 'Malaysia', '🌴 東南アジア', 4.2105, 101.9758, 6],
+  ['ID', 'インドネシア', 'Indonesia', '🌴 東南アジア', -0.7893, 113.9213, 5],
+  ['PH', 'フィリピン', 'Philippines', '🌴 東南アジア', 12.8797, 121.7740, 6],
+  ['KH', 'カンボジア', 'Cambodia', '🌴 東南アジア', 12.5657, 104.9910, 7],
+  ['LA', 'ラオス', 'Laos', '🌴 東南アジア', 19.8563, 102.4955, 6],
+  ['MM', 'ミャンマー', 'Myanmar', '🌴 東南アジア', 21.9162, 95.9560, 6],
+  ['BN', 'ブルネイ', 'Brunei', '🌴 東南アジア', 4.5353, 114.7277, 9],
+  ['TL', '東ティモール', 'Timor-Leste', '🌴 東南アジア', -8.8742, 125.7275, 8],
+  ['IN', 'インド', 'India', '🕌 南アジア・中東', 20.5937, 78.9629, 5],
+  ['NP', 'ネパール', 'Nepal', '🕌 南アジア・中東', 28.3949, 84.1240, 7],
+  ['LK', 'スリランカ', 'Sri Lanka', '🕌 南アジア・中東', 7.8731, 80.7718, 7],
+  ['MV', 'モルディブ', 'Maldives', '🕌 南アジア・中東', 3.2028, 73.2207, 7],
+  ['BT', 'ブータン', 'Bhutan', '🕌 南アジア・中東', 27.5142, 90.4336, 8],
+  ['BD', 'バングラデシュ', 'Bangladesh', '🕌 南アジア・中東', 23.6850, 90.3563, 7],
+  ['PK', 'パキスタン', 'Pakistan', '🕌 南アジア・中東', 30.3753, 69.3451, 5],
+  ['AF', 'アフガニスタン', 'Afghanistan', '🕌 南アジア・中東', 33.9391, 67.7100, 6],
+  ['KZ', 'カザフスタン', 'Kazakhstan', '🕌 南アジア・中東', 48.0196, 66.9237, 4],
+  ['UZ', 'ウズベキスタン', 'Uzbekistan', '🕌 南アジア・中東', 41.3775, 64.5853, 6],
+  ['KG', 'キルギス', 'Kyrgyzstan', '🕌 南アジア・中東', 41.2044, 74.7661, 7],
+  ['TJ', 'タジキスタン', 'Tajikistan', '🕌 南アジア・中東', 38.8610, 71.2761, 7],
+  ['TM', 'トルクメニスタン', 'Turkmenistan', '🕌 南アジア・中東', 38.9697, 59.5563, 6],
+  ['AE', 'UAE（アラブ首長国連邦）', 'United Arab Emirates', '🕌 南アジア・中東', 23.4241, 53.8478, 7],
+  ['SA', 'サウジアラビア', 'Saudi Arabia', '🕌 南アジア・中東', 23.8859, 45.0792, 5],
+  ['QA', 'カタール', 'Qatar', '🕌 南アジア・中東', 25.3548, 51.1839, 9],
+  ['TR', 'トルコ', 'Turkey', '🕌 南アジア・中東', 38.9637, 35.2433, 6],
+  ['IL', 'イスラエル', 'Israel', '🕌 南アジア・中東', 31.0461, 34.8516, 7],
+  ['JO', 'ヨルダン', 'Jordan', '🕌 南アジア・中東', 30.5852, 36.2384, 7],
+  ['OM', 'オマーン', 'Oman', '🕌 南アジア・中東', 21.4735, 55.9754, 6],
+  ['KW', 'クウェート', 'Kuwait', '🕌 南アジア・中東', 29.3117, 47.4818, 8],
+  ['BH', 'バーレーン', 'Bahrain', '🕌 南アジア・中東', 26.0667, 50.5577, 10],
+  ['LB', 'レバノン', 'Lebanon', '🕌 南アジア・中東', 33.8547, 35.8623, 8],
+  ['IQ', 'イラク', 'Iraq', '🕌 南アジア・中東', 33.2232, 43.6793, 6],
+  ['IR', 'イラン', 'Iran', '🕌 南アジア・中東', 32.4279, 53.6880, 5],
+  ['FR', 'フランス', 'France', '🇪🇺 ヨーロッパ', 46.6034, 1.8883, 5],
+  ['IT', 'イタリア', 'Italy', '🇪🇺 ヨーロッパ', 41.8719, 12.5674, 6],
+  ['GB', 'イギリス', 'United Kingdom', '🇪🇺 ヨーロッパ', 55.3781, -3.4360, 5],
+  ['DE', 'ドイツ', 'Germany', '🇪🇺 ヨーロッパ', 51.1657, 10.4515, 5],
+  ['ES', 'スペイン', 'Spain', '🇪🇺 ヨーロッパ', 40.4637, -3.7492, 6],
+  ['PT', 'ポルトガル', 'Portugal', '🇪🇺 ヨーロッパ', 39.3999, -8.2245, 6],
+  ['CH', 'スイス', 'Switzerland', '🇪🇺 ヨーロッパ', 46.8182, 8.2275, 7],
+  ['AT', 'オーストリア', 'Austria', '🇪🇺 ヨーロッパ', 47.5162, 14.5501, 7],
+  ['NL', 'オランダ', 'Netherlands', '🇪🇺 ヨーロッパ', 52.1326, 5.2913, 7],
+  ['BE', 'ベルギー', 'Belgium', '🇪🇺 ヨーロッパ', 50.5039, 4.4699, 7],
+  ['GR', 'ギリシャ', 'Greece', '🇪🇺 ヨーロッパ', 39.0742, 21.8243, 6],
+  ['SE', 'スウェーデン', 'Sweden', '🇪🇺 ヨーロッパ', 60.1282, 18.6435, 5],
+  ['NO', 'ノルウェー', 'Norway', '🇪🇺 ヨーロッパ', 60.4720, 8.4689, 5],
+  ['FI', 'フィンランド', 'Finland', '🇪🇺 ヨーロッパ', 61.9241, 25.7482, 5],
+  ['DK', 'デンマーク', 'Denmark', '🇪🇺 ヨーロッパ', 56.2639, 9.5018, 6],
+  ['IS', 'アイスランド', 'Iceland', '🇪🇺 ヨーロッパ', 64.9631, -19.0208, 6],
+  ['IE', 'アイルランド', 'Ireland', '🇪🇺 ヨーロッパ', 53.1424, -7.6921, 7],
+  ['PL', 'ポーランド', 'Poland', '🇪🇺 ヨーロッパ', 51.9194, 19.1451, 6],
+  ['CZ', 'チェコ', 'Czechia', '🇪🇺 ヨーロッパ', 49.8175, 15.4730, 7],
+  ['HU', 'ハンガリー', 'Hungary', '🇪🇺 ヨーロッパ', 47.1625, 19.5033, 7],
+  ['RO', 'ルーマニア', 'Romania', '🇪🇺 ヨーロッパ', 45.9432, 24.9668, 6],
+  ['BG', 'ブルガリア', 'Bulgaria', '🇪🇺 ヨーロッパ', 42.7339, 25.4858, 7],
+  ['HR', 'クロアチア', 'Croatia', '🇪🇺 ヨーロッパ', 45.1000, 15.2000, 7],
+  ['SI', 'スロベニア', 'Slovenia', '🇪🇺 ヨーロッパ', 46.1512, 14.9955, 8],
+  ['SK', 'スロバキア', 'Slovakia', '🇪🇺 ヨーロッパ', 48.6690, 19.6990, 7],
+  ['EE', 'エストニア', 'Estonia', '🇪🇺 ヨーロッパ', 58.5953, 25.0136, 7],
+  ['LV', 'ラトビア', 'Latvia', '🇪🇺 ヨーロッパ', 56.8796, 24.6032, 7],
+  ['LT', 'リトアニア', 'Lithuania', '🇪🇺 ヨーロッパ', 55.1694, 23.8813, 7],
+  ['UA', 'ウクライナ', 'Ukraine', '🇪🇺 ヨーロッパ', 48.3794, 31.1656, 5],
+  ['BY', 'ベラルーシ', 'Belarus', '🇪🇺 ヨーロッパ', 53.7098, 27.9534, 6],
+  ['MD', 'モルドバ', 'Moldova', '🇪🇺 ヨーロッパ', 47.4116, 28.3699, 7],
+  ['RS', 'セルビア', 'Serbia', '🇪🇺 ヨーロッパ', 44.0165, 21.0059, 7],
+  ['BA', 'ボスニア・ヘルツェゴビナ', 'Bosnia and Herzegovina', '🇪🇺 ヨーロッパ', 43.9159, 17.6791, 7],
+  ['ME', 'モンテネグロ', 'Montenegro', '🇪🇺 ヨーロッパ', 42.7087, 19.3744, 8],
+  ['AL', 'アルバニア', 'Albania', '🇪🇺 ヨーロッパ', 41.1533, 20.1683, 7],
+  ['MK', '北マケドニア', 'North Macedonia', '🇪🇺 ヨーロッパ', 41.6086, 21.7453, 8],
+  ['LU', 'ルクセンブルク', 'Luxembourg', '🇪🇺 ヨーロッパ', 49.8153, 6.1296, 9],
+  ['MC', 'モナコ', 'Monaco', '🇪🇺 ヨーロッパ', 43.7384, 7.4246, 12],
+  ['AD', 'アンドラ', 'Andorra', '🇪🇺 ヨーロッパ', 42.5063, 1.5218, 10],
+  ['SM', 'サンマリノ', 'San Marino', '🇪🇺 ヨーロッパ', 43.9424, 12.4578, 11],
+  ['VA', 'バチカン', 'Vatican City', '🇪🇺 ヨーロッパ', 41.9029, 12.4534, 14],
+  ['MT', 'マルタ', 'Malta', '🇪🇺 ヨーロッパ', 35.9375, 14.3754, 10],
+  ['CY', 'キプロス', 'Cyprus', '🇪🇺 ヨーロッパ', 35.1264, 33.4299, 8],
+  ['RU', 'ロシア', 'Russia', '🇪🇺 ヨーロッパ', 61.5240, 105.3188, 3],
+  ['US', 'アメリカ', 'United States', '🗽 北米・中米', 37.0902, -95.7129, 4],
+  ['CA', 'カナダ', 'Canada', '🗽 北米・中米', 56.1304, -106.3468, 3],
+  ['MX', 'メキシコ', 'Mexico', '🗽 北米・中米', 23.6345, -102.5528, 5],
+  ['GT', 'グアテマラ', 'Guatemala', '🗽 北米・中米', 15.7835, -90.2308, 7],
+  ['BZ', 'ベリーズ', 'Belize', '🗽 北米・中米', 17.1899, -88.4976, 8],
+  ['SV', 'エルサルバドル', 'El Salvador', '🗽 北米・中米', 13.7942, -88.8965, 8],
+  ['HN', 'ホンジュラス', 'Honduras', '🗽 北米・中米', 15.2000, -86.2419, 7],
+  ['NI', 'ニカラグア', 'Nicaragua', '🗽 北米・中米', 12.8654, -85.2072, 7],
+  ['CR', 'コスタリカ', 'Costa Rica', '🗽 北米・中米', 9.7489, -83.7534, 7],
+  ['PA', 'パナマ', 'Panama', '🗽 北米・中米', 8.5380, -80.7821, 7],
+  ['CU', 'キューバ', 'Cuba', '🗽 北米・中米', 21.5218, -77.7812, 6],
+  ['JM', 'ジャマイカ', 'Jamaica', '🗽 北米・中米', 18.1096, -77.2975, 8],
+  ['HT', 'ハイチ', 'Haiti', '🗽 北米・中米', 18.9712, -72.2852, 8],
+  ['DO', 'ドミニカ共和国', 'Dominican Republic', '🗽 北米・中米', 18.7357, -70.1627, 8],
+  ['BS', 'バハマ', 'Bahamas', '🗽 北米・中米', 25.0343, -77.3963, 7],
+  ['BB', 'バルバドス', 'Barbados', '🗽 北米・中米', 13.1939, -59.5432, 10],
+  ['TT', 'トリニダード・トバゴ', 'Trinidad and Tobago', '🗽 北米・中米', 10.6918, -61.2225, 9],
+  ['AG', 'アンティグア・バーブーダ', 'Antigua and Barbuda', '🗽 北米・中米', 17.0608, -61.7964, 10],
+  ['DM', 'ドミニカ国', 'Dominica', '🗽 北米・中米', 15.4150, -61.3710, 10],
+  ['GD', 'グレナダ', 'Grenada', '🗽 北米・中米', 12.1165, -61.6790, 10],
+  ['KN', 'セントクリストファー・ネイビス', 'Saint Kitts and Nevis', '🗽 北米・中米', 17.3578, -62.7830, 11],
+  ['LC', 'セントルシア', 'Saint Lucia', '🗽 北米・中米', 13.9094, -60.9789, 10],
+  ['VC', 'セントビンセント・グレナディーン', 'Saint Vincent and the Grenadines', '🗽 北米・中米', 12.9843, -61.2872, 10],
+  ['BR', 'ブラジル', 'Brazil', '🌎 南米', -14.2350, -51.9253, 4],
+  ['AR', 'アルゼンチン', 'Argentina', '🌎 南米', -38.4161, -63.6167, 4],
+  ['CL', 'チリ', 'Chile', '🌎 南米', -35.6751, -71.5430, 4],
+  ['PE', 'ペルー', 'Peru', '🌎 南米', -9.1900, -75.0152, 5],
+  ['CO', 'コロンビア', 'Colombia', '🌎 南米', 4.5709, -74.2973, 5],
+  ['VE', 'ベネズエラ', 'Venezuela', '🌎 南米', 6.4238, -66.5897, 6],
+  ['EC', 'エクアドル', 'Ecuador', '🌎 南米', -1.8312, -78.1834, 7],
+  ['BO', 'ボリビア', 'Bolivia', '🌎 南米', -16.2902, -63.5887, 6],
+  ['PY', 'パラグアイ', 'Paraguay', '🌎 南米', -23.4425, -58.4438, 6],
+  ['UY', 'ウルグアイ', 'Uruguay', '🌎 南米', -32.5228, -55.7658, 7],
+  ['GY', 'ガイアナ', 'Guyana', '🌎 南米', 4.8604, -58.9302, 7],
+  ['SR', 'スリナム', 'Suriname', '🌎 南米', 3.9193, -56.0278, 7],
+  ['EG', 'エジプト', 'Egypt', '🌍 アフリカ', 26.8206, 30.8025, 5],
+  ['MA', 'モロッコ', 'Morocco', '🌍 アフリカ', 31.7917, -7.0926, 6],
+  ['ZA', '南アフリカ', 'South Africa', '🌍 アフリカ', -30.5595, 22.9375, 5],
+  ['KE', 'ケニア', 'Kenya', '🌍 アフリカ', -0.0236, 37.9062, 6],
+  ['TZ', 'タンザニア', 'Tanzania', '🌍 アフリカ', -6.3690, 34.8888, 6],
+  ['NG', 'ナイジェリア', 'Nigeria', '🌍 アフリカ', 9.0820, 8.6753, 6],
+  ['GH', 'ガーナ', 'Ghana', '🌍 アフリカ', 7.9465, -1.0232, 7],
+  ['ET', 'エチオピア', 'Ethiopia', '🌍 アフリカ', 9.1450, 40.4897, 6],
+  ['TN', 'チュニジア', 'Tunisia', '🌍 アフリカ', 33.8869, 9.5375, 7],
+  ['DZ', 'アルジェリア', 'Algeria', '🌍 アフリカ', 28.0339, 1.6596, 5],
+  ['LY', 'リビア', 'Libya', '🌍 アフリカ', 26.3351, 17.2283, 5],
+  ['SN', 'セネガル', 'Senegal', '🌍 アフリカ', 14.4974, -14.4524, 7],
+  ['CI', 'コートジボワール', 'Cote d\'Ivoire', '🌍 アフリカ', 7.5400, -5.5471, 7],
+  ['CM', 'カメルーン', 'Cameroon', '🌍 アフリカ', 7.3697, 12.3547, 6],
+  ['UG', 'ウガンダ', 'Uganda', '🌍 アフリカ', 1.3733, 32.2903, 7],
+  ['RW', 'ルワンダ', 'Rwanda', '🌍 アフリカ', -1.9403, 29.8739, 8],
+  ['MG', 'マダガスカル', 'Madagascar', '🌍 アフリカ', -18.7669, 46.8691, 6],
+  ['MU', 'モーリシャス', 'Mauritius', '🌍 アフリカ', -20.3484, 57.5522, 9],
+  ['SC', 'セーシェル', 'Seychelles', '🌍 アフリカ', -4.6796, 55.4920, 9],
+  ['NA', 'ナミビア', 'Namibia', '🌍 アフリカ', -22.9576, 18.4904, 6],
+  ['BW', 'ボツワナ', 'Botswana', '🌍 アフリカ', -22.3285, 24.6849, 6],
+  ['ZW', 'ジンバブエ', 'Zimbabwe', '🌍 アフリカ', -19.0154, 29.1549, 7],
+  ['ZM', 'ザンビア', 'Zambia', '🌍 アフリカ', -13.1339, 27.8493, 6],
+  ['MZ', 'モザンビーク', 'Mozambique', '🌍 アフリカ', -18.6657, 35.5296, 6],
+  ['AO', 'アンゴラ', 'Angola', '🌍 アフリカ', -11.2027, 17.8739, 6],
+  ['CD', 'コンゴ民主共和国', 'DR Congo', '🌍 アフリカ', -4.0383, 21.7587, 5],
+  ['CG', 'コンゴ共和国', 'Republic of the Congo', '🌍 アフリカ', -0.2280, 15.8277, 6],
+  ['GA', 'ガボン', 'Gabon', '🌍 アフリカ', -0.8037, 11.6094, 7],
+  ['GQ', '赤道ギニア', 'Equatorial Guinea', '🌍 アフリカ', 1.6508, 10.2679, 8],
+  ['TD', 'チャド', 'Chad', '🌍 アフリカ', 15.4542, 18.7322, 6],
+  ['CF', '中央アフリカ', 'Central African Republic', '🌍 アフリカ', 6.6111, 20.9394, 6],
+  ['SD', 'スーダン', 'Sudan', '🌍 アフリカ', 12.8628, 30.2176, 5],
+  ['SS', '南スーダン', 'South Sudan', '🌍 アフリカ', 6.8770, 31.3070, 6],
+  ['ER', 'エリトリア', 'Eritrea', '🌍 アフリカ', 15.1794, 39.7823, 7],
+  ['DJ', 'ジブチ', 'Djibouti', '🌍 アフリカ', 11.8251, 42.5903, 9],
+  ['SO', 'ソマリア', 'Somalia', '🌍 アフリカ', 5.1521, 46.1996, 6],
+  ['ML', 'マリ', 'Mali', '🌍 アフリカ', 17.5707, -3.9962, 6],
+  ['BF', 'ブルキナファソ', 'Burkina Faso', '🌍 アフリカ', 12.2383, -1.5616, 7],
+  ['NE', 'ニジェール', 'Niger', '🌍 アフリカ', 17.6078, 8.0817, 6],
+  ['MR', 'モーリタニア', 'Mauritania', '🌍 アフリカ', 21.0079, -10.9408, 6],
+  ['GM', 'ガンビア', 'Gambia', '🌍 アフリカ', 13.4432, -15.3101, 9],
+  ['GN', 'ギニア', 'Guinea', '🌍 アフリカ', 9.9456, -9.6966, 7],
+  ['GW', 'ギニアビサウ', 'Guinea-Bissau', '🌍 アフリカ', 11.8037, -15.1804, 8],
+  ['SL', 'シエラレオネ', 'Sierra Leone', '🌍 アフリカ', 8.4606, -11.7799, 8],
+  ['LR', 'リベリア', 'Liberia', '🌍 アフリカ', 6.4281, -9.4295, 8],
+  ['TG', 'トーゴ', 'Togo', '🌍 アフリカ', 8.6195, 0.8248, 8],
+  ['BJ', 'ベナン', 'Benin', '🌍 アフリカ', 9.3077, 2.3158, 7],
+  ['BI', 'ブルンジ', 'Burundi', '🌍 アフリカ', -3.3731, 29.9189, 8],
+  ['KM', 'コモロ', 'Comoros', '🌍 アフリカ', -11.8750, 43.8722, 9],
+  ['CV', 'カーボベルデ', 'Cabo Verde', '🌍 アフリカ', 16.5388, -23.0418, 8],
+  ['ST', 'サントメ・プリンシペ', 'Sao Tome and Principe', '🌍 アフリカ', 0.1864, 6.6131, 9],
+  ['SZ', 'エスワティニ', 'Eswatini', '🌍 アフリカ', -26.5225, 31.4659, 8],
+  ['LS', 'レソト', 'Lesotho', '🌍 アフリカ', -29.6100, 28.2336, 8],
+  ['MW', 'マラウイ', 'Malawi', '🌍 アフリカ', -13.2543, 34.3015, 7],
+  ['AU', 'オーストラリア', 'Australia', '🦘 オセアニア', -25.2744, 133.7751, 4],
+  ['NZ', 'ニュージーランド', 'New Zealand', '🦘 オセアニア', -40.9006, 174.8860, 5],
+  ['FJ', 'フィジー', 'Fiji', '🦘 オセアニア', -17.7134, 178.0650, 7],
+  ['PG', 'パプアニューギニア', 'Papua New Guinea', '🦘 オセアニア', -6.3150, 143.9555, 6],
+  ['SB', 'ソロモン諸島', 'Solomon Islands', '🦘 オセアニア', -9.6457, 160.1562, 7],
+  ['VU', 'バヌアツ', 'Vanuatu', '🦘 オセアニア', -15.3767, 166.9592, 7],
+  ['WS', 'サモア', 'Samoa', '🦘 オセアニア', -13.7590, -172.1046, 8],
+  ['TO', 'トンガ', 'Tonga', '🦘 オセアニア', -21.1789, -175.1982, 8],
+  ['KI', 'キリバス', 'Kiribati', '🦘 オセアニア', 1.8709, -157.3629, 7],
+  ['TV', 'ツバル', 'Tuvalu', '🦘 オセアニア', -7.1095, 177.6493, 9],
+  ['NR', 'ナウル', 'Nauru', '🦘 オセアニア', -0.5228, 166.9315, 11],
+  ['PW', 'パラオ', 'Palau', '🦘 オセアニア', 7.5150, 134.5825, 8],
+  ['FM', 'ミクロネシア連邦', 'Micronesia', '🦘 オセアニア', 7.4256, 150.5508, 7],
+  ['MH', 'マーシャル諸島', 'Marshall Islands', '🦘 オセアニア', 7.1315, 171.1845, 7],
+];
+
+export const COUNTRIES: Record<string, { names: Record<string, string>; flag: string; region: string; lat: number; lon: number; zoom: number }> = (() => {
+  const map: Record<string, { names: Record<string, string>; flag: string; region: string; lat: number; lon: number; zoom: number }> = {};
+  RAW_WORLD_COUNTRIES.forEach(([code, ja, en, region, lat, lon, zoom], idx) => {
+    const flagChar = code.length === 2
+      ? String.fromCodePoint(...code.toUpperCase().split('').map((ch) => 127397 + ch.charCodeAt(0)))
+      : '🌍';
+    if (!map[code]) {
+      map[code] = {
+        names: { ja, en, ko: en, zh: ja, zh_tw: ja },
+        flag: flagChar || '🌍',
+        region,
+        lat,
+        lon,
+        zoom,
+      };
+    } else if (idx > 10) {
+      map[`${code}_${idx}`] = {
+        names: { ja, en, ko: en, zh: ja, zh_tw: ja },
+        flag: flagChar || '🌍',
+        region,
+        lat,
+        lon,
+        zoom,
+      };
+    }
+  });
+  return map;
+})();
+
+const INITIAL_SPOTS: Spot[] = [
+  {
+    id: 'spot-tokyo-1',
+    userId: 'user-official',
+    userName: 'wap 公式',
+    userHandle: 'wap_official',
+    userBadge: '👑 公式ガイド',
+    userAvatar: '',
+    isOfficial: true,
+    isFeatured: true,
+    viewsCount: 1250,
+    savedCount: 430,
+    title: '渋谷スクランブル交差点＆SHIBUYA SKY',
+    description: 'wap公式がおすすめする東京の代表的スポット✨ #東京 #公式スポット #イルミネーション',
+    fileName: 'shibuya.jpg',
+    fileUrl: OFFICIAL_SHIBUYA_IMAGE_URL,
+    thumbUrl: 'https://images.unsplash.com/photo-1542051841857-5f90071e7989?w=300&h=300&auto=format&fit=crop',
+    fileType: 'image',
+    mediaList: [
+      { fileUrl: OFFICIAL_SHIBUYA_IMAGE_URL, thumbUrl: 'https://images.unsplash.com/photo-1542051841857-5f90071e7989?w=300&h=300&auto=format&fit=crop', fileType: 'image', fileName: 'shibuya.jpg', createdAt: '2026/08/12', isExifLocation: false }
+    ],
+    lat: 35.6595,
+    lon: 139.7005,
+    countryCode: 'JP',
+    cityName: '東京都渋谷区道玄坂2丁目',
+    address: '東京都渋谷区道玄坂2丁目',
+    isExifLocation: false,
+    category: 'view',
+    scopes: ['world', 'friends', 'my'],
+    hasParking: false,
+    isPetFriendly: false,
+    tags: ['東京', '公式スポット', 'イルミネーション'],
+    seasonalTags: ['イルミネーション'],
+    season: 'winter',
+    comments: [],
+    reportCount: 0,
+    createdAt: '2026/08/12',
+  },
+];
+
+const ALL_MODES: { cat: ViewCategory; emoji: string; labelKey: string }[] = [
+  { cat: 'view', emoji: '🏔️', labelKey: 'view' },
+  { cat: 'gourmet', emoji: '🍔', labelKey: 'gourmet' },
+  { cat: 'rain', emoji: '🌧️', labelKey: 'rain' },
+  { cat: 'cafe', emoji: '☕', labelKey: 'cafe' },
+  { cat: 'onsen', emoji: '♨️', labelKey: 'onsen' },
+  { cat: 'shopping', emoji: '🛍️', labelKey: 'shopping' },
+  { cat: 'cottage_villa', emoji: '🏡', labelKey: 'cottage_villa' },
+  { cat: 'sauna', emoji: '🧖', labelKey: 'sauna' },
+  { cat: 'inn', emoji: '🏠', labelKey: 'inn' },
+];
+
+const FlickToggleSwitch = ({
+  checked,
+  onChange,
+  activeColor = '#0284c7',
+}: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  activeColor?: string;
+}) => {
+  const dragStartXRef = useRef<number | null>(null);
+  const movedDuringDragRef = useRef<boolean>(false);
+
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onPointerDown={(e) => {
+        dragStartXRef.current = e.clientX;
+        movedDuringDragRef.current = false;
+      }}
+      onPointerMove={(e) => {
+        if (dragStartXRef.current === null) return;
+        const dx = e.clientX - dragStartXRef.current;
+        if (dx > 8 && !checked) {
+          movedDuringDragRef.current = true;
+          dragStartXRef.current = null;
+          onChange(true);
+        } else if (dx < -8 && checked) {
+          movedDuringDragRef.current = true;
+          dragStartXRef.current = null;
+          onChange(false);
+        }
+      }}
+      onPointerUp={() => {
+        const wasSwiped = movedDuringDragRef.current;
+        dragStartXRef.current = null;
+        movedDuringDragRef.current = false;
+        if (!wasSwiped) {
+          onChange(!checked);
+        }
+      }}
+      onPointerCancel={() => {
+        dragStartXRef.current = null;
+        movedDuringDragRef.current = false;
+      }}
+      style={{
+        width: '52px',
+        height: '30px',
+        minWidth: '52px',
+        borderRadius: '999px',
+        border: 'none',
+        padding: '3px',
+        background: checked ? activeColor : '#cbd5e1',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: checked ? 'flex-end' : 'flex-start',
+        cursor: 'pointer',
+        transition: 'background 0.2s ease, justify-content 0.2s ease',
+        boxShadow: 'inset 0 1px 3px rgba(0,0,0,0.18)',
+        touchAction: 'pan-y',
+        flexShrink: 0,
+      }}
+    >
+      <span
+        style={{
+          width: '24px',
+          height: '24px',
+          borderRadius: '50%',
+          background: '#ffffff',
+          boxShadow: '0 2px 5px rgba(0,0,0,0.25)',
+          display: 'block',
+          transition: 'transform 0.2s ease',
+        }}
+      />
+    </button>
+  );
+};
+
+function getLeafletTileConfig(theme: MapThemeType): { url: string; filterCss: string } {
+  const osmUrl = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+  if (theme === 'dark') {
+    return {
+      url: osmUrl,
+      filterCss: 'invert(0.92) hue-rotate(180deg) brightness(0.92) contrast(1.04) saturate(0.75)',
+    };
+  }
+  if (theme === 'pastel') {
+    return {
+      url: osmUrl,
+      filterCss: 'sepia(0.22) saturate(1.15) brightness(1.01) contrast(0.96)',
+    };
+  }
+  return {
+    url: osmUrl,
+    filterCss: 'saturate(0.95) brightness(1.01) contrast(0.95)',
+  };
+}
+
+function getLocalizedLabelText(names: Record<string, string>, langCode: string): string {
+  return names[langCode] || names.en || names.ja || Object.values(names)[0] || '';
+}
+
+function getMapContainerBgColor(theme: MapThemeType): string {
+  if (theme === 'dark') return '#0f172a';
+  if (theme === 'pastel') return '#fef9c3';
+  return '#ffffff';
+}
+
+function extractHashtags(text: string): string[] {
+  const matches = text.match(/#([^\s#]+)/g);
+  return matches ? matches.map((tag) => tag.replace('#', '')) : [];
+}
+
+function convertDMSToDD(dms: number[], ref: string): number {
+  if (!dms || dms.length < 3) return 0;
+  let dd = dms[0] + dms[1] / 60 + dms[2] / 3600;
+  if (ref === 'S' || ref === 'W') dd *= -1;
+  return dd;
+}
+
+function generateVideoThumbnail(file: File, fallbackTitle = 'VIDEO'): Promise<string> {
+  return new Promise((resolve) => {
+    const placeholder = createCustomSpotPlaceholder(fallbackTitle, true);
+    try {
+      const video = document.createElement('video');
+      video.preload = 'metadata';
+      const objectUrl = URL.createObjectURL(file);
+      video.src = objectUrl;
+      video.muted = true;
+      video.playsInline = true;
+      video.crossOrigin = 'anonymous';
+
+      let settled = false;
+      let triedFallbackSeek = false;
+
+      const finish = (resultUrl: string) => {
+        if (settled) return;
+        settled = true;
+        try {
+          video.pause();
+          video.removeAttribute('src');
+          video.load();
+          URL.revokeObjectURL(objectUrl);
+        } catch {}
+        resolve(resultUrl || placeholder);
+      };
+
+      const captureFrame = (): string | null => {
+        try {
+          const vw = video.videoWidth || 320;
+          const vh = video.videoHeight || 240;
+          if (!vw || !vh) return null;
+          const canvas = document.createElement('canvas');
+          canvas.width = 480;
+          canvas.height = Math.max(270, Math.round((480 * vh) / vw));
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+            const dataUri = canvas.toDataURL('image/jpeg', 0.88);
+            if (dataUri && dataUri.length > 500) {
+              return dataUri;
+            }
+          }
+        } catch {}
+        return null;
+      };
+
+      video.onloadedmetadata = () => {
+        const dur = video.duration && isFinite(video.duration) ? video.duration : 1;
+        const targetTime = Math.min(Math.max(0.05, dur * 0.1), 1.5);
+        try {
+          video.currentTime = targetTime;
+        } catch {
+          const captured = captureFrame();
+          if (captured) finish(captured);
+        }
+      };
+
+      video.onseeked = () => {
+        const captured = captureFrame();
+        if (captured) {
+          finish(captured);
+          return;
+        }
+        if (!triedFallbackSeek) {
+          triedFallbackSeek = true;
+          try {
+            video.currentTime = 0;
+          } catch {}
+        }
+      };
+
+      video.onloadeddata = () => {
+        const captured = captureFrame();
+        if (captured) {
+          finish(captured);
+        }
+      };
+
+      video.onerror = () => finish(placeholder);
+      setTimeout(() => {
+        if (!settled) {
+          const captured = captureFrame();
+          finish(captured || placeholder);
+        }
+      }, 4000);
+    } catch {
+      resolve(placeholder);
+    }
+  });
+}
+
+function escapeHtmlAttr(str: string): string {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function spotToSupabaseRow(spot: Spot) {
+  return {
+    id: spot.id,
+    user_id: spot.userId,
+    user_name: spot.userName,
+    user_avatar: spot.userAvatar || '',
+    is_official: Boolean(spot.isOfficial),
+    is_featured: Boolean(spot.isFeatured),
+    is_first_explorer: Boolean(spot.isFirstExplorer),
+    views_count: Number(spot.viewsCount || 0),
+    saved_count: Number(spot.savedCount || 0),
+    title: spot.title,
+    description: spot.description || '',
+    file_name: spot.fileName || '',
+    file_url: spot.fileUrl,
+    thumb_url: spot.thumbUrl || spot.fileUrl,
+    file_type: spot.fileType,
+    media_list: spot.mediaList || [],
+    lat: Number(spot.lat),
+    lon: Number(spot.lon),
+    country_code: spot.countryCode || 'JP',
+    city_name: spot.cityName || '',
+    category: spot.category || 'view',
+    scopes: spot.scopes || ['world', 'friends', 'my'],
+    has_parking: Boolean(spot.hasParking),
+    is_pet_friendly: Boolean(spot.isPetFriendly),
+    tags: spot.tags || [],
+    seasonal_tags: spot.seasonalTags || [],
+    season: spot.season || null,
+    comments: spot.comments || [],
+    report_count: Number(spot.reportCount || 0),
+  };
+}
+
 // ==========================================
 // 2. タイムライン動画専用プレイヤー
 // ==========================================
@@ -400,7 +2275,6 @@ const TimelineAutoVideo = ({
         onError={() => setVideoFailed(true)}
         style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
       />
-      {/* 右上の⛶フルスクリーンボタン（right: 12px）と重ならないよう right: 104px に配置 */}
       <button
         type="button"
         onClick={(e) => {
@@ -434,9 +2308,6 @@ const TimelineAutoVideo = ({
 
 // ==========================================
 // 3. Leaflet コンポーネント
-//   ・押したピンを大きく拡大（scale(1.42)）し、他のピンを半透明・縮小（opacity: 0.42; scale(0.82)）
-//   ・選択したピンのみ高画質化（devicePixelRatio + imageSmoothingQuality='high'）
-//   ・動画投稿もサムネイル画像を表示し、複数ピンは一覧モーダルへ誘導
 // ==========================================
 const LeafletMapComponent = ({
   spots,
@@ -930,7 +2801,6 @@ const LeafletMapComponent = ({
       const hasAnyFocus = Boolean(focusedSpotId);
       const isTopThumbnail = top20InView.has(cl) || isFocused;
 
-      // 押したピンは大きく拡大（1.42倍）・不透明度1、それ以外のピンは半透明（0.42）・縮小（0.82倍）
       const scaleStyle = isFocused
         ? 'transform: scale(1.42); opacity: 1;'
         : hasAnyFocus
@@ -1711,7 +3581,8 @@ export default function WapApp() {
     const recentCount = usernameChangeTimestamps.filter((ts) => ts > cutoff).length;
     return Math.max(0, USERNAME_CHANGE_MAX_COUNT - recentCount);
   }, [usernameChangeTimestamps]);
-  // --- 関数定義 ---
+
+  // --- 関数定義（t は1回のみ宣言） ---
   const t = (key: string) => dict[key] || buildDictionaryForLang('ja')[key] || key;
 
   const getSpotAvatarSrc = (spot: Spot): string => {
@@ -2723,1018 +4594,11 @@ export default function WapApp() {
       setIsSavingProfile(false);
     }
   };
-  // --- 関数定義 ---
-  const t = (key: string) => dict[key] || buildDictionaryForLang('ja')[key] || key;
+  ### 第4部（4/4・完結編）：残り関数・全 `useEffect`・JSXすべて〜ファイル末尾
 
-  const getSpotAvatarSrc = (spot: Spot): string => {
-    if (isMyOwnedSpot(spot)) {
-      return userAvatar || spot.userAvatar || '';
-    }
-    return spot.userAvatar || '';
-  };
+第3部（3/4）の末尾（`handleSaveProfileWithValidation` の直後）に続けて配置して完了です。`t` の重複はなく、これまでの全機能と今回の改善点がすべて入っています。
 
-  const getCommentAvatarSrc = (comment: CommentItem): string => {
-    const isSelf =
-      (comment.userId && myOwnerIds.has(comment.userId)) ||
-      (Boolean(userName) && comment.userName === userName) ||
-      (Boolean(nickname) && comment.userName === nickname);
-    if (isSelf) {
-      return userAvatar || comment.userAvatar || '';
-    }
-    return comment.userAvatar || '';
-  };
-
-  const getSpotAuthorHandleLabel = (spot: Spot): string => {
-    if (isMyOwnedSpot(spot) && (savedUserName || userName).trim()) return `@${(savedUserName || userName).trim()}`;
-    const rawHandle = (spot.userHandle || '').trim();
-    if (rawHandle) return `@${rawHandle}`;
-    return `@${(spot.userName || 'traveler').trim()}`;
-  };
-
-  const getSpotAuthorBadgeLabel = (spot: Spot): string => {
-    if (spot.isOfficial) return '👑 公式ガイド';
-    if (isMyOwnedSpot(spot)) return userRank.title;
-    if (spot.userBadge) return spot.userBadge;
-    return '🎒 トラベラー';
-  };
-
-  const getCommentDisplayName = (c: CommentItem, spot: Spot): string => {
-    const isSelf =
-      (c.userId && myOwnerIds.has(c.userId)) ||
-      (Boolean(userName) && c.userName === userName) ||
-      (Boolean(nickname) && c.userName === nickname);
-    if (isSelf) return displayName;
-    if (c.nickname && c.nickname.trim()) return c.nickname.trim();
-    if (c.userId && c.userId === spot.userId && spot.userName) return spot.userName;
-    return c.userName || 'traveler';
-  };
-
-  const isAuthorOfSpot = (c: CommentItem, spot: Spot): boolean => {
-    if (c.userId && spot.userId && c.userId === spot.userId) return true;
-    if (
-      isMyOwnedSpot(spot) &&
-      ((c.userId && myOwnerIds.has(c.userId)) ||
-        c.userName === displayName ||
-        (Boolean(nickname) && c.userName === nickname) ||
-        (Boolean(userName) && c.userName === userName))
-    ) {
-      return true;
-    }
-    return false;
-  };
-
-  const isSpotVisibleForUser = (s: Spot) => {
-    if (!hasRealMediaOrValidSpot(s)) return false;
-    if (deletedSpotIds.includes(s.id)) return false;
-    if (deletedUserIds.includes(s.userId)) return false;
-    if (blockedUsers.includes(s.userId) || blockedUsers.includes(s.userName) || (s.userHandle && blockedUsers.includes(s.userHandle))) return false;
-    if (reportedSpotIds.includes(s.id)) return false;
-    if ((s.reportCount || 0) >= AUTO_HIDE_REPORT_THRESHOLD) return false;
-    return true;
-  };
-
-  const isCommentVisibleForUser = (c: CommentItem) => {
-    if (reportedCommentIds.includes(c.id)) return false;
-    if (c.userId && (blockedUsers.includes(c.userId) || deletedUserIds.includes(c.userId))) return false;
-    if (c.userName && blockedUsers.includes(c.userName)) return false;
-    if (c.nickname && blockedUsers.includes(c.nickname)) return false;
-    return true;
-  };
-
-  const showToast = (msg: string) => {
-    if (toastTimerRef.current) {
-      clearTimeout(toastTimerRef.current);
-      toastTimerRef.current = null;
-    }
-    setToastMessage(String(msg || ''));
-    toastTimerRef.current = setTimeout(() => {
-      setToastMessage(null);
-      toastTimerRef.current = null;
-    }, 2600);
-  };
-
-  const showWarning = (msg: string) => {
-    if (warningTimerRef.current) {
-      clearTimeout(warningTimerRef.current);
-      warningTimerRef.current = null;
-    }
-    setWarningMessage(String(msg || ''));
-    warningTimerRef.current = setTimeout(() => {
-      setWarningMessage(null);
-      warningTimerRef.current = null;
-    }, 3200);
-  };
-
-  const handleOpenNotificationsModal = () => {
-    setNotificationsList((prev) => {
-      const next = prev.map((n) => ({ ...n, read: true }));
-      try {
-        localStorage.setItem('wap_notifications_list_v1', JSON.stringify(next));
-      } catch {}
-      return next;
-    });
-    setIsNotificationsOpen(true);
-  };
-
-  const handleRequestDeviceNotificationPermission = async () => {
-    if (typeof window === 'undefined' || !('Notification' in window)) {
-      showWarning('⚠️ お使いのブラウザは端末のバナー通知に対応していません。');
-      return;
-    }
-    try {
-      const perm = await Notification.requestPermission();
-      setBrowserNotifPermission(perm);
-      if (perm === 'granted') {
-        showToast('✅ 携帯・端末バナー通知をオンにしました');
-        triggerDeviceBannerNotification(
-          'wap',
-          'いいね・コメント・ランクイン・申請・通報の通知バナーが有効になりました',
-          'wap-test'
-        );
-      } else {
-        showWarning('⚠️ 通知を表示するにはブラウザまたは端末の設定で通知を許可してください。');
-      }
-    } catch {
-      showWarning('⚠️ 通知設定の更新に失敗しました。端末の設定をご確認ください。');
-    }
-  };
-
-  const pushAppNotification = (
-    kind: NotificationKind,
-    title: string,
-    body: string,
-    actorName: string,
-    targetSpotId?: string,
-    customId?: string,
-    forceRecord = false
-  ) => {
-    if (!notificationsEnabled && !forceRecord) return;
-    const item: AppNotificationItem = {
-      id: customId || `notif_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-      kind,
-      title,
-      body,
-      actorName,
-      targetSpotId,
-      createdAt: formatZeroPaddedDate(new Date()),
-      read: false,
-    };
-    setNotificationsList((prev) => {
-      if (customId && prev.some((existing) => existing.id === customId)) return prev;
-      const next = [item, ...prev].slice(0, 50);
-      try {
-        localStorage.setItem('wap_notifications_list_v1', JSON.stringify(next));
-      } catch {}
-      return next;
-    });
-    if (notificationsEnabled) {
-      triggerDeviceBannerNotification(`wap: ${title}`, body, item.id);
-    }
-  };
-
-  const getSpotMediaItems = (spot: Spot): MediaItem[] => {
-    if (spot.mediaList && spot.mediaList.length > 0) {
-      return spot.mediaList;
-    }
-    return [
-      {
-        fileUrl: spot.fileUrl,
-        thumbUrl: spot.thumbUrl || spot.fileUrl,
-        fileType: spot.fileType,
-        fileName: spot.fileName || 'media',
-        title: spot.title,
-        description: spot.description,
-        createdAt: spot.createdAt,
-        isExifLocation: spot.isExifLocation,
-      },
-    ];
-  };
-
-  const openFullscreenMedia = (items: MediaItem[], startIndex: number, title: string) => {
-    if (!items || items.length === 0) return;
-    const clampedIdx = Math.max(0, Math.min(items.length - 1, startIndex));
-    setFullscreenZoom(1);
-    setFullscreenPan({ x: 0, y: 0 });
-    setFullscreenMediaInfo({ items, index: clampedIdx, title });
-  };
-
-  const handleSelectLanguageWithNotice = (nextLangCode: string) => {
-    setUserLangCode(nextLangCode);
-    const langInfo = LANGUAGES[nextLangCode];
-    if (langInfo) {
-      showToast(`🌐 表示言語を「${langInfo.nativeName}」に変更しました`);
-    }
-  };
-
-  const getSpotDistanceBadgeText = (spot: Spot): string => {
-    if (!userGpsCoords) return '';
-    const [refLat, refLon] = userGpsCoords;
-    const km = calculateDistanceKm(refLat, refLon, spot.lat, spot.lon);
-    const distStr = formatDistanceLabel(km);
-    if (!distStr) return '';
-    return `現在地から約${distStr}`;
-  };
-
-  const buildCompactBackupCode = (): string => {
-    return encodeCompactTransferCode({
-      app: 'wap',
-      v: 1,
-      p: {
-        uid: currentUserId,
-        fc: myFriendCode,
-        un: savedUserName || userName,
-        nn: nickname,
-        ub: userBio,
-        ua: userAvatar,
-        ul: userLangCode,
-        uc: userCountry,
-        mt: mapTheme,
-      },
-      s: spots,
-      f: friendsList,
-      l: likedSpotIds,
-      b: blockedUsers,
-    });
-  };
-
-  const handleOpenDataTransferModal = () => {
-    setBackupCodeText(buildCompactBackupCode());
-    setIsTransferModalOpen(true);
-  };
-
-  const handleDownloadBackupJson = () => {
-    try {
-      const code = buildCompactBackupCode();
-      setBackupCodeText(code);
-      const blob = new Blob([code], { type: 'text/plain' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `wap-transfer-${userName || nickname || 'traveler'}-${formatZeroPaddedDate(new Date()).replace(/\//g, '')}.txt`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      showToast('💾 引き継ぎバックアップファイルを保存しました');
-    } catch {
-      showWarning('⚠️ バックアップファイルの保存に失敗しました。');
-    }
-  };
-
-  const syncSpotToSupabase = async (spot: Spot): Promise<boolean> => {
-    if (!supabase) return false;
-    try {
-      const { error } = await supabase
-        .from('spots')
-        .upsert(spotToSupabaseRow(spot), { onConflict: 'id' });
-      if (!error) {
-        return true;
-      }
-      console.log('Supabase spot upsert fallback:', error.message);
-    } catch (err) {
-      console.log('Supabase spot sync error:', err);
-    }
-    return false;
-  };
-
-  const registerSelfFriendDirectory = async (
-    uid: string,
-    fCode: string,
-    uName: string,
-    nick: string,
-    uBio: string,
-    uAvatar: string,
-    silentWarning = false
-  ): Promise<boolean> => {
-    if (!supabase || !uid || !fCode) return false;
-    const trimmedUName = (uName || '').trim();
-    const trimmedNick = (nick || '').trim() || trimmedUName;
-    if (!trimmedUName && !trimmedNick) return false;
-
-    const basicPayload = {
-      id: `self_${uid}`,
-      owner_user_id: uid,
-      owner_user_name: trimmedUName || trimmedNick,
-      owner_friend_code: fCode,
-      friend_user_id: uid,
-      friend_name: trimmedNick || trimmedUName,
-      friend_code: fCode,
-      friend_avatar: uAvatar || '',
-      friend_bio: uBio || '',
-      posts_count: 0,
-      status: 'accepted',
-    };
-
-    try {
-      const fullPayload: Record<string, any> = {
-        ...basicPayload,
-        owner_nickname: trimmedNick || trimmedUName,
-        friend_user_name: trimmedUName || trimmedNick,
-        friend_nickname: trimmedNick || trimmedUName,
-      };
-      const { error } = await supabase.from('friends').upsert(fullPayload, { onConflict: 'id' });
-      if (!error) return true;
-
-      const { error: retryErr } = await supabase.from('friends').upsert(basicPayload, { onConflict: 'id' });
-      if (!retryErr) return true;
-
-      if (!silentWarning) showWarning(`⚠️ プロフィール同期に失敗しました: ${retryErr.message || error.message}`);
-      return false;
-    } catch (err: any) {
-      try {
-        const { error: retryErr } = await supabase.from('friends').upsert(basicPayload, { onConflict: 'id' });
-        if (!retryErr) return true;
-        if (!silentWarning) showWarning(`⚠️ プロフィール同期エラー: ${retryErr.message || err?.message || '通信エラー'}`);
-      } catch {
-        if (!silentWarning) showWarning('⚠️ 通信エラーのためプロフィールを同期できませんでした。');
-      }
-      return false;
-    }
-  };
-
-  const fetchFriendsFromSupabase = async (uid: string, fCode: string, silentWarning = false) => {
-    if (!supabase || !uid) return;
-    const normMyCode = normalizeFriendCode(fCode);
-    try {
-      const { data: allRows, error: allErr } = await supabase.from('friends').select('*').limit(400);
-      if (allErr) {
-        if (!silentWarning) showWarning(`⚠️ フレンド情報の取得に失敗しました: ${allErr.message}`);
-        return;
-      }
-      if (Array.isArray(allRows)) {
-        const takenNames = new Set<string>();
-        allRows.forEach((row: any) => {
-          const rowOwnerId = String(row.owner_user_id || '');
-          const rowFriendId = String(row.friend_user_id || '');
-          const rowOwnerCode = normalizeFriendCode(String(row.owner_friend_code || ''));
-          const rowFriendCode = normalizeFriendCode(String(row.friend_code || ''));
-          const isSelfRecord =
-            rowOwnerId === uid ||
-            rowFriendId === uid ||
-            (normMyCode && (rowOwnerCode === normMyCode || rowFriendCode === normMyCode));
-
-          if (!isSelfRecord) {
-            if (row.owner_user_name) {
-              takenNames.add(String(row.owner_user_name).trim().normalize('NFKC').toLowerCase());
-            }
-            if (row.friend_user_name) {
-              takenNames.add(String(row.friend_user_name).trim().normalize('NFKC').toLowerCase());
-            }
-          }
-        });
-        setRemoteTakenUserNames(takenNames);
-
-        const relatedRows = allRows.filter((row: any) => {
-          const rowOwnerId = String(row.owner_user_id || '');
-          const rowFriendId = String(row.friend_user_id || '');
-          const rowOwnerCode = normalizeFriendCode(String(row.owner_friend_code || ''));
-          const rowFriendCode = normalizeFriendCode(String(row.friend_code || ''));
-          return (
-            rowOwnerId === uid ||
-            rowFriendId === uid ||
-            (normMyCode && (rowOwnerCode === normMyCode || rowFriendCode === normMyCode))
-          );
-        });
-
-        const mapped: FriendUser[] = [];
-        relatedRows.forEach((row: any) => {
-          const rowOwnerId = String(row.owner_user_id || '');
-          const rowFriendId = String(row.friend_user_id || '');
-          const rowOwnerCode = normalizeFriendCode(String(row.owner_friend_code || ''));
-          const rowFriendCode = normalizeFriendCode(String(row.friend_code || ''));
-
-          const isSelfRow =
-            rowOwnerId === uid &&
-            rowFriendId === uid &&
-            rowOwnerCode === normMyCode &&
-            rowFriendCode === normMyCode;
-          if (isSelfRow) return;
-
-          const isMyOwnerRow = rowOwnerId === uid || (normMyCode && rowOwnerCode === normMyCode);
-          const isIncomingForMe =
-            (rowFriendId === uid || (normMyCode && rowFriendCode === normMyCode)) && !isMyOwnerRow;
-
-          const otherUserId = isIncomingForMe ? rowOwnerId : rowFriendId;
-          const otherCode = isIncomingForMe ? rowOwnerCode : rowFriendCode;
-          const otherNick = isIncomingForMe
-            ? (row.owner_nickname || row.owner_user_name || rowOwnerCode || 'Friend')
-            : (row.friend_nickname || row.friend_name || row.friend_user_name || rowFriendCode || 'Friend');
-          const otherUserName = isIncomingForMe
-            ? (row.owner_user_name || '')
-            : (row.friend_user_name || '');
-
-          if (!otherCode && !otherUserId && otherNick === 'Friend') return;
-          if (otherUserId === uid && otherCode === normMyCode) return;
-
-          const rawStatus = String(row.status || 'accepted');
-          let normalizedStatus: FriendRelationStatus = 'accepted';
-          if (isIncomingForMe) {
-            normalizedStatus = rawStatus === 'accepted' ? 'accepted' : 'pending_received';
-          } else {
-            normalizedStatus =
-              rawStatus === 'pending_sent' || rawStatus === 'pending_received'
-                ? rawStatus
-                : 'accepted';
-          }
-
-          mapped.push({
-            id: row.id || `f_${otherCode || otherUserId || otherNick}`,
-            userId: otherUserId || '',
-            userName: otherUserName,
-            friendCode: otherCode || '',
-            name: otherNick,
-            avatar: row.friend_avatar || '',
-            bio: row.friend_bio || '',
-            postsCount: Number(row.posts_count || 0),
-            status: normalizedStatus,
-          });
-        });
-
-        setFriendsList((prev) => {
-          const validKeys = new Set<string>();
-          mapped.forEach((f) => {
-            const key = normalizeFriendCode(f.friendCode) || f.userId || f.name;
-            if (key) validKeys.add(key);
-          });
-
-          const byKey = new Map<string, FriendUser>();
-          prev.forEach((f) => {
-            const key = normalizeFriendCode(f.friendCode) || f.userId || f.name;
-            if (key && validKeys.has(key)) {
-              byKey.set(key, f);
-            }
-          });
-          mapped.forEach((f) => {
-            const key = normalizeFriendCode(f.friendCode) || f.userId || f.name;
-            const existing = byKey.get(key);
-            if (existing) {
-              const priority: Record<FriendRelationStatus, number> = {
-                accepted: 3,
-                pending_received: 2,
-                pending_sent: 1,
-              };
-              const exStatus = existing.status || 'accepted';
-              const nextStatus = f.status || 'accepted';
-              const chosenStatus =
-                priority[nextStatus] >= priority[exStatus] ? nextStatus : exStatus;
-              byKey.set(key, {
-                ...existing,
-                ...f,
-                name: f.name && f.name !== f.friendCode ? f.name : existing.name,
-                userName: f.userName || existing.userName,
-                status: chosenStatus,
-              });
-            } else if (key) {
-              byKey.set(key, f);
-            }
-          });
-          return Array.from(byKey.values());
-        });
-      }
-    } catch (err: any) {
-      if (!silentWarning) showWarning(`⚠️ フレンド同期エラー: ${err?.message || '通信エラー'}`);
-    }
-  };
-
-  const flushPendingSpotsQueue = async () => {
-    if (!supabase || typeof window === 'undefined') return;
-    try {
-      const rawQueue = localStorage.getItem('wap_pending_spots_queue_v1');
-      if (!rawQueue) return;
-      const queue = JSON.parse(rawQueue);
-      if (!Array.isArray(queue) || queue.length === 0) return;
-
-      const { error } = await supabase.from('spots').upsert(queue, { onConflict: 'id' });
-      if (!error) {
-        localStorage.removeItem('wap_pending_spots_queue_v1');
-      }
-    } catch {}
-  };
-
-  const flushPendingReportsQueue = async () => {
-    if (!supabase || typeof window === 'undefined') return;
-    try {
-      const rawQueue = localStorage.getItem('wap_pending_reports_queue_v1');
-      if (!rawQueue) return;
-      const queue = JSON.parse(rawQueue);
-      if (!Array.isArray(queue) || queue.length === 0) return;
-
-      const { error } = await supabase.from('reports').insert(queue);
-      if (!error) {
-        localStorage.removeItem('wap_pending_reports_queue_v1');
-      }
-    } catch {}
-  };
-
-  const handleRestoreFromBackupCode = async (rawCode: string) => {
-    const trimmed = rawCode.trim();
-    if (!trimmed) {
-      showWarning('⚠️ 「WAP1-」から始まる引き継ぎコードを入力してください。');
-      return;
-    }
-    try {
-      const parsed = decodeCompactTransferCode(trimmed);
-      if (!parsed || typeof parsed !== 'object') {
-        showWarning('⚠️ 引き継ぎコードの形式が正しくありません。コピー内容をご確認ください。');
-        return;
-      }
-
-      const prof = parsed.p || parsed.profile;
-      let restoredUid = currentUserId;
-      let restoredFc = myFriendCode;
-      let restoredUserName = userName;
-      let restoredNickname = nickname;
-      let restoredBio = userBio;
-      let restoredAvatar = userAvatar;
-
-      if (prof) {
-        const nextUid = prof.uid || prof.userId;
-        const nextFc = prof.fc || prof.friendCode;
-        const nextName = prof.un || prof.userName;
-        const nextNick = prof.nn ?? prof.nickname ?? prof.un ?? prof.userName;
-        const nextBio = prof.ub ?? prof.userBio;
-        const nextAvatar = prof.ua ?? prof.userAvatar;
-        const nextLang = prof.ul || prof.userLangCode;
-        const nextCountry = prof.uc || prof.userCountry;
-        const nextTheme = prof.mt || prof.mapTheme;
-
-        if (nextUid) {
-          restoredUid = String(nextUid);
-          setCurrentUserId(restoredUid);
-          localStorage.setItem('wap_device_user_id_v1', restoredUid);
-        }
-        if (nextFc) {
-          restoredFc = normalizeFriendCode(String(nextFc));
-          setMyFriendCode(restoredFc);
-          localStorage.setItem('wap_my_friend_code_v1', restoredFc);
-        }
-        if (nextName) {
-          restoredUserName = sanitizeUsernameInput(String(nextName));
-          setUserName(restoredUserName);
-          setSavedUserName(restoredUserName);
-        }
-        if (typeof nextNick === 'string') {
-          restoredNickname = String(nextNick);
-          setNickname(restoredNickname);
-        }
-        if (typeof nextBio === 'string') {
-          restoredBio = nextBio;
-          setUserBio(restoredBio);
-        }
-        if (typeof nextAvatar === 'string') {
-          restoredAvatar = nextAvatar;
-          setUserAvatar(restoredAvatar);
-        }
-        if (nextLang) setUserLangCode(String(nextLang));
-        if (nextCountry && COUNTRIES[String(nextCountry)]) {
-          setUserCountry(String(nextCountry));
-        }
-        if (nextTheme) setMapTheme(nextTheme as MapThemeType);
-      }
-
-      const restoredSpots = Array.isArray(parsed.s) ? parsed.s : parsed.spots;
-      if (Array.isArray(restoredSpots) && restoredSpots.length > 0) {
-        const cleanSpots = restoredSpots.filter((sp: Spot) => hasRealMediaOrValidSpot(sp));
-        setSpots(cleanSpots);
-        localStorage.setItem('wap_local_spots_v13', JSON.stringify(cleanSpots));
-        if (supabase) {
-          for (const sp of cleanSpots) {
-            try {
-              await supabase.from('spots').upsert(spotToSupabaseRow(sp), { onConflict: 'id' });
-            } catch {}
-          }
-        }
-      }
-
-      const restoredFriends = Array.isArray(parsed.f) ? parsed.f : parsed.friendsList;
-      if (Array.isArray(restoredFriends)) {
-        setFriendsList(restoredFriends);
-        localStorage.setItem('wap_friends_v13', JSON.stringify(restoredFriends));
-      }
-
-      const restoredLikes = Array.isArray(parsed.l) ? parsed.l : parsed.likedSpotIds;
-      if (Array.isArray(restoredLikes)) {
-        setLikedSpotIds(restoredLikes);
-      }
-
-      const restoredBlocks = Array.isArray(parsed.b) ? parsed.b : parsed.blockedUsers;
-      if (Array.isArray(restoredBlocks)) {
-        setBlockedUsers(restoredBlocks);
-      }
-
-      const effectiveNick = (restoredNickname || '').trim() || (restoredUserName || '').trim() || 'traveler';
-      if (restoredUserName.trim()) {
-        await registerSelfFriendDirectory(restoredUid, restoredFc, restoredUserName.trim(), effectiveNick, restoredBio, restoredAvatar, true);
-        await fetchFriendsFromSupabase(restoredUid, restoredFc, true);
-      }
-
-      setIsRestoredAccountSession(true);
-      localStorage.setItem('wap_onboarded_v1', 'true');
-      setIsMapReady(true);
-      setIsOnboarding(false);
-      setIsTransferModalOpen(false);
-      setRestoreCodeInput('');
-      showToast('✅ 引き継ぎコードからデータを復元しました！');
-    } catch {
-      showWarning('⚠️ 引き継ぎコードを読み込めませんでした。文字が途切れていないかご確認ください。');
-    }
-  };
-
-  const upsertFriendRowWithFallback = async (
-    fullRow: Record<string, any>,
-    basicRow: Record<string, any>
-  ): Promise<{ ok: boolean; errorMsg: string }> => {
-    if (!supabase) {
-      return { ok: false, errorMsg: 'Supabase not configured' };
-    }
-    const { error } = await supabase.from('friends').upsert(fullRow, { onConflict: 'id' });
-    if (!error) {
-      return { ok: true, errorMsg: '' };
-    }
-    const { error: retryErr } = await supabase.from('friends').upsert(basicRow, { onConflict: 'id' });
-    if (!retryErr) {
-      return { ok: true, errorMsg: '' };
-    }
-    return {
-      ok: false,
-      errorMsg: retryErr.message || error.message || 'DB error',
-    };
-  };
-
-  const handleAddFriendByCode = async (rawInput: string) => {
-    if (isAddingFriend) return;
-    const parsedQr = parseFriendQrPayload(rawInput);
-    const normalizedCode = parsedQr.code;
-
-    if (!normalizedCode || !/^WAP-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(normalizedCode)) {
-      showWarning('⚠️ フレンドコードは「WAP-XXXX-XXXX」の形式で入力してください。');
-      return;
-    }
-
-    if (normalizedCode === normalizeFriendCode(myFriendCode)) {
-      showWarning('⚠️ 自分自身のフレンドコードは追加できません。');
-      return;
-    }
-
-    const existingRelation = friendsList.find(
-      (f) => normalizeFriendCode(f.friendCode) === normalizedCode
-    );
-    if (existingRelation) {
-      showToast(`ℹ️ 「${normalizedCode}」は既にフレンドまたは申請済みです`);
-      setManualFriendCodeInput('');
-      setIsScanQrOpen(false);
-      return;
-    }
-
-    setIsAddingFriend(true);
-    try {
-      let targetUserId = parsedQr.userId;
-      let targetUserName = parsedQr.name || normalizedCode;
-      let targetAvatar = '';
-      let targetBio = '';
-      let targetPostsCount = 0;
-
-      if (supabase) {
-        const { data: selfRows, error: lookupErr } = await supabase
-          .from('friends')
-          .select('*')
-          .eq('owner_friend_code', normalizedCode)
-          .limit(10);
-
-        if (lookupErr) {
-          showWarning(`⚠️ フレンド検索に失敗しました: ${lookupErr.message}`);
-          return;
-        }
-
-        if (Array.isArray(selfRows) && selfRows.length > 0) {
-          const selfRow =
-            selfRows.find((r: any) => String(r.id || '').startsWith('self_')) || selfRows[0];
-          targetUserId = String(selfRow.owner_user_id || targetUserId || '');
-          targetUserName = String(
-            selfRow.owner_nickname ||
-            selfRow.friend_name ||
-            selfRow.owner_user_name ||
-            targetUserName
-          );
-          targetAvatar = String(selfRow.friend_avatar || '');
-          targetBio = String(selfRow.friend_bio || targetBio);
-          targetPostsCount = Number(selfRow.posts_count || 0);
-        } else {
-          const { data: fallbackRows } = await supabase
-            .from('friends')
-            .select('*')
-            .eq('friend_code', normalizedCode)
-            .limit(10);
-          if (Array.isArray(fallbackRows) && fallbackRows.length > 0) {
-            const matchedRow = fallbackRows[0];
-            targetUserId = String(matchedRow.friend_user_id || matchedRow.owner_user_id || targetUserId || '');
-            targetUserName = String(
-              matchedRow.friend_nickname ||
-              matchedRow.friend_name ||
-              matchedRow.owner_user_name ||
-              targetUserName
-            );
-            targetAvatar = String(matchedRow.friend_avatar || '');
-            targetBio = String(matchedRow.friend_bio || targetBio);
-            targetPostsCount = Number(matchedRow.posts_count || 0);
-          }
-        }
-
-        const effectiveNick = displayName;
-        const sentId = `${currentUserId}_${normalizedCode}`;
-        const receivedId = `${targetUserId || normalizedCode}_${myFriendCode}`;
-
-        const sentBasic = {
-          id: sentId,
-          owner_user_id: currentUserId,
-          owner_user_name: (savedUserName || userName).trim() || effectiveNick,
-          owner_friend_code: myFriendCode,
-          friend_user_id: targetUserId,
-          friend_name: targetUserName,
-          friend_code: normalizedCode,
-          friend_avatar: targetAvatar,
-          friend_bio: targetBio,
-          posts_count: targetPostsCount,
-          status: 'pending_sent',
-        };
-        const sentFull = {
-          ...sentBasic,
-          owner_nickname: effectiveNick,
-          friend_nickname: targetUserName,
-        };
-
-        const sentRes = await upsertFriendRowWithFallback(sentFull, sentBasic);
-        if (!sentRes.ok) {
-          showWarning(`⚠️ フレンド申請の送信に失敗しました: ${sentRes.errorMsg}`);
-          return;
-        }
-
-        const receivedBasic = {
-          id: receivedId,
-          owner_user_id: targetUserId || normalizedCode,
-          owner_user_name: targetUserName,
-          owner_friend_code: normalizedCode,
-          friend_user_id: currentUserId,
-          friend_name: effectiveNick,
-          friend_code: myFriendCode,
-          friend_avatar: userAvatar || '',
-          friend_bio: userBio || '',
-          posts_count: mySpots.length,
-          status: 'pending_received',
-        };
-        const receivedFull = {
-          ...receivedBasic,
-          owner_nickname: targetUserName,
-          friend_user_name: (savedUserName || userName).trim() || effectiveNick,
-          friend_nickname: effectiveNick,
-        };
-
-        const receivedRes = await upsertFriendRowWithFallback(receivedFull, receivedBasic);
-        if (!receivedRes.ok) {
-          showWarning(`⚠️ 相手側への申請登録に失敗しました: ${receivedRes.errorMsg}`);
-          return;
-        }
-      }
-
-      const matchedSpotsCount = spots.filter(
-        (s) => (targetUserId && s.userId === targetUserId) || (targetUserName && s.userName === targetUserName)
-      ).length;
-
-      setFriendsList((prev) => [
-        ...prev,
-        {
-          id: `${currentUserId}_${normalizedCode}`,
-          userId: targetUserId,
-          friendCode: normalizedCode,
-          name: targetUserName,
-          avatar: targetAvatar,
-          bio: targetBio,
-          postsCount: matchedSpotsCount || targetPostsCount,
-          status: 'pending_sent',
-        },
-      ]);
-
-      setManualFriendCodeInput('');
-      setIsScanQrOpen(false);
-      showToast(`📨 「${targetUserName}（${normalizedCode}）」にフレンド申請を送りました`);
-    } finally {
-      setIsAddingFriend(false);
-    }
-  };
-
-  const findBothSidesFriendRowIds = async (target: FriendUser): Promise<string[]> => {
-    const ids = new Set<string>();
-    if (target.id) ids.add(target.id);
-    const normTargetCode = normalizeFriendCode(target.friendCode);
-    const normMyCode = normalizeFriendCode(myFriendCode);
-
-    if (normTargetCode && currentUserId) {
-      ids.add(`${currentUserId}_${normTargetCode}`);
-    }
-    if (normMyCode && (target.userId || normTargetCode)) {
-      ids.add(`${target.userId || normTargetCode}_${normMyCode}`);
-    }
-
-    if (!supabase) return Array.from(ids);
-
-    try {
-      const { data, error } = await supabase.from('friends').select('*').limit(500);
-      if (!error && Array.isArray(data)) {
-        data.forEach((row: any) => {
-          const rowId = String(row.id || '');
-          if (!rowId) return;
-          const rOwnerId = String(row.owner_user_id || '');
-          const rFriendId = String(row.friend_user_id || '');
-          const rOwnerCode = normalizeFriendCode(String(row.owner_friend_code || ''));
-          const rFriendCode = normalizeFriendCode(String(row.friend_code || ''));
-
-          const involvesMe =
-            rOwnerId === currentUserId ||
-            rFriendId === currentUserId ||
-            (normMyCode && (rOwnerCode === normMyCode || rFriendCode === normMyCode));
-
-          const involvesTarget =
-            (normTargetCode && (rOwnerCode === normTargetCode || rFriendCode === normTargetCode)) ||
-            (target.userId && (rOwnerId === target.userId || rFriendId === target.userId));
-
-          if ((involvesMe && involvesTarget) || rowId === target.id) {
-            ids.add(rowId);
-          }
-        });
-      }
-    } catch {}
-
-    return Array.from(ids);
-  };
-
-  const handleApproveFriendRequest = async (target: FriendUser) => {
-    const normalizedCode = normalizeFriendCode(target.friendCode);
-    const rowIds = await findBothSidesFriendRowIds(target);
-
-    if (supabase && rowIds.length > 0) {
-      for (const id of rowIds) {
-        const { error } = await supabase.from('friends').update({ status: 'accepted' }).eq('id', id);
-        if (error) {
-          showWarning(`⚠️ フレンド承認に失敗しました: ${error.message}`);
-          return;
-        }
-      }
-    }
-
-    setFriendsList((prev) =>
-      prev.map((f) =>
-        normalizeFriendCode(f.friendCode) === normalizedCode || f.id === target.id
-          ? { ...f, status: 'accepted' }
-          : f
-      )
-    );
-
-    showToast(`🎉 「${target.name}」さんとフレンドになりました！`);
-  };
-
-  const handleCancelOrDeclineFriendRequest = async (target: FriendUser, isSentByMe: boolean) => {
-    const confirmMsg = isSentByMe
-      ? `「${target.name}（${target.friendCode}）」へのフレンド申請を取り消しますか？`
-      : `「${target.name}（${target.friendCode}）」からのフレンド申請を拒否しますか？`;
-    if (!window.confirm(confirmMsg)) return;
-
-    const normalizedCode = normalizeFriendCode(target.friendCode);
-    const rowIds = await findBothSidesFriendRowIds(target);
-
-    if (supabase && rowIds.length > 0) {
-      for (const id of rowIds) {
-        const { error } = await supabase.from('friends').delete().eq('id', id);
-        if (error) {
-          showWarning(`⚠️ 申請の取り消しに失敗しました: ${error.message}`);
-          return;
-        }
-      }
-    }
-
-    setFriendsList((prev) =>
-      prev.filter(
-        (f) => f.id !== target.id && normalizeFriendCode(f.friendCode) !== normalizedCode
-      )
-    );
-
-    showToast(isSentByMe ? '✓ フレンド申請を取り消しました' : '✓ フレンド申請を拒否しました');
-  };
-
-  const handleRemoveFriendWithConfirm = async (target: FriendUser) => {
-    const confirmed = window.confirm(`「${target.name}（${target.friendCode}）」をフレンドから削除しますか？`);
-    if (!confirmed) return;
-
-    const normalizedCode = normalizeFriendCode(target.friendCode);
-    const rowIds = await findBothSidesFriendRowIds(target);
-
-    if (supabase && rowIds.length > 0) {
-      for (const id of rowIds) {
-        const { error } = await supabase.from('friends').delete().eq('id', id);
-        if (error) {
-          showWarning(`⚠️ フレンド削除に失敗しました: ${error.message}`);
-          return;
-        }
-      }
-    }
-
-    setFriendsList((prev) =>
-      prev.filter(
-        (f) => f.id !== target.id && normalizeFriendCode(f.friendCode) !== normalizedCode
-      )
-    );
-    if (selectedFriend && (selectedFriend.id === target.id || normalizeFriendCode(selectedFriend.friendCode) === normalizedCode)) {
-      setSelectedFriend(null);
-    }
-
-    showToast(`🗑️ 「${target.name}」さんをフレンドから削除しました`);
-  };
-
-  const handleSaveProfileWithValidation = async (closeModalOnSuccess: boolean): Promise<boolean> => {
-    if (isSavingProfile) return false;
-
-    const trimmedNick = nickname.trim().normalize('NFKC');
-    if (!trimmedNick || trimmedNick.length < 1 || trimmedNick.length > 20) {
-      showWarning('⚠️ ニックネームは1〜20文字で入力してください。');
-      return false;
-    }
-
-    const checkNick = checkSpamAndInappropriateContent(trimmedNick);
-    if (checkNick.isViolating) {
-      showWarning(checkNick.reason);
-      return false;
-    }
-
-    const checkBio = checkSpamAndInappropriateContent(userBio);
-    if (checkBio.isViolating) {
-      showWarning(checkBio.reason);
-      return false;
-    }
-
-    const nameValidation = validateUniqueUserName(
-      userName,
-      spots,
-      friendsList,
-      myOwnerIds,
-      remoteTakenUserNames,
-      myFriendCode
-    );
-    if (!nameValidation.ok) {
-      showWarning(nameValidation.reason);
-      return false;
-    }
-
-    const isChangingExistingUsername =
-      Boolean(savedUserName) && nameValidation.normalizedName !== savedUserName;
-
-    if (isChangingExistingUsername) {
-      const nowTs = Date.now();
-      const cutoff = nowTs - USERNAME_CHANGE_WINDOW_MS;
-      const recentChanges = usernameChangeTimestamps.filter((ts) => ts > cutoff);
-      if (recentChanges.length >= USERNAME_CHANGE_MAX_COUNT) {
-        showWarning('⚠️ ユーザー名の変更は14日間に2回までです。期間経過後に再度お試しください。');
-        return false;
-      }
-      const nextHistory = [...recentChanges, nowTs];
-      setUsernameChangeTimestamps(nextHistory);
-      try {
-        localStorage.setItem('wap_username_change_history_v1', JSON.stringify(nextHistory));
-      } catch {}
-    }
-
-    setIsSavingProfile(true);
-    try {
-      if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
-        document.activeElement.blur();
-      }
-      setUserName(nameValidation.normalizedName);
-      setSavedUserName(nameValidation.normalizedName);
-      setNickname(trimmedNick);
-
-      Promise.race([
-        (async () => {
-          await registerSelfFriendDirectory(
-            currentUserId,
-            myFriendCode,
-            nameValidation.normalizedName,
-            trimmedNick,
-            userBio,
-            userAvatar,
-            true
-          );
-          await fetchFriendsFromSupabase(currentUserId, myFriendCode, true);
-        })(),
-        new Promise((resolve) => setTimeout(resolve, 3000)),
-      ]).catch(() => {});
-
-      if (closeModalOnSuccess) {
-        setIsEditProfileOpen(false);
-        showToast('✨ プロフィールを保存しました');
-      }
-      return true;
-    } finally {
-      setIsSavingProfile(false);
-    }
-  };
+```tsx
   const resetPreviewToSafeCenter = () => {
     setPreviewScale(1);
     setPreviewOffset({ x: 0, y: 0 });
@@ -5138,6 +6002,7 @@ export default function WapApp() {
       showToast(`📍 「${placeLabel}」にスポットを投稿しました！`);
     }
   };
+
   const handleSaveMyMap = async (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
@@ -5944,7 +6809,6 @@ export default function WapApp() {
           </div>
         )}
 
-        {/* 投稿ボタン押下後の「写真」と「動画」を分けて選ぶピッカーモーダル */}
         {isMediaTypePickerOpen && (
           <div
             onClick={() => setIsMediaTypePickerOpen(false)}
@@ -6020,7 +6884,6 @@ export default function WapApp() {
           </div>
         )}
 
-        {/* アイコン画像の位置・拡大率調節モーダル */}
         {isAvatarEditorOpen && draftAvatarDataUrl && (
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.78)', zIndex: 100035, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '18px', touchAction: 'none' }}>
             <div style={{ background: '#ffffff', color: '#0f172a', borderRadius: '22px', maxWidth: '370px', width: '100%', padding: '20px', boxShadow: '0 24px 60px rgba(0,0,0,0.4)', textAlign: 'center', boxSizing: 'border-box' }}>
@@ -6139,7 +7002,6 @@ export default function WapApp() {
           </div>
         )}
 
-        {/* 投稿削除ボタン押下時の2段階目「最終確認」モーダル */}
         {deleteSpotConfirmTargetId && (
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.76)', zIndex: 100029, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '18px', touchAction: 'manipulation' }}>
             <div style={{ background: '#ffffff', color: '#0f172a', borderRadius: '22px', maxWidth: '390px', width: '100%', padding: '22px', boxShadow: '0 24px 60px rgba(0,0,0,0.4)', boxSizing: 'border-box' }}>
@@ -6178,7 +7040,6 @@ export default function WapApp() {
           </div>
         )}
 
-        {/* メール（通知一覧）モーダル */}
         {isNotificationsOpen && (
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.65)', zIndex: 100015, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', touchAction: 'manipulation' }}>
             <div className="scrollable-content" style={{ background: '#ffffff', color: '#0f172a', borderRadius: '22px', maxWidth: '410px', width: '100%', maxHeight: '82vh', overflowY: 'auto', padding: '20px', boxShadow: '0 24px 60px rgba(0,0,0,0.35)', boxSizing: 'border-box' }}>
@@ -6280,7 +7141,6 @@ export default function WapApp() {
           </div>
         )}
 
-        {/* 通報モーダル：「その他」を押した時のみ詳細入力バナーを表示＆誤表記を修正 */}
         {reportTargetInfo && (
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.68)', zIndex: 100005, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '18px', touchAction: 'manipulation' }}>
             <div style={{ background: '#ffffff', color: '#0f172a', borderRadius: '22px', maxWidth: '390px', width: '100%', padding: '22px', boxShadow: '0 24px 60px rgba(0,0,0,0.35)' }}>
@@ -6366,7 +7226,6 @@ export default function WapApp() {
           </div>
         )}
 
-        {/* 複数固まっているピンの投稿一覧モーダル */}
         {isMultiPostsModalOpen && (
           <div style={{ position: 'fixed', inset: 0, width: '100vw', height: '100dvh', background: '#ffffff', color: '#0f172a', zIndex: 100001, display: 'flex', flexDirection: 'column', boxSizing: 'border-box', paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 'calc(24px + env(safe-area-inset-bottom, 0px))', touchAction: 'pan-y' }}>
             <div style={{ height: '54px', padding: '0 12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #e2e8f0', background: '#ffffff', flexShrink: 0, gap: '8px' }}>
@@ -6450,7 +7309,6 @@ export default function WapApp() {
           </div>
         )}
 
-        {/* QRコード表示・スキャン・フレンド詳細・カレンダー日付詳細・位置情報ガイド */}
         {isLocationGuideOpen && (
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 99990, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px' }}>
             <div style={{ background: '#ffffff', color: '#0f172a', borderRadius: '20px', maxWidth: '380px', width: '100%', padding: '24px', boxShadow: '0 20px 50px rgba(0,0,0,0.3)', textAlign: 'center' }}>
@@ -7017,7 +7875,6 @@ export default function WapApp() {
           </div>
         )}
 
-        {/* ピン絞り込み画面：「ペットOK」のすぐ横に「駐車場あり」を配置 */}
         {isModeSelectScreenOpen && (
           <div style={{ position: 'fixed', inset: 0, width: '100vw', height: '100dvh', background: '#ffffff', color: '#0f172a', zIndex: 100002, display: 'flex', flexDirection: 'column', boxSizing: 'border-box', paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 'calc(24px + env(safe-area-inset-bottom, 0px))', touchAction: 'pan-y' }}>
             <div style={{ height: '54px', padding: '0 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #e2e8f0', background: '#ffffff', flexShrink: 0, gap: '8px' }}>
@@ -7257,7 +8114,6 @@ export default function WapApp() {
           </div>
         )}
 
-        {/* 初期設定（オンボーディング） */}
         {isOnboarding && (
           <div style={{ position: 'fixed', inset: 0, background: '#ffffff', color: '#0f172a', zIndex: 100000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px', touchAction: 'none' }}>
             <div className="scrollable-content" style={{ background: '#ffffff', color: '#0f172a', borderRadius: '24px', maxWidth: '440px', width: '100%', maxHeight: '92dvh', overflowY: 'auto', padding: '24px 22px', boxShadow: '0 20px 60px rgba(0,0,0,0.15)', textAlign: 'center', touchAction: 'pan-y', border: '1px solid #e2e8f0', boxSizing: 'border-box' }}>
@@ -7611,7 +8467,6 @@ export default function WapApp() {
           </div>
         )}
 
-        {/* プロフィール編集モーダル */}
         {isEditProfileOpen && (
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 8000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px' }}>
             <div style={{ background: '#ffffff', color: '#0f172a', borderRadius: '20px', maxWidth: '380px', width: '100%', padding: '24px', boxShadow: '0 20px 50px rgba(0,0,0,0.3)' }}>
@@ -7731,7 +8586,6 @@ export default function WapApp() {
           </div>
         )}
 
-        {/* ヘッダー */}
         <header style={{ height: '48px', padding: '0 12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: headerBgColor, color: headerTextColor, borderBottom: '1px solid #e2e8f0', flexShrink: 0, zIndex: 700, touchAction: 'manipulation' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0, flex: 1 }}>
             <button type="button" onClick={() => setIsSettingsOpen(true)} style={{ background: 'transparent', border: 'none', fontSize: '18px', cursor: 'pointer', padding: '4px', flexShrink: 0, color: headerTextColor }}>
@@ -7941,7 +8795,6 @@ export default function WapApp() {
                 onDoubleTap={handleMapDoubleTap}
               />
 
-              {/* 右下のマップ操作ボタン群（メニューバーと被らないよう bottom: calc(82px + env(safe-area-inset-bottom, 0px)) に配置） */}
               <div style={{ position: 'absolute', bottom: 'calc(82px + env(safe-area-inset-bottom, 0px))', right: '16px', zIndex: 550, display: 'flex', flexDirection: 'column', gap: '8px', boxSizing: 'border-box' }}>
                 <button
                   type="button"
@@ -7997,7 +8850,6 @@ export default function WapApp() {
               </div>
             </div>
 
-            {/* 左下の投稿ボタン：メニューバー（bottom: 4px, height: 54px）と被らないよう bottom: calc(82px + env(safe-area-inset-bottom, 0px)) に配置 */}
             <div style={{ position: 'absolute', bottom: 'calc(82px + env(safe-area-inset-bottom, 0px))', left: '16px', zIndex: 550, boxSizing: 'border-box' }}>
               <button
                 type="button"
@@ -8025,7 +8877,7 @@ export default function WapApp() {
             </div>
           </div>
 
-          {/* タイムラインタブ：右端の動くスクロールバー線を非表示＆住所表示 */}
+          {/* タイムラインタブ */}
           {currentTab === 'timeline' && (
             <div className="scrollable-content wap-timeline-no-scrollbar" style={{ flex: 1, overflowY: isAnyTimelineCommentOpen ? 'hidden' : 'auto', background: '#0f172a', display: 'flex', flexDirection: 'column', scrollSnapType: isAnyTimelineCommentOpen ? 'none' : 'y mandatory', height: '100%', WebkitOverflowScrolling: 'touch', touchAction: isAnyTimelineCommentOpen ? 'none' : 'pan-y', paddingBottom: 'calc(92px + env(safe-area-inset-bottom, 0px))', boxSizing: 'border-box' }}>
               <div style={{ position: 'sticky', top: 0, zIndex: 500, padding: '10px 16px', background: 'rgba(15,23,42,0.9)', backdropFilter: 'blur(8px)', display: 'flex', gap: '8px' }}>
@@ -8747,7 +9599,7 @@ export default function WapApp() {
           )}
         </div>
 
-        {/* 下のメニュー選択バー：もっと下（bottom: calc(4px + env(safe-area-inset-bottom, 0px)) / height: 56px）に下げて投稿ボタンと重ならないように配置 */}
+        {/* 下のメニュー選択バー：一番下に下げて投稿ボタンと完全分離 */}
         {!isOnboarding && !isMultiPostsModalOpen && !isModeSelectScreenOpen && !isKeyboardOpen && pendingUploads.length === 0 && !selectedSpot && (
           <nav style={{ position: 'fixed', bottom: 'calc(4px + env(safe-area-inset-bottom, 0px))', left: '16px', right: '16px', maxWidth: '420px', margin: '0 auto', height: '56px', background: 'rgba(255, 255, 255, 0.98)', backdropFilter: 'blur(12px)', border: '1px solid #cbd5e1', borderRadius: '28px', boxShadow: '0 6px 24px rgba(0, 0, 0, 0.2)', display: 'flex', justifyContent: 'space-around', alignItems: 'center', zIndex: 950, boxSizing: 'border-box', padding: '0 8px', touchAction: 'manipulation' }}>
             <button type="button" onClick={() => { setSelectedSpot(null); setCurrentTab('map'); }} style={{ background: 'transparent', border: 'none', cursor: 'pointer', fontSize: '11px', fontWeight: currentTab === 'map' ? '900' : 'normal', color: currentTab === 'map' ? themeAccent : '#64748b', padding: '4px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1px', flex: 1, touchAction: 'manipulation' }}>
@@ -8768,7 +9620,6 @@ export default function WapApp() {
           </nav>
         )}
 
-        {/* 設定メニュー・利用規約・ガイド・フルスクリーン・詳細・投稿モーダル */}
         {isSettingsOpen && (
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 6000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', touchAction: 'manipulation' }}>
             <div className="scrollable-content" style={{ background: '#ffffff', color: '#0f172a', padding: '24px', paddingBottom: 'calc(36px + env(safe-area-inset-bottom, 0px))', borderRadius: '20px', maxWidth: '400px', width: '100%', maxHeight: '85vh', overflowY: 'auto', touchAction: 'pan-y' }}>
