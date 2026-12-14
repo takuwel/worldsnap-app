@@ -2369,15 +2369,6 @@ const TimelineAutoVideo = ({
       >
         {isMuted ? '🔇 消音' : '🔊 ON'}
       </button>
-    </div>
-  );
-};
-(raw);
-} catch {}
-}
-return [];
-});
-
 const [spots, setSpots] = useState<Spot[]>(() => {
 if (typeof window !== 'undefined') {
 try {
