@@ -4582,7 +4582,6 @@ export default function WapApp() {
       setIsSavingProfile(false);
     }
   };
-  ```tsx
   const resetPreviewToSafeCenter = () => {
     setPreviewScale(1);
     setPreviewOffset({ x: 0, y: 0 });
