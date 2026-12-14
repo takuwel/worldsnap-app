@@ -876,7 +876,9 @@ function clampPreviewTransform(
   const clampedY = Math.max(-maxY, Math.min(maxY, offset.y));
   return { scale: safeScale, offset: { x: clampedX, y: clampedY } };
 }
-
+// ==========================================
+// 1. 型定義 & 多言語・196カ国・季節・自然現象マスターデータ
+// ==========================================
 export type ViewCategory =
   | 'view'
   | 'gourmet'
@@ -893,6 +895,7 @@ export type MapThemeType = 'light' | 'dark' | 'pastel';
 export type MultiPostSortType = 'newest' | 'likes' | 'views';
 export type SeasonKey = 'spring' | 'summer' | 'autumn' | 'winter';
 export type FriendRelationStatus = 'accepted' | 'pending_sent' | 'pending_received';
+export type RankingFilterType = 'all' | 'view' | 'gourmet' | 'cafe' | 'onsen' | 'sauna' | 'cottage_villa' | 'inn' | 'shopping' | 'rain' | 'pet' | 'parking' | 'video';
 
 export interface SeasonNaturalTag {
   id: string;
@@ -1566,47 +1569,47 @@ function buildDictionaryForLang(langCode: string): Record<string, string> {
 第3条（コンテンツの安全性・通報・ブロック・アカウント削除）
 1. ユーザー名の一意性およびNGワード・URL/連絡先・連続投稿制限により安全なコミュニティを維持します。
 2. 各投稿や個別コメント、タイムライン・詳細画面には理由選択式の「通報」機能および悪質ユーザーの「ブロック（🚫）」機能、設定画面からの「アカウント削除（退会）」機能、ならびにお問い合わせ窓口（wap.support.official@gmail.com）を完備しています。`,
-    guideFullText: `📖【wap（ワップ）かんたん操作ガイド（小学生でもわかる！）】
+    guideFullText: `📖【wap（ワップ）操作ガイド】
 
-★ wapってどんなアプリ？
-地図の上に「写真」や「動画」のピンを置いて、世界中の旅の思い出やおすすめスポットを共有できる地図アプリだよ！
-
-━━━━━━━━━━━━━━━━━━━━
-1. 🗺️ マップ（地図）のつかいかた
-━━━━━━━━━━━━━━━━━━━━
-・画面を指でなぞって地図を動かせるよ。
-・1つの画面には「いいね数＋新着順＋今の季節」で人気の高い上位20個が写真ピンで大きく表示され、それ以外は小さなドットで表示されるから地図が見やすいよ！
-・ピンをタップするとそのピンがいちばん前に大きく表示されて、まわりのピンは半透明になるよ。もう一度タップすると投稿の詳細が開くよ！
-・複数固まっているピンを押すと投稿一覧が開くよ！
-・右下のボタン：
-  🎯＝いまいる場所にとぶよ
-  🪟＝地図を少しひろく見るよ
-  💾＝いま見ている地図を画像として保存できるよ
+■ アプリの概要
+地図上に「写真」や「動画」のピンを配置し、世界中の旅行記録やおすすめスポットを共有できるマップ型SNSアプリです。
 
 ━━━━━━━━━━━━━━━━━━━━
-2. 🔎 ピンのしぼりこみ・さがしかた
+1. 🗺️ マップ画面の基本操作
 ━━━━━━━━━━━━━━━━━━━━
-・上の検索バーに「京都」や「#絶景」と入れると、場所やハッシュタグでさがせるよ。
-・左の「ピンを絞り込む」ボタンから、9つのジャンルや「🐕 ペットOK」「🅿️ 駐車場あり」「❤️ 保存済み」、さらに「今いる季節」に自動であわせた旬のタグでしぼりこめるよ！
+・指でドラッグして地図を移動、2本指のピンチ操作やダブルタップで拡大・縮小ができます。
+・1画面につき「いいね数・新着順・現在の季節」で評価の高い上位20件が写真ピンで表示され、それ以外は小さなドットで表示されるため視認性に優れています。
+・ピン（単体・複数集約ピンどちらも）を1回タップすると最前面に大きく拡大表示され、周囲のピンは半透明になります。拡大状態でもう1回タップすると詳細画面または投稿一覧が開きます。
+・右下の操作ボタン：
+  🎯：現在地へ移動
+  🪟：広域表示に段階ズームアウト
+  💾：現在表示中の地図を画像として保存
 
 ━━━━━━━━━━━━━━━━━━━━
-3. 📷＋ 写真・動画のとうこう方法
+2. 🔎 ピンの絞り込み・検索方法
 ━━━━━━━━━━━━━━━━━━━━
-・左下の「📷＋ 写真 / 動画を追加」ボタンを押すと、「📷 写真を選ぶ」「🎬 動画を選ぶ」を分けて選べるよ！
-・写真は指で動かしたり「＋」「－」ボタンで大きさや位置をちょうせいできるよ。
+・上部検索バーに地域名・駅名や「#絶景」などのハッシュタグを入力して検索できます。
+・「ピンを絞り込む」ボタンから、9種類のジャンル・「ペットOK」「駐車場あり」「保存済み」「いいね数（◯件以上）」で細かく絞り込めます。
+・さらに「景色」ジャンル選択時には、ベース国の季節に合わせた旬の自然現象タグでも絞り込み可能です。
 
 ━━━━━━━━━━━━━━━━━━━━
-4. 🗓️ タイムライン＆🏆 ランキング（100位まで）
+3. 📷＋ 写真・動画の投稿手順
 ━━━━━━━━━━━━━━━━━━━━
-・タイムラインでは、写真や動画をたてスワイプで次々と見られるよ。
-・ランキングは100位まで見られて、1位・2位・3位とトップ10は特別な色で表示されるよ。自分の投稿がランクインすると通知が届くよ！
+・左下の「📷＋ 写真 / 動画を追加」ボタンから、「写真を選ぶ」「動画を選ぶ」を分けて選択できます。
+・プレビュー画面では指での移動や「＋」「－」ボタンで位置・拡大率を調整でき、場所検索または写真の位置情報（EXIF）から住所を設定して投稿します。
 
 ━━━━━━━━━━━━━━━━━━━━
-5. 👤 マイページ＆👥 フレンド＆⚙️ せってい
+4. 🗓️ タイムライン＆🏆 ランキング
 ━━━━━━━━━━━━━━━━━━━━
-・マイページでは、自分の投稿・📅 ログカレンダー・❤️ 保存・🏅 バッジ・👥 フレンドが見られるよ。
-・ユーザー名はアルファベット・.（ドット）・_（アンダーバー）のみ30文字までで、14日間に2回まで変更できるよ。
-・左上の「☰」から、言語・マップの色・通知のフリック切り替え・データ引き継ぎ・アカウント削除ができるよ。`
+・タイムラインでは縦スワイプで投稿を連続閲覧でき、右上の「⛶」ボタンで全画面拡大表示も可能です。
+・ランキングでは「総合」に加えて「景色」「グルメ」「カフェ」「温泉」「サウナ」「コテージ・ヴィラ」「宿」「ペットOK」「駐車場あり」「動画」など部門別に上位100位まで閲覧できます。自分の投稿がランクインまたはいいねされると通知が届きます。
+
+━━━━━━━━━━━━━━━━━━━━
+5. 👤 マイページ・フレンド・設定
+━━━━━━━━━━━━━━━━━━━━
+・マイページでは自分の投稿一覧・📅 ログカレンダー・❤️ 保存済み・🏅 バッジ・👥 フレンド管理を確認できます。
+・ユーザー名は半角英字・ドット（.）・アンダースコア（_）のみ30文字以内で、14日間に2回まで変更可能です。
+・左上「☰」の設定メニューから、表示言語・マップ配色・通知設定・データ引き継ぎ・アカウント削除が行えます。`
   };
 
   if (langCode === 'ja') return jaDict;
@@ -1887,6 +1890,22 @@ const ALL_MODES: { cat: ViewCategory; emoji: string; labelKey: string }[] = [
   { cat: 'inn', emoji: '🏠', labelKey: 'inn' },
 ];
 
+const RANKING_DIVISIONS: { id: RankingFilterType; emoji: string; label: string }[] = [
+  { id: 'all', emoji: '👑', label: '総合' },
+  { id: 'view', emoji: '🏔️', label: '景色' },
+  { id: 'gourmet', emoji: '🍔', label: 'グルメ' },
+  { id: 'cafe', emoji: '☕', label: 'カフェ' },
+  { id: 'onsen', emoji: '♨️', label: '温泉' },
+  { id: 'sauna', emoji: '🧖', label: 'サウナ' },
+  { id: 'cottage_villa', emoji: '🏡', label: 'コテージ' },
+  { id: 'inn', emoji: '🏠', label: '宿' },
+  { id: 'shopping', emoji: '🛍️', label: '買物' },
+  { id: 'rain', emoji: '🌧️', label: '雨の日' },
+  { id: 'pet', emoji: '🐕', label: 'ペットOK' },
+  { id: 'parking', emoji: '🅿️', label: '駐車場' },
+  { id: 'video', emoji: '🎬', label: '動画' },
+];
+
 const FlickToggleSwitch = ({
   checked,
   onChange,
@@ -2008,17 +2027,19 @@ function convertDMSToDD(dms: number[], ref: string): number {
   return dd;
 }
 
+// 動画から確実に1フレームを切り出して高画質JPEGサムネイルを生成
 function generateVideoThumbnail(file: File, fallbackTitle = 'VIDEO'): Promise<string> {
   return new Promise((resolve) => {
     const placeholder = createCustomSpotPlaceholder(fallbackTitle, true);
     try {
       const video = document.createElement('video');
-      video.preload = 'metadata';
+      video.preload = 'auto';
       const objectUrl = URL.createObjectURL(file);
       video.src = objectUrl;
       video.muted = true;
       video.playsInline = true;
-      video.crossOrigin = 'anonymous';
+      video.setAttribute('playsinline', 'true');
+      video.setAttribute('muted', 'true');
 
       let settled = false;
       let triedFallbackSeek = false;
@@ -2037,9 +2058,9 @@ function generateVideoThumbnail(file: File, fallbackTitle = 'VIDEO'): Promise<st
 
       const captureFrame = (): string | null => {
         try {
-          const vw = video.videoWidth || 320;
-          const vh = video.videoHeight || 240;
-          if (!vw || !vh) return null;
+          const vw = video.videoWidth;
+          const vh = video.videoHeight;
+          if (!vw || !vh || vw < 2 || vh < 2) return null;
           const canvas = document.createElement('canvas');
           canvas.width = 480;
           canvas.height = Math.max(270, Math.round((480 * vh) / vw));
@@ -2048,8 +2069,8 @@ function generateVideoThumbnail(file: File, fallbackTitle = 'VIDEO'): Promise<st
             ctx.imageSmoothingEnabled = true;
             ctx.imageSmoothingQuality = 'high';
             ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-            const dataUri = canvas.toDataURL('image/jpeg', 0.88);
-            if (dataUri && dataUri.length > 500) {
+            const dataUri = canvas.toDataURL('image/jpeg', 0.9);
+            if (dataUri && dataUri.length > 1000) {
               return dataUri;
             }
           }
@@ -2057,37 +2078,38 @@ function generateVideoThumbnail(file: File, fallbackTitle = 'VIDEO'): Promise<st
         return null;
       };
 
+      const handleReadyToCapture = () => {
+        setTimeout(() => {
+          if (settled) return;
+          const captured = captureFrame();
+          if (captured) {
+            finish(captured);
+          } else if (!triedFallbackSeek) {
+            triedFallbackSeek = true;
+            try {
+              video.currentTime = 0.01;
+            } catch {}
+          }
+        }, 80);
+      };
+
       video.onloadedmetadata = () => {
         const dur = video.duration && isFinite(video.duration) ? video.duration : 1;
-        const targetTime = Math.min(Math.max(0.05, dur * 0.1), 1.5);
+        const targetTime = Math.min(Math.max(0.05, dur * 0.1), 1.2);
         try {
           video.currentTime = targetTime;
         } catch {
-          const captured = captureFrame();
-          if (captured) finish(captured);
+          handleReadyToCapture();
         }
       };
 
-      video.onseeked = () => {
-        const captured = captureFrame();
-        if (captured) {
-          finish(captured);
-          return;
-        }
-        if (!triedFallbackSeek) {
-          triedFallbackSeek = true;
-          try {
-            video.currentTime = 0;
-          } catch {}
-        }
-      };
+      video.onseeked = handleReadyToCapture;
+      video.onloadeddata = handleReadyToCapture;
+      video.oncanplay = handleReadyToCapture;
 
-      video.onloadeddata = () => {
-        const captured = captureFrame();
-        if (captured) {
-          finish(captured);
-        }
-      };
+      try {
+        video.load();
+      } catch {}
 
       video.onerror = () => finish(placeholder);
       setTimeout(() => {
@@ -2095,7 +2117,7 @@ function generateVideoThumbnail(file: File, fallbackTitle = 'VIDEO'): Promise<st
           const captured = captureFrame();
           finish(captured || placeholder);
         }
-      }, 4000);
+      }, 4500);
     } catch {
       resolve(placeholder);
     }
@@ -2816,15 +2838,16 @@ const LeafletMapComponent = ({
         const dotMarker = L.marker([cl.lat, cl.lon], { icon: dotIcon, zIndexOffset });
         dotMarker.on('click', (e: any) => {
           if (e?.originalEvent) L.DomEvent.stopPropagation(e.originalEvent);
-          if (count > 1) {
-            onSelectClusterRef.current(groupSpots);
-            return;
-          }
+          // 複数ピン集約時も、1回目のタップでピンを拡大し、2回目のタップで一覧を開く
           if (!isFocused) {
             onFocusSpotRef.current(spot.id);
             return;
           }
-          onSelectSpotRef.current(spot);
+          if (count > 1) {
+            onSelectClusterRef.current(groupSpots);
+          } else {
+            onSelectSpotRef.current(spot);
+          }
         });
         dotMarker.addTo(markerGroup);
         return;
@@ -2871,15 +2894,16 @@ const LeafletMapComponent = ({
       const marker = L.marker([cl.lat, cl.lon], { icon, zIndexOffset });
       marker.on('click', (e: any) => {
         if (e?.originalEvent) L.DomEvent.stopPropagation(e.originalEvent);
-        if (count > 1) {
-          onSelectClusterRef.current(groupSpots);
-          return;
-        }
+        // 複数ピン集約時も、1回目のタップでピンを拡大し、2回目のタップで一覧を開く
         if (!isFocused) {
           onFocusSpotRef.current(spot.id);
           return;
         }
-        onSelectSpotRef.current(spot);
+        if (count > 1) {
+          onSelectClusterRef.current(groupSpots);
+        } else {
+          onSelectSpotRef.current(spot);
+        }
       });
       marker.addTo(markerGroup);
     });
@@ -3010,6 +3034,8 @@ export default function WapApp() {
   const [filterPetOk, setFilterPetOk] = useState<boolean>(false);
   const [filterParkingOk, setFilterParkingOk] = useState<boolean>(false);
   const [filterSavedOnly, setFilterSavedOnly] = useState<boolean>(false);
+  const [filterMinLikes, setFilterMinLikes] = useState<number>(0);
+  const [rankingFilter, setRankingFilter] = useState<RankingFilterType>('all');
   const [focusedSpotId, setFocusedSpotId] = useState<string | null>(null);
   const [isModeSelectScreenOpen, setIsModeSelectScreenOpen] = useState<boolean>(false);
   const [mapTheme, setMapTheme] = useState<MapThemeType>('light');
@@ -3104,6 +3130,11 @@ export default function WapApp() {
   const [likedSpotIds, setLikedSpotIds] = useState<string[]>(() => {
     if (typeof window !== 'undefined') {
       try {
+        const hasCompletedOnboarding = Boolean(localStorage.getItem('wap_onboarded_v1'));
+        if (!hasCompletedOnboarding) {
+          localStorage.removeItem('wap_liked_spot_ids_v1');
+          return [];
+        }
         const raw = localStorage.getItem('wap_liked_spot_ids_v1');
         if (raw) {
           const parsed = JSON.parse(raw);
@@ -3142,6 +3173,11 @@ export default function WapApp() {
   const [spots, setSpots] = useState<Spot[]>(() => {
     if (typeof window !== 'undefined') {
       try {
+        const hasCompletedOnboarding = Boolean(localStorage.getItem('wap_onboarded_v1'));
+        if (!hasCompletedOnboarding) {
+          localStorage.setItem('wap_local_spots_v13', JSON.stringify(INITIAL_SPOTS));
+          return INITIAL_SPOTS;
+        }
         const saved = localStorage.getItem('wap_local_spots_v13');
         if (saved) {
           const parsed = JSON.parse(saved);
@@ -3157,6 +3193,11 @@ export default function WapApp() {
   const [friendsList, setFriendsList] = useState<FriendUser[]>(() => {
     if (typeof window !== 'undefined') {
       try {
+        const hasCompletedOnboarding = Boolean(localStorage.getItem('wap_onboarded_v1'));
+        if (!hasCompletedOnboarding) {
+          localStorage.removeItem('wap_friends_v13');
+          return [];
+        }
         const saved = localStorage.getItem('wap_friends_v13');
         if (saved) {
           const parsed = JSON.parse(saved);
@@ -3343,6 +3384,10 @@ export default function WapApp() {
         if ((s.reportCount || 0) >= AUTO_HIDE_REPORT_THRESHOLD) return false;
         if (!selectedCategories.includes(s.category)) return false;
 
+        if (filterMinLikes > 0) {
+          if (Number(s.savedCount || 0) < filterMinLikes) return false;
+        }
+
         if (filterSavedOnly) {
           if (!likedSpotIds.includes(s.id)) return false;
         }
@@ -3358,7 +3403,7 @@ export default function WapApp() {
           if (!s.hasParking && !hasParkTag) return false;
         }
 
-        if (selectedSeasonalTagLabels.length > 0) {
+        if (isViewModePrioritized && selectedSeasonalTagLabels.length > 0) {
           const spotSeasonTags = inferSpotSeasonalTags(s);
           const matchesSelectedTag = selectedSeasonalTagLabels.some((selectedLabel) =>
             spotSeasonTags.includes(selectedLabel)
@@ -3388,7 +3433,7 @@ export default function WapApp() {
           computePriorityScore(b, currentCountrySeason, userCountry, isViewModePrioritized) -
           computePriorityScore(a, currentCountrySeason, userCountry, isViewModePrioritized)
       );
-  }, [spots, deletedSpotIds, deletedUserIds, blockedUsers, reportedSpotIds, selectedCategories, filterSavedOnly, likedSpotIds, filterPetOk, filterParkingOk, selectedSeasonalTagLabels, displayScope, acceptedFriends, activeSearchFilter, isMyOwnedSpot, currentCountrySeason, userCountry, isViewModePrioritized]);
+  }, [spots, deletedSpotIds, deletedUserIds, blockedUsers, reportedSpotIds, selectedCategories, filterMinLikes, filterSavedOnly, likedSpotIds, filterPetOk, filterParkingOk, selectedSeasonalTagLabels, displayScope, acceptedFriends, activeSearchFilter, isMyOwnedSpot, currentCountrySeason, userCountry, isViewModePrioritized]);
 
   const timelineSpots = useMemo(() => {
     const validSpots = spots.filter(
@@ -3435,20 +3480,28 @@ export default function WapApp() {
 
   const rankingSpots = useMemo(() => {
     return [...spots]
-      .filter(
-        (s) =>
-          hasRealMediaOrValidSpot(s) &&
-          !deletedSpotIds.includes(s.id) &&
-          !deletedUserIds.includes(s.userId) &&
-          !blockedUsers.includes(s.userId) &&
-          !blockedUsers.includes(s.userName) &&
-          !(s.userHandle && blockedUsers.includes(s.userHandle)) &&
-          !reportedSpotIds.includes(s.id) &&
-          (s.reportCount || 0) < AUTO_HIDE_REPORT_THRESHOLD
-      )
+      .filter((s) => {
+        if (
+          !hasRealMediaOrValidSpot(s) ||
+          deletedSpotIds.includes(s.id) ||
+          deletedUserIds.includes(s.userId) ||
+          blockedUsers.includes(s.userId) ||
+          blockedUsers.includes(s.userName) ||
+          (s.userHandle && blockedUsers.includes(s.userHandle)) ||
+          reportedSpotIds.includes(s.id) ||
+          (s.reportCount || 0) >= AUTO_HIDE_REPORT_THRESHOLD
+        ) {
+          return false;
+        }
+        if (rankingFilter === 'all') return true;
+        if (rankingFilter === 'pet') return Boolean(s.isPetFriendly);
+        if (rankingFilter === 'parking') return Boolean(s.hasParking);
+        if (rankingFilter === 'video') return s.fileType === 'video';
+        return s.category === rankingFilter;
+      })
       .sort((a, b) => ((b.savedCount || 0) * 3 + (b.viewsCount || 0)) - ((a.savedCount || 0) * 3 + (a.viewsCount || 0)))
       .slice(0, 100);
-  }, [spots, deletedSpotIds, deletedUserIds, blockedUsers, reportedSpotIds]);
+  }, [spots, deletedSpotIds, deletedUserIds, blockedUsers, reportedSpotIds, rankingFilter]);
 
   const mySpots = useMemo(
     () =>
@@ -3478,11 +3531,8 @@ export default function WapApp() {
   );
 
   const visitedCountryCount = useMemo(() => new Set(mySpots.map((s) => s.countryCode)).size, [mySpots]);
-  const totalMySavedCount = useMemo(() => {
-    const receivedSaves = mySpots.reduce((acc, cur) => acc + (cur.savedCount || 0), 0);
-    const myLikedSaves = savedSpots.filter((s) => !isMyOwnedSpot(s)).length;
-    return receivedSaves + myLikedSaves;
-  }, [mySpots, savedSpots, isMyOwnedSpot]);
+  // セーブ数（Saves）は実際の「保存」タブ表示件数と一致させ、新規作成時にズレが出ないようにする
+  const totalMySavedCount = savedSpots.length;
   const totalMyViewsCount = useMemo(
     () => mySpots.reduce((acc, cur) => acc + Math.max(0, Number(cur.viewsCount || 0)), 0),
     [mySpots]
@@ -4846,6 +4896,7 @@ export default function WapApp() {
     setFilterPetOk(false);
     setFilterParkingOk(false);
     setFilterSavedOnly(false);
+    setFilterMinLikes(0);
     setSelectedSeasonalTagLabels([]);
     setShowOtherSeasons(false);
     setActiveFilterSeason(currentCountrySeason);
@@ -4939,15 +4990,29 @@ export default function WapApp() {
     if (!validProfile) return;
 
     if (!isRestoredAccountSession) {
-      setSpots(INITIAL_SPOTS);
+      // 新規アカウント作成時は過去の投稿・いいね・フレンド・通知・削除/ブロック履歴を完全にリセットする
+      const cleanInitial = INITIAL_SPOTS.map((s) => ({ ...s, savedCount: 430, viewsCount: 1250 }));
+      setSpots(cleanInitial);
       setLikedSpotIds([]);
       setFriendsList([]);
       setNotificationsList([]);
+      setBlockedUsers([]);
+      setReportedSpotIds([]);
+      setReportedCommentIds([]);
+      setDeletedSpotIds([]);
+      setDeletedUserIds([]);
       try {
-        localStorage.setItem('wap_local_spots_v13', JSON.stringify(INITIAL_SPOTS));
+        localStorage.setItem('wap_local_spots_v13', JSON.stringify(cleanInitial));
         localStorage.removeItem('wap_liked_spot_ids_v1');
         localStorage.removeItem('wap_friends_v13');
         localStorage.removeItem('wap_notifications_list_v1');
+        localStorage.removeItem('wap_blocked_users_v1');
+        localStorage.removeItem('wap_reported_spots_v1');
+        localStorage.removeItem('wap_reported_comments_v1');
+        localStorage.removeItem('wap_deleted_spot_ids_v1');
+        localStorage.removeItem('wap_deleted_user_ids_v1');
+        localStorage.removeItem('wap_pending_spots_queue_v1');
+        localStorage.removeItem('wap_pending_reports_queue_v1');
       } catch {}
     }
 
@@ -5149,22 +5214,6 @@ export default function WapApp() {
       const ownSpotIds = ownSpots.map((s) => s.id);
       const idsToBlock = Array.from(new Set(['me', currentUserId, ...ownSpots.map((s) => s.userId).filter(Boolean)]));
 
-      setDeletedSpotIds((prev) => {
-        const next = Array.from(new Set([...prev, ...ownSpotIds]));
-        try {
-          localStorage.setItem('wap_deleted_spot_ids_v1', JSON.stringify(next));
-        } catch {}
-        return next;
-      });
-
-      setDeletedUserIds((prev) => {
-        const next = Array.from(new Set([...prev, ...idsToBlock]));
-        try {
-          localStorage.setItem('wap_deleted_user_ids_v1', JSON.stringify(next));
-        } catch {}
-        return next;
-      });
-
       await deleteStorageMediaForSpots(ownSpots);
 
       if (supabase) {
@@ -5190,9 +5239,10 @@ export default function WapApp() {
         }
       }
 
-      setSpots(INITIAL_SPOTS);
+      const freshInitial = INITIAL_SPOTS.map((s) => ({ ...s, savedCount: 430, viewsCount: 1250 }));
+      setSpots(freshInitial);
       try {
-        localStorage.setItem('wap_local_spots_v13', JSON.stringify(INITIAL_SPOTS));
+        localStorage.setItem('wap_local_spots_v13', JSON.stringify(freshInitial));
       } catch {}
 
       localStorage.removeItem('wap_pending_spots_queue_v1');
@@ -5201,7 +5251,10 @@ export default function WapApp() {
       localStorage.removeItem('wap_blocked_users_v1');
       localStorage.removeItem('wap_reported_spots_v1');
       localStorage.removeItem('wap_reported_comments_v1');
+      localStorage.removeItem('wap_deleted_spot_ids_v1');
+      localStorage.removeItem('wap_deleted_user_ids_v1');
       localStorage.removeItem('wap_liked_spot_ids_v1');
+      localStorage.removeItem('wap_notifications_list_v1');
       localStorage.removeItem('wap_onboarded_v1');
       localStorage.removeItem('wap_device_user_id_v1');
       localStorage.removeItem('wap_my_friend_code_v1');
@@ -5221,9 +5274,12 @@ export default function WapApp() {
       setUserAvatar('');
       setFriendsList([]);
       setLikedSpotIds([]);
+      setNotificationsList([]);
       setBlockedUsers([]);
       setReportedSpotIds([]);
       setReportedCommentIds([]);
+      setDeletedSpotIds([]);
+      setDeletedUserIds([]);
       setSelectedSpot(null);
       setIsSettingsOpen(false);
       setIsRestoredAccountSession(false);
@@ -6136,16 +6192,18 @@ export default function WapApp() {
     } catch {}
   }, [notificationsList]);
 
+  // 自分の投稿がランクイン（上位100位以内）した時に通知
   useEffect(() => {
-    if (!isClient || !notificationsEnabled) return;
+    if (!isClient || isOnboarding || !notificationsEnabled) return;
     rankingSpots.forEach((spot, idx) => {
       if (!isMyOwnedSpot(spot)) return;
       const rankNum = idx + 1;
-      const notifId = `rank_in_${spot.id}_${rankNum}`;
+      const notifId = `rank_in_${rankingFilter}_${spot.id}_${rankNum}`;
       setNotificationsList((prev) => {
         if (prev.some((n) => n.id === notifId)) return prev;
         const rankBadge = rankNum === 1 ? '🥇 1位' : rankNum === 2 ? '🥈 2位' : rankNum === 3 ? '🥉 3位' : rankNum <= 10 ? `🔥 TOP10 (${rankNum}位)` : `🏆 ${rankNum}位`;
-        const body = `あなたの投稿「${spot.title}」が${rankBadge}にランクインしました！`;
+        const divLabel = RANKING_DIVISIONS.find((d) => d.id === rankingFilter)?.label || '総合';
+        const body = `あなたの投稿「${spot.title}」が【${divLabel}】ランキングで${rankBadge}にランクインしました！`;
         const item: AppNotificationItem = {
           id: notifId,
           kind: 'ranking',
@@ -6160,10 +6218,42 @@ export default function WapApp() {
         return [item, ...prev].slice(0, 50);
       });
     });
-  }, [rankingSpots, isClient, notificationsEnabled, displayName, isMyOwnedSpot]);
+  }, [rankingSpots, rankingFilter, isClient, isOnboarding, notificationsEnabled, displayName, isMyOwnedSpot]);
+
+  // 自分の投稿がいいね（Saved）された時・コメントされた時・フレンド申請が来た時に通知
+  const prevMySpotLikesRef = useRef<Record<string, number>>({});
+  useEffect(() => {
+    if (!isClient || isOnboarding) return;
+    const nextCounts: Record<string, number> = {};
+    mySpots.forEach((spot) => {
+      const currentLikes = Number(spot.savedCount || 0);
+      nextCounts[spot.id] = currentLikes;
+      const prevLikes = prevMySpotLikesRef.current[spot.id];
+      if (notificationsEnabled && prevLikes !== undefined && currentLikes > prevLikes) {
+        const notifId = `like_${spot.id}_${currentLikes}`;
+        const body = `あなたの投稿「${spot.title || 'スポット'}」にいいねされました！（合計 ${currentLikes}件）`;
+        setNotificationsList((prev) => {
+          if (prev.some((n) => n.id === notifId)) return prev;
+          const item: AppNotificationItem = {
+            id: notifId,
+            kind: 'like',
+            title: 'いいね通知',
+            body,
+            actorName: displayName,
+            targetSpotId: spot.id,
+            createdAt: formatZeroPaddedDate(new Date()),
+            read: false,
+          };
+          triggerDeviceBannerNotification('wap: いいね通知', body, notifId);
+          return [item, ...prev].slice(0, 50);
+        });
+      }
+    });
+    prevMySpotLikesRef.current = nextCounts;
+  }, [mySpots, isClient, isOnboarding, notificationsEnabled, displayName]);
 
   useEffect(() => {
-    if (!isClient || !notificationsEnabled) return;
+    if (!isClient || isOnboarding || !notificationsEnabled) return;
     mySpots.forEach((spot) => {
       const cList = spot.comments || [];
       cList.forEach((c) => {
@@ -6214,7 +6304,7 @@ export default function WapApp() {
         return [item, ...prev].slice(0, 50);
       });
     });
-  }, [spots, receivedFriendRequests, isClient, notificationsEnabled, myOwnerIds, userName, nickname, mySpots]);
+  }, [spots, receivedFriendRequests, isClient, isOnboarding, notificationsEnabled, myOwnerIds, userName, nickname, mySpots]);
 
   useEffect(() => {
     setActiveFilterSeason(currentCountrySeason);
@@ -6580,13 +6670,15 @@ export default function WapApp() {
     !filterPetOk &&
     !filterParkingOk &&
     !filterSavedOnly &&
+    filterMinLikes === 0 &&
     selectedSeasonalTagLabels.length === 0;
   const selectedModeLabels = [
     ...ALL_MODES.filter((m) => selectedCategories.includes(m.cat)).map((m) => `${m.emoji}${t(m.labelKey)}`),
     ...(filterPetOk ? [`🐕${t('petOk')}`] : []),
     ...(filterParkingOk ? [`🅿️${t('parkingOk')}`] : []),
     ...(filterSavedOnly ? [`❤️${t('savedOnlyFilter')}`] : []),
-    ...selectedSeasonalTagLabels.map((st) => `🌿${st}`),
+    ...(filterMinLikes > 0 ? [`👍${filterMinLikes}以上`] : []),
+    ...(isViewModePrioritized ? selectedSeasonalTagLabels.map((st) => `🌿${st}`) : []),
   ];
 
   const filterButtonDisplayText = isAllModesSelected
@@ -8003,95 +8095,128 @@ export default function WapApp() {
                 </button>
               </div>
 
-              <div style={{ background: '#f8fafc', borderRadius: '16px', padding: '14px', border: '1px solid #e2e8f0' }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '6px', flexWrap: 'wrap' }}>
-                  <div style={{ fontSize: '13px', fontWeight: '900', color: '#0f172a' }}>
-                    {currentConfig.flag} {getLocalizedLabelText(currentConfig.names, userLangCode)} × {SEASON_META[showOtherSeasons ? activeFilterSeason : currentCountrySeason].emoji} {SEASON_META[showOtherSeasons ? activeFilterSeason : currentCountrySeason].label}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setShowOtherSeasons((prev) => !prev)}
-                    style={{
-                      padding: '6px 10px',
-                      borderRadius: '10px',
-                      border: `1px solid ${showOtherSeasons ? PIN_BLUE_COLOR : '#cbd5e1'}`,
-                      background: showOtherSeasons ? '#e0f2fe' : '#ffffff',
-                      color: showOtherSeasons ? PIN_BLUE_COLOR : '#334155',
-                      fontSize: '11px',
-                      fontWeight: 'bold',
-                      cursor: 'pointer',
-                      touchAction: 'manipulation',
-                    }}
-                  >
-                    {showOtherSeasons ? '現在の季節に戻す ✓' : '他の季節を見る 🔄'}
-                  </button>
+              {/* いいね数（◯件以上）絞り込み */}
+              <div style={{ background: '#fff1f2', borderRadius: '16px', padding: '12px 14px', border: '1px solid #fecdd3' }}>
+                <div style={{ fontSize: '13px', fontWeight: '900', color: '#be123c', marginBottom: '8px' }}>
+                  ❤️ いいね数で絞り込む
                 </div>
-
-                {isViewModePrioritized && (
-                  <div style={{ fontSize: '11px', color: PIN_BLUE_COLOR, background: '#e0f2fe', border: '1px solid #bae6fd', borderRadius: '8px', padding: '6px 10px', marginBottom: '10px', fontWeight: 'bold' }}>
-                    🏔️ 「景色」モードON中：{getLocalizedLabelText(currentConfig.names, userLangCode)}の現在の季節（{SEASON_META[currentCountrySeason].emoji}{SEASON_META[currentCountrySeason].label}）の投稿を優先表示しています
-                  </div>
-                )}
-
-                {showOtherSeasons && (
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '6px', marginBottom: '10px' }}>
-                    {ALL_SEASON_KEYS.map((sKey) => {
-                      const isCurrentSeasonTab = activeFilterSeason === sKey;
-                      return (
-                        <button
-                          key={sKey}
-                          type="button"
-                          onClick={() => setActiveFilterSeason(sKey)}
-                          style={{
-                            padding: '7px 4px',
-                            borderRadius: '10px',
-                            border: `1.5px solid ${isCurrentSeasonTab ? PIN_BLUE_COLOR : '#cbd5e1'}`,
-                            background: isCurrentSeasonTab ? PIN_BLUE_COLOR : '#ffffff',
-                            color: isCurrentSeasonTab ? '#ffffff' : '#0f172a',
-                            fontSize: '11px',
-                            fontWeight: 'bold',
-                            cursor: 'pointer',
-                            touchAction: 'manipulation',
-                          }}
-                        >
-                          {SEASON_META[sKey].emoji} {SEASON_META[sKey].label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                  {availableFilterSeasonTags.map((tagItem) => {
-                    const isPicked = selectedSeasonalTagLabels.includes(tagItem.label);
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '6px' }}>
+                  {[0, 10, 50, 100, 300].map((minVal) => {
+                    const active = filterMinLikes === minVal;
                     return (
                       <button
-                        key={`${tagItem.season}-${tagItem.id}`}
+                        key={minVal}
                         type="button"
-                        onClick={() => toggleSeasonalFilterTag(tagItem.label)}
+                        onClick={() => setFilterMinLikes(minVal)}
                         style={{
-                          padding: '7px 12px',
-                          borderRadius: '20px',
-                          border: `1.5px solid ${isPicked ? PIN_BLUE_COLOR : '#cbd5e1'}`,
-                          background: isPicked ? PIN_BLUE_COLOR : '#ffffff',
-                          color: isPicked ? '#ffffff' : '#0f172a',
-                          fontSize: '12px',
-                          fontWeight: 'bold',
+                          padding: '8px 4px',
+                          borderRadius: '10px',
+                          border: `1.5px solid ${active ? '#e11d48' : '#fecdd3'}`,
+                          background: active ? '#e11d48' : '#ffffff',
+                          color: active ? '#ffffff' : '#881337',
+                          fontSize: '11px',
+                          fontWeight: '900',
                           cursor: 'pointer',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '4px',
                           touchAction: 'manipulation',
                         }}
                       >
-                        <span>{tagItem.emoji}</span>
-                        <span>{tagItem.label}</span>
-                        {isPicked && <span>✓</span>}
+                        {minVal === 0 ? 'すべて' : `${minVal}以上`}
                       </button>
                     );
                   })}
                 </div>
               </div>
+
+              {/* 季節の絞り込みボタンは「景色」を選択した時のみ表示 */}
+              {isViewModePrioritized && (
+                <div style={{ background: '#f8fafc', borderRadius: '16px', padding: '14px', border: '1px solid #e2e8f0' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '6px', flexWrap: 'wrap' }}>
+                    <div style={{ fontSize: '13px', fontWeight: '900', color: '#0f172a' }}>
+                      {currentConfig.flag} {getLocalizedLabelText(currentConfig.names, userLangCode)} × {SEASON_META[showOtherSeasons ? activeFilterSeason : currentCountrySeason].emoji} {SEASON_META[showOtherSeasons ? activeFilterSeason : currentCountrySeason].label}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowOtherSeasons((prev) => !prev)}
+                      style={{
+                        padding: '6px 10px',
+                        borderRadius: '10px',
+                        border: `1px solid ${showOtherSeasons ? PIN_BLUE_COLOR : '#cbd5e1'}`,
+                        background: showOtherSeasons ? '#e0f2fe' : '#ffffff',
+                        color: showOtherSeasons ? PIN_BLUE_COLOR : '#334155',
+                        fontSize: '11px',
+                        fontWeight: 'bold',
+                        cursor: 'pointer',
+                        touchAction: 'manipulation',
+                      }}
+                    >
+                      {showOtherSeasons ? '現在の季節に戻す ✓' : '他の季節を見る 🔄'}
+                    </button>
+                  </div>
+
+                  <div style={{ fontSize: '11px', color: PIN_BLUE_COLOR, background: '#e0f2fe', border: '1px solid #bae6fd', borderRadius: '8px', padding: '6px 10px', marginBottom: '10px', fontWeight: 'bold' }}>
+                    🏔️ 「景色」モードON中：{getLocalizedLabelText(currentConfig.names, userLangCode)}の現在季節（{SEASON_META[currentCountrySeason].emoji}{SEASON_META[currentCountrySeason].label}）の投稿を優先表示中
+                  </div>
+
+                  {showOtherSeasons && (
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '6px', marginBottom: '10px' }}>
+                      {ALL_SEASON_KEYS.map((sKey) => {
+                        const isCurrentSeasonTab = activeFilterSeason === sKey;
+                        return (
+                          <button
+                            key={sKey}
+                            type="button"
+                            onClick={() => setActiveFilterSeason(sKey)}
+                            style={{
+                              padding: '7px 4px',
+                              borderRadius: '10px',
+                              border: `1.5px solid ${isCurrentSeasonTab ? PIN_BLUE_COLOR : '#cbd5e1'}`,
+                              background: isCurrentSeasonTab ? PIN_BLUE_COLOR : '#ffffff',
+                              color: isCurrentSeasonTab ? '#ffffff' : '#0f172a',
+                              fontSize: '11px',
+                              fontWeight: 'bold',
+                              cursor: 'pointer',
+                              touchAction: 'manipulation',
+                            }}
+                          >
+                            {SEASON_META[sKey].emoji} {SEASON_META[sKey].label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                    {availableFilterSeasonTags.map((tagItem) => {
+                      const isPicked = selectedSeasonalTagLabels.includes(tagItem.label);
+                      return (
+                        <button
+                          key={`${tagItem.season}-${tagItem.id}`}
+                          type="button"
+                          onClick={() => toggleSeasonalFilterTag(tagItem.label)}
+                          style={{
+                            padding: '7px 12px',
+                            borderRadius: '20px',
+                            border: `1.5px solid ${isPicked ? PIN_BLUE_COLOR : '#cbd5e1'}`,
+                            background: isPicked ? PIN_BLUE_COLOR : '#ffffff',
+                            color: isPicked ? '#ffffff' : '#0f172a',
+                            fontSize: '12px',
+                            fontWeight: 'bold',
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            touchAction: 'manipulation',
+                          }}
+                        >
+                          <span>{tagItem.emoji}</span>
+                          <span>{tagItem.label}</span>
+                          {isPicked && <span>✓</span>}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -8776,7 +8901,7 @@ export default function WapApp() {
                 onDoubleTap={handleMapDoubleTap}
               />
 
-              <div style={{ position: 'absolute', bottom: 'calc(82px + env(safe-area-inset-bottom, 0px))', right: '16px', zIndex: 550, display: 'flex', flexDirection: 'column', gap: '8px', boxSizing: 'border-box' }}>
+              <div style={{ position: 'absolute', bottom: 'calc(72px + env(safe-area-inset-bottom, 0px))', right: '16px', zIndex: 550, display: 'flex', flexDirection: 'column', gap: '8px', boxSizing: 'border-box' }}>
                 <button
                   type="button"
                   title="現在地へ移動"
@@ -8831,7 +8956,7 @@ export default function WapApp() {
               </div>
             </div>
 
-            <div style={{ position: 'absolute', bottom: 'calc(82px + env(safe-area-inset-bottom, 0px))', left: '16px', zIndex: 550, boxSizing: 'border-box' }}>
+            <div style={{ position: 'absolute', bottom: 'calc(72px + env(safe-area-inset-bottom, 0px))', left: '16px', zIndex: 550, boxSizing: 'border-box' }}>
               <button
                 type="button"
                 onClick={() => setIsMediaTypePickerOpen(true)}
@@ -8972,10 +9097,11 @@ export default function WapApp() {
                             loading="lazy"
                           />
                         )}
-                        <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(to top, rgba(0,0,0,0.9) 0%, transparent 55%, rgba(0,0,0,0.2) 100%)', pointerEvents: 'none' }}></div>
+                        <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(to top, rgba(0,0,0,0.92) 0%, transparent 55%, rgba(0,0,0,0.2) 100%)', pointerEvents: 'none' }}></div>
                       </div>
 
-                      <div style={{ position: 'absolute', bottom: '84px', left: '14px', right: '76px', color: '#fff', pointerEvents: 'auto', touchAction: 'manipulation' }} onClick={(e) => e.stopPropagation()}>
+                      {/* タイムラインのキャプションが下のメニューバーと被らないよう十分に上へ配置 */}
+                      <div style={{ position: 'absolute', bottom: 'calc(112px + env(safe-area-inset-bottom, 0px))', left: '14px', right: '76px', color: '#fff', pointerEvents: 'auto', touchAction: 'manipulation' }} onClick={(e) => e.stopPropagation()}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px', flexWrap: 'wrap' }}>
                           <div>
                             <div style={{ fontSize: '11px', color: '#e0f2fe', fontWeight: 'bold' }}>
@@ -9006,11 +9132,11 @@ export default function WapApp() {
                         </div>
                         <h3 style={{ margin: '0 0 3px 0', fontSize: '15px', fontWeight: 'bold' }}>{spot.title}</h3>
                         {spot.description && (
-                          <p style={{ margin: 0, fontSize: '12px', color: '#e2e8f0', lineHeight: '1.35' }}>{spot.description}</p>
+                          <p style={{ margin: 0, fontSize: '12px', color: '#e2e8f0', lineHeight: '1.35', display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{spot.description}</p>
                         )}
                       </div>
 
-                      <div style={{ position: 'absolute', right: '14px', bottom: '165px', display: 'flex', flexDirection: 'column', gap: '14px', alignItems: 'center', color: '#fff', pointerEvents: 'auto', touchAction: 'manipulation' }} onClick={(e) => e.stopPropagation()}>
+                      <div style={{ position: 'absolute', right: '14px', bottom: 'calc(175px + env(safe-area-inset-bottom, 0px))', display: 'flex', flexDirection: 'column', gap: '14px', alignItems: 'center', color: '#fff', pointerEvents: 'auto', touchAction: 'manipulation' }} onClick={(e) => e.stopPropagation()}>
                         <button
                           type="button"
                           onClick={() => handleToggleLike(spot.id)}
@@ -9118,9 +9244,45 @@ export default function WapApp() {
             </div>
           )}
 
+          {/* ランキングタブ（部門別タブ切り替え・TOP 100・住所表示） */}
           {currentTab === 'ranking' && (
-            <div className="scrollable-content" style={{ flex: 1, overflowY: 'auto', padding: '16px', paddingBottom: 'calc(92px + env(safe-area-inset-bottom, 0px))', background: '#ffffff', touchAction: 'pan-y', boxSizing: 'border-box' }}>
-              <h2 style={{ fontSize: '16px', fontWeight: 'bold', marginBottom: '12px' }}>🏆 {t('ranking')} (TOP 100)</h2>
+            <div className="scrollable-content" style={{ flex: 1, overflowY: 'auto', padding: '14px 16px', paddingBottom: 'calc(92px + env(safe-area-inset-bottom, 0px))', background: '#ffffff', touchAction: 'pan-y', boxSizing: 'border-box' }}>
+              <h2 style={{ fontSize: '16px', fontWeight: 'bold', margin: '0 0 10px 0' }}>🏆 {t('ranking')} (TOP 100)</h2>
+
+              <div className="wap-timeline-no-scrollbar" style={{ display: 'flex', gap: '6px', overflowX: 'auto', paddingBottom: '10px', marginBottom: '8px', touchAction: 'pan-x' }}>
+                {RANKING_DIVISIONS.map((div) => {
+                  const active = rankingFilter === div.id;
+                  return (
+                    <button
+                      key={div.id}
+                      type="button"
+                      onClick={() => setRankingFilter(div.id)}
+                      style={{
+                        padding: '6px 12px',
+                        borderRadius: '18px',
+                        border: `1.5px solid ${active ? PIN_BLUE_COLOR : '#e2e8f0'}`,
+                        background: active ? PIN_BLUE_COLOR : '#f8fafc',
+                        color: active ? '#ffffff' : '#334155',
+                        fontSize: '11.5px',
+                        fontWeight: '900',
+                        whiteSpace: 'nowrap',
+                        cursor: 'pointer',
+                        flexShrink: 0,
+                        touchAction: 'manipulation',
+                      }}
+                    >
+                      {div.emoji} {div.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {rankingSpots.length === 0 && (
+                <div style={{ textAlign: 'center', padding: '36px 16px', color: '#64748b', fontSize: '12px', background: '#f8fafc', borderRadius: '14px', border: '1px solid #e2e8f0' }}>
+                  📭 この部門のランキング対象投稿はまだありません
+                </div>
+              )}
+
               {rankingSpots.map((s, i) => {
                 const rank = i + 1;
                 const distBadge = getSpotDistanceBadgeText(s);
@@ -9577,20 +9739,20 @@ export default function WapApp() {
           )}
         </div>
 
-        {/* 下のメニュー選択バー：さらに下に下げて投稿ボタン・マップボタンと完全分離 */}
+        {/* 下のメニュー選択バー：画面最下部に配置 */}
         {!isOnboarding && !isMultiPostsModalOpen && !isModeSelectScreenOpen && !isKeyboardOpen && pendingUploads.length === 0 && !selectedSpot && (
-          <nav style={{ position: 'fixed', bottom: 'calc(2px + env(safe-area-inset-bottom, 0px))', left: '16px', right: '16px', maxWidth: '420px', margin: '0 auto', height: '54px', background: 'rgba(255, 255, 255, 0.98)', backdropFilter: 'blur(12px)', border: '1px solid #cbd5e1', borderRadius: '27px', boxShadow: '0 6px 24px rgba(0, 0, 0, 0.2)', display: 'flex', justifyContent: 'space-around', alignItems: 'center', zIndex: 950, boxSizing: 'border-box', padding: '0 8px', touchAction: 'manipulation' }}>
+          <nav style={{ position: 'fixed', bottom: '0px', left: '16px', right: '16px', maxWidth: '420px', margin: '0 auto', height: '52px', background: 'rgba(255, 255, 255, 0.98)', backdropFilter: 'blur(12px)', border: '1px solid #cbd5e1', borderRadius: '26px', boxShadow: '0 6px 24px rgba(0, 0, 0, 0.2)', display: 'flex', justifyContent: 'space-around', alignItems: 'center', zIndex: 950, boxSizing: 'border-box', padding: '0 8px', touchAction: 'manipulation' }}>
             <button type="button" onClick={() => { setSelectedSpot(null); setCurrentTab('map'); }} style={{ background: 'transparent', border: 'none', cursor: 'pointer', fontSize: '11px', fontWeight: currentTab === 'map' ? '900' : 'normal', color: currentTab === 'map' ? themeAccent : '#64748b', padding: '4px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1px', flex: 1, touchAction: 'manipulation' }}>
-              <span style={{ fontSize: '19px' }}>🗺️</span><span>{t('map')}</span>
+              <span style={{ fontSize: '18px' }}>🗺️</span><span>{t('map')}</span>
             </button>
             <button type="button" onClick={() => { setSelectedSpot(null); setCurrentTab('timeline'); }} style={{ background: 'transparent', border: 'none', cursor: 'pointer', fontSize: '11px', fontWeight: currentTab === 'timeline' ? '900' : 'normal', color: currentTab === 'timeline' ? themeAccent : '#64748b', padding: '4px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1px', flex: 1, touchAction: 'manipulation' }}>
-              <span style={{ fontSize: '19px' }}>🗓️</span><span>{t('feed')}</span>
+              <span style={{ fontSize: '18px' }}>🗓️</span><span>{t('feed')}</span>
             </button>
             <button type="button" onClick={() => { setSelectedSpot(null); setCurrentTab('ranking'); }} style={{ background: 'transparent', border: 'none', cursor: 'pointer', fontSize: '11px', fontWeight: currentTab === 'ranking' ? '900' : 'normal', color: currentTab === 'ranking' ? themeAccent : '#64748b', padding: '4px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1px', flex: 1, touchAction: 'manipulation' }}>
-              <span style={{ fontSize: '19px' }}>🏆</span><span>{t('ranking')}</span>
+              <span style={{ fontSize: '18px' }}>🏆</span><span>{t('ranking')}</span>
             </button>
             <button type="button" onClick={() => { setSelectedSpot(null); setCurrentTab('profile'); }} style={{ background: 'transparent', border: 'none', cursor: 'pointer', fontSize: '11px', fontWeight: currentTab === 'profile' ? '900' : 'normal', color: currentTab === 'profile' ? themeAccent : '#64748b', padding: '4px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1px', flex: 1, touchAction: 'manipulation', position: 'relative' }}>
-              <span style={{ fontSize: '19px' }}>👤</span><span>{t('profile')}</span>
+              <span style={{ fontSize: '18px' }}>👤</span><span>{t('profile')}</span>
               {receivedFriendRequests.length > 0 && (
                 <span style={{ position: 'absolute', top: '3px', right: '22%', width: '8px', height: '8px', borderRadius: '50%', background: '#ef4444' }} />
               )}
@@ -9839,7 +10001,7 @@ export default function WapApp() {
 
         {isGuideModalOpen && (
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 7000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', touchAction: 'manipulation' }}>
-            <div className="scrollable-content" style={{ background: '#ffffff', color: '#0f172a', padding: '24px', paddingBottom: 'calc(36px + env(safe-area-inset-bottom, 0px))', borderRadius: '20px', maxWidth: '420px', width: '100%', maxHeight: '80vh', overflowY: 'auto', touchAction: 'pan-y', whiteSpace: 'pre-line', fontSize: '13px', lineHeight: '1.6' }}>
+            <div className="scrollable-content" style={{ background: '#ffffff', color: '#0f172a', padding: '24px', paddingBottom: 'calc(36px + env(safe-area-inset-bottom, 0px))', borderRadius: '20px', maxWidth: '420px', width: '100%', maxHeight: '80vh', overflowY: 'auto', touchAction: 'pan-y', whiteSpace: 'pre-line', fontSize: '13px', lineHeight: '1.65' }}>
               <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '6px' }}>
                 <button type="button" onClick={() => setIsGuideModalOpen(false)} style={bigCloseBtnStyle}>✕</button>
               </div>
