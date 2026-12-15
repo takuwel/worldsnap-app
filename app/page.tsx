@@ -2366,10 +2366,867 @@ const TimelineAutoVideo = ({
           touchAction: 'manipulation',
           whiteSpace: 'nowrap',
         }}
-      >
+     >
         {isMuted ? '🔇 消音' : '🔊 ON'}
       </button>
-const [spots, setSpots] = useState<Spot[]>(() => {
+    </div>
+  );
+};
+
+// ==========================================
+// 3. Leaflet コンポーネント
+// ==========================================
+const LeafletMapComponent = ({
+  spots,
+  center,
+  zoom,
+  targetCenter,
+  targetZoom,
+  theme,
+  userLang = 'ja',
+  baseCountryCode = 'JP',
+  currentSeason,
+  isViewModeActive = false,
+  focusedSpotId,
+  onFocusSpot,
+  isVisibleTab,
+  onMapReady,
+  onMoveEnd,
+  onSelectSpot,
+  onSelectCluster,
+  onDoubleTap,
+}: {
+  spots: Spot[];
+  center: [number, number];
+  zoom: number;
+  targetCenter: [number, number] | null;
+  targetZoom: number | null;
+  theme: MapThemeType;
+  userLang?: string;
+  baseCountryCode?: string;
+  currentSeason?: SeasonKey;
+  isViewModeActive?: boolean;
+  focusedSpotId: string | null;
+  onFocusSpot: (spotId: string | null) => void;
+  isVisibleTab?: boolean;
+  onMapReady?: () => void;
+  onMoveEnd: (center: [number, number], zoom: number) => void;
+  onSelectSpot: (s: Spot) => void;
+  onSelectCluster: (groupSpots: Spot[]) => void;
+  onDoubleTap: (lat: number, lon: number) => void;
+}) => {
+  const mapRef = useRef<HTMLDivElement>(null);
+  const mapInstanceRef = useRef<any>(null);
+  const tileLayerRef = useRef<any>(null);
+  const labelLayerRef = useRef<any>(null);
+  const markerLayerRef = useRef<any>(null);
+  const leafletLibRef = useRef<any>(null);
+  const thumbCacheRef = useRef<Record<string, string>>({});
+  const hqThumbCacheRef = useRef<Record<string, string>>({});
+  const onMapReadyRef = useRef(onMapReady);
+  const onMoveEndRef = useRef(onMoveEnd);
+  const onSelectSpotRef = useRef(onSelectSpot);
+  const onSelectClusterRef = useRef(onSelectCluster);
+  const onDoubleTapRef = useRef(onDoubleTap);
+  const onFocusSpotRef = useRef(onFocusSpot);
+  const focusedSpotIdRef = useRef(focusedSpotId);
+
+  onMapReadyRef.current = onMapReady;
+  onMoveEndRef.current = onMoveEnd;
+  onSelectSpotRef.current = onSelectSpot;
+  onSelectClusterRef.current = onSelectCluster;
+  onDoubleTapRef.current = onDoubleTap;
+  onFocusSpotRef.current = onFocusSpot;
+  focusedSpotIdRef.current = focusedSpotId;
+
+  const [thumbCache, setThumbCache] = useState<Record<string, string>>({});
+  const [hqThumbCache, setHqThumbCache] = useState<Record<string, string>>({});
+  const [mapTick, setMapTick] = useState<number>(0);
+  const [currentZoomForCluster, setCurrentZoomForCluster] = useState<number>(zoom);
+  const bgColor = getMapContainerBgColor(theme);
+  const tileConfig = useMemo(() => getLeafletTileConfig(theme), [theme]);
+
+  thumbCacheRef.current = thumbCache;
+  hqThumbCacheRef.current = hqThumbCache;
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const cssId = 'leaflet-css-cdn';
+    if (!document.getElementById(cssId)) {
+      const link = document.createElement('link');
+      link.id = cssId;
+      link.rel = 'stylesheet';
+      link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+      document.head.appendChild(link);
+    }
+  }, []);
+
+  useEffect(() => {
+    const prioritySpots = spots.slice(0, 30);
+    prioritySpots.forEach((spot) => {
+      const fallbackSvg = createCustomSpotPlaceholder(spot.title || 'WAP', spot.fileType === 'video');
+      const url = resolveSpotThumbnailSrc(spot);
+      if (!url || thumbCacheRef.current[url]) return;
+
+      if (url.startsWith('data:')) {
+        setThumbCache((prev) => (prev[url] ? prev : { ...prev, [url]: url }));
+        return;
+      }
+
+      let settled = false;
+      const saveCache = (val: string) => {
+        if (settled) return;
+        settled = true;
+        setThumbCache((prev) => (prev[url] ? prev : { ...prev, [url]: val }));
+      };
+
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        try {
+          const canvas = document.createElement('canvas');
+          canvas.width = 56;
+          canvas.height = 56;
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.drawImage(img, 0, 0, 56, 56);
+            const dataUri = canvas.toDataURL('image/jpeg', 0.8);
+            saveCache(dataUri);
+            return;
+          }
+        } catch {}
+        saveCache(url);
+      };
+      img.onerror = () => {
+        const plainImg = new Image();
+        plainImg.onload = () => saveCache(url);
+        plainImg.onerror = () => saveCache(fallbackSvg);
+        plainImg.src = url;
+      };
+      img.src = url;
+
+      setTimeout(() => {
+        if (!settled) {
+          saveCache(url);
+        }
+      }, 1600);
+    });
+  }, [spots]);
+
+  useEffect(() => {
+    if (!focusedSpotId) return;
+    const targetSpot = spots.find((s) => s.id === focusedSpotId);
+    if (!targetSpot) return;
+
+    const firstMedia = targetSpot.mediaList && targetSpot.mediaList.length > 0 ? targetSpot.mediaList[0] : undefined;
+    const hqCandidate =
+      (targetSpot.fileType === 'image' && isUsableImageUrl(targetSpot.fileUrl) && targetSpot.fileUrl) ||
+      (firstMedia?.fileType === 'image' && isUsableImageUrl(firstMedia.fileUrl) && firstMedia.fileUrl) ||
+      resolveSpotThumbnailSrc(targetSpot);
+
+    if (!hqCandidate || hqThumbCacheRef.current[targetSpot.id]) return;
+
+    if (hqCandidate.startsWith('data:')) {
+      setHqThumbCache((prev) => ({ ...prev, [targetSpot.id]: hqCandidate }));
+      return;
+    }
+
+    let cancelled = false;
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      if (cancelled) return;
+      try {
+        const dpr = typeof window !== 'undefined' ? Math.min(3, Math.max(2, window.devicePixelRatio || 2)) : 2;
+        const size = Math.round(96 * dpr);
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
+          const iw = img.naturalWidth || img.width;
+          const ih = img.naturalHeight || img.height;
+          const side = Math.min(iw, ih);
+          const sx = Math.max(0, (iw - side) / 2);
+          const sy = Math.max(0, (ih - side) / 2);
+          ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+          const hqDataUrl = canvas.toDataURL('image/jpeg', 0.96);
+          setHqThumbCache((prev) => ({ ...prev, [targetSpot.id]: hqDataUrl }));
+          return;
+        }
+      } catch {}
+      setHqThumbCache((prev) => ({ ...prev, [targetSpot.id]: hqCandidate }));
+    };
+    img.onerror = () => {
+      if (!cancelled) {
+        setHqThumbCache((prev) => ({ ...prev, [targetSpot.id]: hqCandidate }));
+      }
+    };
+    img.src = hqCandidate;
+
+    return () => {
+      cancelled = true;
+    };
+  }, [focusedSpotId, spots]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !mapRef.current) return;
+
+    let isCancelled = false;
+    let resizeObserver: ResizeObserver | null = null;
+    let rafId: number | null = null;
+    let notifiedReady = false;
+
+    const notifyReadyOnce = () => {
+      if (notifiedReady || isCancelled) return;
+      notifiedReady = true;
+      onMapReadyRef.current?.();
+    };
+
+    const safetyReadyTimer = setTimeout(() => {
+      notifyReadyOnce();
+    }, 500);
+
+    const setupMap = async () => {
+      try {
+        const LModule = await import('leaflet');
+        const L = LModule.default || LModule;
+        if (isCancelled || !mapRef.current || mapInstanceRef.current) return;
+
+        leafletLibRef.current = L;
+
+        const map = L.map(mapRef.current, {
+          center: [center[0], center[1]],
+          zoom: zoom,
+          minZoom: 3,
+          maxZoom: 18,
+          zoomControl: false,
+          attributionControl: false,
+          doubleClickZoom: false,
+          preferCanvas: true,
+          zoomSnap: 1,
+          wheelPxPerZoomLevel: 90,
+        });
+
+        mapInstanceRef.current = map;
+
+        const layer = L.tileLayer(tileConfig.url, {
+          maxZoom: 19,
+          keepBuffer: 4,
+          updateWhenZooming: false,
+          updateWhenIdle: true,
+          updateInterval: 100,
+        }).addTo(map);
+        layer.once('load', () => {
+          notifyReadyOnce();
+        });
+        tileLayerRef.current = layer;
+
+        const labelGroup = L.layerGroup().addTo(map);
+        labelLayerRef.current = labelGroup;
+
+        const markerGroup = L.layerGroup().addTo(map);
+        markerLayerRef.current = markerGroup;
+
+        setMapTick((v) => v + 1);
+
+        const syncViewportState = () => {
+          if (rafId !== null) return;
+          rafId = requestAnimationFrame(() => {
+            rafId = null;
+            if (!mapInstanceRef.current || isCancelled) return;
+            const c = mapInstanceRef.current.getCenter();
+            const z = mapInstanceRef.current.getZoom();
+            setCurrentZoomForCluster(z);
+            setMapTick((v) => v + 1);
+            onMoveEndRef.current([c.lat, c.lng], z);
+          });
+        };
+
+        map.on('zoomend', syncViewportState);
+        map.on('moveend', syncViewportState);
+
+        map.on('click', () => {
+          if (focusedSpotIdRef.current) {
+            onFocusSpotRef.current(null);
+          }
+        });
+
+        map.on('dblclick', (e: any) => {
+          if (e?.latlng) {
+            onDoubleTapRef.current(e.latlng.lat, e.latlng.lng);
+          }
+        });
+
+        if (typeof ResizeObserver !== 'undefined' && mapRef.current) {
+          resizeObserver = new ResizeObserver(() => {
+            if (mapInstanceRef.current) {
+              mapInstanceRef.current.invalidateSize({ debounceMoveend: true });
+            }
+          });
+          resizeObserver.observe(mapRef.current);
+        }
+
+        setTimeout(() => {
+          if (!isCancelled && mapInstanceRef.current) {
+            mapInstanceRef.current.invalidateSize();
+            setMapTick((v) => v + 1);
+            notifyReadyOnce();
+          }
+        }, 140);
+      } catch {
+        notifyReadyOnce();
+      }
+    };
+
+    setupMap();
+
+    return () => {
+      isCancelled = true;
+      clearTimeout(safetyReadyTimer);
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+      }
+      if (resizeObserver) {
+        resizeObserver.disconnect();
+      }
+      if (mapInstanceRef.current) {
+        mapInstanceRef.current.remove();
+        mapInstanceRef.current = null;
+        tileLayerRef.current = null;
+        labelLayerRef.current = null;
+        markerLayerRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const L = leafletLibRef.current;
+    const map = mapInstanceRef.current;
+    if (!L || !map) return;
+
+    if (tileLayerRef.current) {
+      tileLayerRef.current.setUrl(tileConfig.url);
+    } else {
+      tileLayerRef.current = L.tileLayer(tileConfig.url, {
+        maxZoom: 19,
+        keepBuffer: 4,
+        updateWhenZooming: false,
+        updateWhenIdle: true,
+        updateInterval: 100,
+      }).addTo(map);
+    }
+  }, [tileConfig.url]);
+
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+    setTimeout(() => {
+      map.invalidateSize();
+      setMapTick((v) => v + 1);
+    }, 60);
+  }, [theme, isVisibleTab]);
+
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map || !targetCenter || targetZoom === null) return;
+    map.setView([targetCenter[0], targetCenter[1]], targetZoom, { animate: true, duration: 0.25 });
+    setCurrentZoomForCluster(targetZoom);
+  }, [targetCenter, targetZoom]);
+
+  useEffect(() => {
+    const L = leafletLibRef.current;
+    const labelGroup = labelLayerRef.current;
+    if (!L || !labelGroup) return;
+
+    labelGroup.clearLayers();
+    const activeZoom = currentZoomForCluster || 5;
+
+    const textColor = theme === 'dark' ? '#f8fafc' : '#0f172a';
+    const haloColor = theme === 'dark' ? 'rgba(15,23,42,0.92)' : 'rgba(255,255,255,0.95)';
+    const outlineShadow = theme === 'dark'
+      ? '0 1px 4px rgba(0,0,0,0.98), 0 0 3px rgba(0,0,0,0.98)'
+      : '0 0 5px rgba(255,255,255,1), 0 1px 3px rgba(255,255,255,1)';
+    const seenLabels = new Set<string>();
+
+    if (activeZoom <= 7) {
+      MAJOR_COUNTRY_LABEL_CODES.forEach((code) => {
+        const c = COUNTRIES[code];
+        if (!c) return;
+        const label = getLocalizedLabelText(c.names, userLang);
+        if (!label || seenLabels.has(label)) return;
+        seenLabels.add(label);
+
+        const safeLabel = escapeHtmlAttr(label);
+        const fontSizePx = getCountryFontSizePx(code);
+        const icon = L.divIcon({
+          html: `<div style="font-size:${fontSizePx}px;font-weight:900;letter-spacing:0.03em;color:${textColor};text-shadow:${outlineShadow};white-space:nowrap;pointer-events:none;transform:translate(-50%,-50%);">${safeLabel}</div>`,
+          className: 'wap-lang-country-label',
+          iconSize: [0, 0],
+          iconAnchor: [0, 0],
+        });
+        L.marker([c.lat, c.lon], { icon, interactive: false }).addTo(labelGroup);
+      });
+    }
+
+    if (activeZoom >= 6) {
+      LOCALIZED_PLACE_LABELS.forEach((place) => {
+        if (activeZoom < place.minZoom) return;
+        const label = getLocalizedLabelText(place.names, userLang);
+        if (!label || seenLabels.has(label)) return;
+        seenLabels.add(label);
+
+        const safeLabel = escapeHtmlAttr(label);
+        const fontSize = activeZoom >= 9 ? '14px' : '12.5px';
+        const icon = L.divIcon({
+          html: `<div style="font-size:${fontSize};font-weight:900;letter-spacing:0.02em;color:${textColor};background:${haloColor};padding:2px 8px;border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,0.14);white-space:nowrap;pointer-events:none;transform:translate(-50%,-50%);border:1.5px solid rgba(100,116,139,0.35);">${safeLabel}</div>`,
+          className: 'wap-lang-city-label',
+          iconSize: [0, 0],
+          iconAnchor: [0, 0],
+        });
+        L.marker([place.lat, place.lon], { icon, interactive: false }).addTo(labelGroup);
+      });
+    }
+  }, [userLang, currentZoomForCluster, theme, mapTick]);
+
+  useEffect(() => {
+    const L = leafletLibRef.current;
+    const map = mapInstanceRef.current;
+    const markerGroup = markerLayerRef.current;
+    if (!L || !markerGroup) return;
+
+    markerGroup.clearLayers();
+
+    const activeZoom = currentZoomForCluster || 5;
+    const clusterRadiusDeg =
+      activeZoom <= 3 ? 4.2 :
+      activeZoom <= 5 ? 1.8 :
+      activeZoom <= 7 ? 0.65 :
+      activeZoom <= 9 ? 0.18 :
+      activeZoom <= 11 ? 0.035 :
+      activeZoom <= 13 ? 0.006 : 0.0008;
+
+    const clusters: { lat: number; lon: number; spots: Spot[]; score: number }[] = [];
+
+    spots.forEach((spot) => {
+      const sScore = computePriorityScore(spot, currentSeason, baseCountryCode, isViewModeActive);
+      let matchedCluster: { lat: number; lon: number; spots: Spot[]; score: number } | null = null;
+      for (const cl of clusters) {
+        const dLat = Math.abs(cl.lat - spot.lat);
+        const dLon = Math.abs(cl.lon - spot.lon);
+        if (dLat <= clusterRadiusDeg && dLon <= clusterRadiusDeg) {
+          matchedCluster = cl;
+          break;
+        }
+      }
+      if (matchedCluster) {
+        const n = matchedCluster.spots.length;
+        matchedCluster.lat = (matchedCluster.lat * n + spot.lat) / (n + 1);
+        matchedCluster.lon = (matchedCluster.lon * n + spot.lon) / (n + 1);
+        matchedCluster.spots.push(spot);
+        matchedCluster.score = Math.max(matchedCluster.score, sScore);
+      } else {
+        clusters.push({ lat: spot.lat, lon: spot.lon, spots: [spot], score: sScore });
+      }
+    });
+
+    let bounds: any = null;
+    try {
+      if (map) bounds = map.getBounds();
+    } catch {}
+
+    const inViewClusters: typeof clusters = [];
+
+    clusters.forEach((cl) => {
+      const isFocused = focusedSpotId && cl.spots.some((sp) => sp.id === focusedSpotId);
+      const inBounds = !bounds || bounds.contains([cl.lat, cl.lon]) || isFocused;
+      if (inBounds) {
+        inViewClusters.push(cl);
+      }
+    });
+
+    inViewClusters.sort((a, b) => {
+      const aFocused = focusedSpotId && a.spots.some((sp) => sp.id === focusedSpotId) ? 1 : 0;
+      const bFocused = focusedSpotId && b.spots.some((sp) => sp.id === focusedSpotId) ? 1 : 0;
+      if (aFocused !== bFocused) return bFocused - aFocused;
+      return b.score - a.score;
+    });
+
+    const top20InView = new Set(inViewClusters.slice(0, 20));
+
+    clusters.forEach((cl) => {
+      const groupSpots = [...cl.spots].sort(
+        (a, b) =>
+          computePriorityScore(b, currentSeason, baseCountryCode, isViewModeActive) -
+          computePriorityScore(a, currentSeason, baseCountryCode, isViewModeActive)
+      );
+      const spot = groupSpots[0];
+      const count = groupSpots.length;
+      const isFocused = Boolean(focusedSpotId && groupSpots.some((sp) => sp.id === focusedSpotId));
+      const hasAnyFocus = Boolean(focusedSpotId);
+      const isTopThumbnail = top20InView.has(cl) || isFocused;
+
+      const scaleStyle = isFocused
+        ? 'transform: scale(1.42); opacity: 1;'
+        : hasAnyFocus
+        ? 'transform: scale(0.82); opacity: 0.42;'
+        : 'transform: scale(1); opacity: 1;';
+
+      const zIndexOffset = isFocused ? 1700 : isTopThumbnail ? 500 : 250;
+
+      if (!isTopThumbnail) {
+        const dotHtml = `
+<div title="${escapeHtmlAttr(spot.title || '')}" style="width:18px;height:18px;display:flex;align-items:center;justify-content:center;cursor:pointer;transition:transform 0.2s ease, opacity 0.2s ease;${scaleStyle}">
+  <div style="width:12px;height:12px;border-radius:50%;background:${PIN_BLUE_COLOR};border:2px solid #ffffff;box-shadow:0 2px 6px rgba(0,0,0,0.32);"></div>
+</div>
+`;
+        const dotIcon = L.divIcon({
+          html: dotHtml,
+          className: 'wap-leaflet-dot-icon',
+          iconSize: [18, 18],
+          iconAnchor: [9, 9],
+        });
+        const dotMarker = L.marker([cl.lat, cl.lon], { icon: dotIcon, zIndexOffset });
+        dotMarker.on('click', (e: any) => {
+          if (e?.originalEvent) L.DomEvent.stopPropagation(e.originalEvent);
+          if (!isFocused) {
+            onFocusSpotRef.current(spot.id);
+            return;
+          }
+          if (count > 1) {
+            onSelectClusterRef.current(groupSpots);
+          } else {
+            onSelectSpotRef.current(spot);
+          }
+        });
+        dotMarker.addTo(markerGroup);
+        return;
+      }
+
+      const rawUrl = resolveSpotThumbnailSrc(spot);
+      const fallbackSvg = escapeHtmlAttr(createCustomSpotPlaceholder(spot.title || 'WAP', spot.fileType === 'video'));
+      const resolvedSrc = isFocused
+        ? (hqThumbCache[spot.id] || thumbCache[rawUrl] || rawUrl)
+        : (thumbCache[rawUrl] || rawUrl);
+      const imgUrl = escapeHtmlAttr(resolvedSrc);
+      const safeTitle = escapeHtmlAttr(
+        count > 1 ? `${spot.title}（他${count - 1}件）` : (spot.title || '')
+      );
+      const isSeasonMatch = currentSeason && spot.season === currentSeason;
+
+      const badgeHtml =
+        count > 1
+          ? `<div style="position:absolute;top:-2px;right:-2px;min-width:20px;height:20px;padding:0 4px;border-radius:999px;background:#ef4444;color:#ffffff;border:2px solid #ffffff;font-size:10px;font-weight:900;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,0.3);z-index:3;">+${Math.min(99, count - 1)}</div>`
+          : isSeasonMatch
+          ? `<div style="position:absolute;top:-2px;right:-2px;width:18px;height:18px;border-radius:999px;background:#0ea5e9;color:#ffffff;border:1.5px solid #ffffff;font-size:10px;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 5px rgba(0,0,0,0.28);z-index:3;">${SEASON_META[currentSeason!].emoji}</div>`
+          : '';
+
+      const borderHighlight = isFocused
+        ? 'border:3px solid #f59e0b;box-shadow:0 8px 22px rgba(245,158,11,0.65);'
+        : 'border:2.5px solid #ffffff;box-shadow:0 3px 10px rgba(0,0,0,0.32);';
+
+      const html = `
+<div title="${safeTitle}" style="width:46px;height:52px;position:relative;cursor:pointer;transition:transform 0.2s ease, opacity 0.2s ease;transform-origin:bottom center;${scaleStyle}">
+  <div style="width:38px;height:38px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:#0f172a;${borderHighlight}position:absolute;top:2px;left:4px;overflow:hidden;">
+    <img src="${imgUrl}" alt="" onerror="this.onerror=null;this.src='${fallbackSvg}'" style="width:100%;height:100%;object-fit:cover;transform:rotate(45deg) scale(1.42);display:block;image-rendering:${isFocused ? 'auto' : 'optimizeSpeed'};" />
+  </div>
+  ${badgeHtml}
+</div>
+`;
+
+      const icon = L.divIcon({
+        html,
+        className: 'wap-leaflet-pin-icon',
+        iconSize: [46, 52],
+        iconAnchor: [23, 50],
+      });
+
+      const marker = L.marker([cl.lat, cl.lon], { icon, zIndexOffset });
+      marker.on('click', (e: any) => {
+        if (e?.originalEvent) L.DomEvent.stopPropagation(e.originalEvent);
+        if (!isFocused) {
+          onFocusSpotRef.current(spot.id);
+          return;
+        }
+        if (count > 1) {
+          onSelectClusterRef.current(groupSpots);
+        } else {
+          onSelectSpotRef.current(spot);
+        }
+      });
+      marker.addTo(markerGroup);
+    });
+  }, [spots, thumbCache, hqThumbCache, currentZoomForCluster, mapTick, focusedSpotId, currentSeason, baseCountryCode, isViewModeActive]);
+
+  return (
+    <div style={{ width: '100%', height: '100%', position: 'absolute', inset: 0, background: bgColor, touchAction: 'auto' }}>
+      <style>{`
+.wap-leaflet-pin-icon,
+.wap-leaflet-dot-icon {
+  background: transparent !important;
+  border: none !important;
+}
+.wap-lang-country-label,
+.wap-lang-city-label {
+  background: transparent !important;
+  border: none !important;
+  z-index: 420 !important;
+}
+.wap-leaflet-tile-pane .leaflet-tile-pane {
+  filter: ${tileConfig.filterCss};
+  will-change: transform;
+}
+.wap-leaflet-tile-pane .leaflet-tile {
+  will-change: transform;
+}
+`}</style>
+      <div
+        ref={mapRef}
+        className="wap-leaflet-tile-pane"
+        style={{ width: '100%', height: '100%', minHeight: '200px', background: bgColor }}
+      />
+    </div>
+  );
+};
+
+// ==========================================
+// 4. メインコンポーネント
+// ==========================================
+export default function WapApp() {
+  const [isClient, setIsClient] = useState<boolean>(false);
+  const [isMapReady, setIsMapReady] = useState<boolean>(false);
+  const [isOnboarding, setIsOnboarding] = useState<boolean>(true);
+  const [onboardingStep, setOnboardingStep] = useState<1 | 2 | 3 | 4>(1);
+  const [isRestoredAccountSession, setIsRestoredAccountSession] = useState<boolean>(false);
+
+  const [currentUserId, setCurrentUserId] = useState<string>('me');
+  const [myFriendCode, setMyFriendCode] = useState<string>(() => generateFriendCode());
+
+  const [userLangCode, setUserLangCode] = useState<string>('ja');
+  const [userCountry, setUserCountry] = useState<string>('JP');
+  const [countrySearchQuery, setCountrySearchQuery] = useState<string>('');
+
+  const [userName, setUserName] = useState<string>('');
+  const [savedUserName, setSavedUserName] = useState<string>('');
+  const [usernameChangeTimestamps, setUsernameChangeTimestamps] = useState<number[]>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const raw = localStorage.getItem('wap_username_change_history_v1');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) return parsed.map((n) => Number(n)).filter((n) => Number.isFinite(n));
+        }
+      } catch {}
+    }
+    return [];
+  });
+  const [nickname, setNickname] = useState<string>('');
+  const [remoteTakenUserNames, setRemoteTakenUserNames] = useState<Set<string>>(() => new Set());
+  const [userBio, setUserBio] = useState<string>('世界中を旅して記録中 🌏✈️');
+  const [userAvatar, setUserAvatar] = useState<string>('');
+  const [userAvatarZoom, setUserAvatarZoom] = useState<number>(1);
+  const [userAvatarOffset, setUserAvatarOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [isAvatarEditorOpen, setIsAvatarEditorOpen] = useState<boolean>(false);
+  const [draftAvatarDataUrl, setDraftAvatarDataUrl] = useState<string>('');
+  const [draftAvatarZoom, setDraftAvatarZoom] = useState<number>(1);
+  const [draftAvatarOffset, setDraftAvatarOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const avatarDragRef = useRef<{ active: boolean; startX: number; startY: number }>({ active: false, startX: 0, startY: 0 });
+
+  const [isMediaTypePickerOpen, setIsMediaTypePickerOpen] = useState<boolean>(false);
+
+  const [notificationsEnabled, setNotificationsEnabled] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const saved = localStorage.getItem('wap_notifications_enabled_v1');
+        if (saved !== null) return saved === 'true';
+      } catch {}
+    }
+    return true;
+  });
+  const [browserNotifPermission, setBrowserNotifPermission] = useState<string>(() => {
+    if (typeof window !== 'undefined' && 'Notification' in window) {
+      return Notification.permission;
+    }
+    return 'default';
+  });
+  const [notificationsList, setNotificationsList] = useState<AppNotificationItem[]>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const saved = localStorage.getItem('wap_notifications_list_v1');
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed)) return parsed;
+        }
+      } catch {}
+    }
+    return [];
+  });
+  const [isNotificationsOpen, setIsNotificationsOpen] = useState<boolean>(false);
+
+  const [fullscreenMediaInfo, setFullscreenMediaInfo] = useState<{
+    items: MediaItem[];
+    index: number;
+    title: string;
+  } | null>(null);
+  const [fullscreenZoom, setFullscreenZoom] = useState<number>(1);
+  const [fullscreenPan, setFullscreenPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const fullscreenSwipeStartXRef = useRef<number | null>(null);
+  const fullscreenPinchDistRef = useRef<number | null>(null);
+  const fullscreenPinchScaleRef = useRef<number>(1);
+  const fullscreenDraggingRef = useRef<boolean>(false);
+  const fullscreenDragStartRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const detailSwipeStartXRef = useRef<number | null>(null);
+
+  const [eulaChecked, setEulaChecked] = useState<boolean>(false);
+  const [hasScrolledToBottom, setHasScrolledToBottom] = useState<boolean>(false);
+
+  const [currentTab, setCurrentTab] = useState<TabType>('map');
+  const [selectedCategories, setSelectedCategories] = useState<ViewCategory[]>([
+    'view', 'gourmet', 'rain', 'cafe', 'onsen', 'shopping', 'cottage_villa', 'sauna', 'inn',
+  ]);
+  const [filterPetOk, setFilterPetOk] = useState<boolean>(false);
+  const [filterParkingOk, setFilterParkingOk] = useState<boolean>(false);
+  const [filterSavedOnly, setFilterSavedOnly] = useState<boolean>(false);
+  const [filterMinLikes, setFilterMinLikes] = useState<number>(0);
+  const [rankingFilter, setRankingFilter] = useState<RankingFilterType>('all');
+  const [focusedSpotId, setFocusedSpotId] = useState<string | null>(null);
+  const [isModeSelectScreenOpen, setIsModeSelectScreenOpen] = useState<boolean>(false);
+  const [mapTheme, setMapTheme] = useState<MapThemeType>('light');
+  const [displayScope, setDisplayScope] = useState<DisplayScope>('world');
+  const [mapSearchKeyword, setMapSearchKeyword] = useState<string>('');
+  const [activeSearchFilter, setActiveSearchFilter] = useState<string>('');
+  const [timelineSearchKeyword, setTimelineSearchKeyword] = useState<string>('');
+  const [isSearchingLocation, setIsSearchingLocation] = useState<boolean>(false);
+  const [mapSearchSuggestions, setMapSearchSuggestions] = useState<PlaceSuggestion[]>([]);
+
+  const [isTimelineMuted, setIsTimelineMuted] = useState<boolean>(true);
+  const [isDeletingAccount, setIsDeletingAccount] = useState<boolean>(false);
+  const [isDeleteAccountConfirmStage, setIsDeleteAccountConfirmStage] = useState<boolean>(false);
+  const [deleteSpotConfirmTargetId, setDeleteSpotConfirmTargetId] = useState<string | null>(null);
+  const [isKeyboardOpen, setIsKeyboardOpen] = useState<boolean>(false);
+  const [isRefreshingLatest, setIsRefreshingLatest] = useState<boolean>(false);
+  const [isSavingProfile, setIsSavingProfile] = useState<boolean>(false);
+  const [isExportingMap, setIsExportingMap] = useState<boolean>(false);
+
+  const [showOtherSeasons, setShowOtherSeasons] = useState<boolean>(false);
+  const [activeFilterSeason, setActiveFilterSeason] = useState<SeasonKey>('spring');
+  const [selectedSeasonalTagLabels, setSelectedSeasonalTagLabels] = useState<string[]>([]);
+
+  const [postSeasonKey, setPostSeasonKey] = useState<SeasonKey>('spring');
+  const [postShowAllSeasons, setPostShowAllSeasons] = useState<boolean>(false);
+  const [selectedPostSeasonalTags, setSelectedPostSeasonalTags] = useState<string[]>([]);
+
+  const [isTransferModalOpen, setIsTransferModalOpen] = useState<boolean>(false);
+  const [backupCodeText, setBackupCodeText] = useState<string>('');
+  const [restoreCodeInput, setRestoreCodeInput] = useState<string>('');
+  const restoreCodeInputRef = useRef<HTMLInputElement>(null);
+
+  const [isOffline, setIsOffline] = useState<boolean>(false);
+  const [networkErrorNotice, setNetworkErrorNotice] = useState<string | null>(null);
+  const [isRetryingNetwork, setIsRetryingNetwork] = useState<boolean>(false);
+
+  const [isLocationGuideOpen, setIsLocationGuideOpen] = useState<boolean>(false);
+
+  const [isMyQrOpen, setIsMyQrOpen] = useState<boolean>(false);
+  const [isScanQrOpen, setIsScanQrOpen] = useState<boolean>(false);
+  const [scannerError, setScannerError] = useState<string>('');
+  const [manualFriendCodeInput, setManualFriendCodeInput] = useState<string>('');
+  const [isAddingFriend, setIsAddingFriend] = useState<boolean>(false);
+
+  const [selectedFriend, setSelectedFriend] = useState<FriendUser | null>(null);
+  const [selectedCalendarDate, setSelectedCalendarDate] = useState<string | null>(null);
+
+  const [calendarYear, setCalendarYear] = useState<number>(() => new Date().getFullYear());
+  const [calendarMonth, setCalendarMonth] = useState<number>(() => new Date().getMonth() + 1);
+
+  const [isMultiPostsModalOpen, setIsMultiPostsModalOpen] = useState<boolean>(false);
+  const [multiPostsList, setMultiPostsList] = useState<Spot[]>([]);
+  const [multiPostSearchKeyword, setMultiPostSearchKeyword] = useState<string>('');
+  const [multiPostSortType, setMultiPostSortType] = useState<MultiPostSortType>('newest');
+
+  const [replyTargetUser, setReplyTargetUser] = useState<string | null>(null);
+  const [openCommentsForSpot, setOpenCommentsForSpot] = useState<Record<string, boolean>>({});
+
+  const [reportTargetInfo, setReportTargetInfo] = useState<{
+    spotId: string;
+    commentId?: string;
+    targetTitle: string;
+    targetUserName: string;
+  } | null>(null);
+  const [selectedReportReason, setSelectedReportReason] = useState<ReportReasonId>('spam_scam');
+  const [reportDetailNote, setReportDetailNote] = useState<string>('');
+
+  const [blockStageInfo, setBlockStageInfo] = useState<{
+    targetIdentifier: string;
+    targetDisplayName: string;
+    stage: 1 | 2;
+    reason: BlockReasonId;
+    note: string;
+  } | null>(null);
+
+  const [editingSpot, setEditingSpot] = useState<Spot | null>(null);
+  const [editTitle, setEditTitle] = useState<string>('');
+  const [editDescription, setEditDescription] = useState<string>('');
+  const [editCategory, setEditCategory] = useState<ViewCategory>('view');
+  const [editHasParking, setEditHasParking] = useState<boolean>(false);
+  const [editIsPetFriendly, setEditIsPetFriendly] = useState<boolean>(false);
+  const [editSeasonalTags, setEditSeasonalTags] = useState<string[]>([]);
+
+  const [userGpsCoords, setUserGpsCoords] = useState<[number, number] | null>(null);
+
+  const [currentMapCenter, setCurrentMapCenter] = useState<[number, number]>([36.2048, 138.2529]);
+  const [currentMapZoom, setCurrentMapZoom] = useState<number>(5);
+
+  const [targetCenter, setTargetCenter] = useState<[number, number] | null>(null);
+  const [targetZoom, setTargetZoom] = useState<number | null>(null);
+
+  const [likedSpotIds, setLikedSpotIds] = useState<string[]>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const hasCompletedOnboarding = Boolean(localStorage.getItem('wap_onboarded_v1'));
+        if (!hasCompletedOnboarding) {
+          localStorage.removeItem('wap_liked_spot_ids_v1');
+          return [];
+        }
+        const raw = localStorage.getItem('wap_liked_spot_ids_v1');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) return parsed;
+        }
+      } catch {}
+    }
+    return [];
+  });
+  const [animatingLikeSpotIds, setAnimatingLikeSpotIds] = useState<Record<string, boolean>>({});
+  const likingSpotIdsRef = useRef<Set<string>>(new Set());
+
+  const [blockedUsers, setBlockedUsers] = useState<string[]>([]);
+  const [reportedSpotIds, setReportedSpotIds] = useState<string[]>([]);
+  const [reportedCommentIds, setReportedCommentIds] = useState<string[]>([]);
+
+  const [deletedSpotIds, setDeletedSpotIds] = useState<string[]>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const raw = localStorage.getItem('wap_deleted_spot_ids_v1');
+        if (raw) return JSON.parse(raw);
+      } catch {}
+    }
+    return [];
+  });
+
+  const [deletedUserIds, setDeletedUserIds] = useState<string[]>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const raw = localStorage.getItem('wap_deleted_user_ids_v1');
+        if (raw) return JSON.parse(raw);
+      } catch {}
+    }
+    return [];
+  });
+
+  const [spots, setSpots] = useState<Spot[]>(() => {
 if (typeof window !== 'undefined') {
 try {
 const hasCompletedOnboarding = Boolean(localStorage.getItem('wap_onboarded_v1'));
