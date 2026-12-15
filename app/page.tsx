@@ -2422,7 +2422,6 @@ const LeafletMapComponent = ({
     }
   }, []);
 
-  // 初期表示からピンサムネイルを高速に読み込むため、即座にキャッシュ登録＋先読みを実行
   useEffect(() => {
     const prioritySpots = spots.slice(0, 40);
     prioritySpots.forEach((spot) => {
@@ -2435,7 +2434,6 @@ const LeafletMapComponent = ({
         return;
       }
 
-      // 初回は元URLを即座にセットして表示待ちを減らしつつ、バックグラウンドでリサイズ画像へ差し替える
       setThumbCache((prev) => (prev[url] ? prev : { ...prev, [url]: url }));
 
       const img = new Image();
@@ -3255,6 +3253,7 @@ export default function WapApp() {
   const profileAvatarInputRef = useRef<HTMLInputElement>(null);
   const onboardingAvatarInputRef = useRef<HTMLInputElement>(null);
   const mediaAllInputRef = useRef<HTMLInputElement>(null);
+
   const isBusyLoading =
     !isOnboarding &&
     (isSubmitting || isDeletingAccount || isExportingMap);
@@ -3716,7 +3715,6 @@ export default function WapApp() {
       warningTimerRef.current = null;
     }, 3200);
   };
-
   const handleOpenNotificationsModal = () => {
     setNotificationsList((prev) => {
       const next = prev.map((n) => ({ ...n, read: true }));
@@ -3888,6 +3886,7 @@ export default function WapApp() {
     }
     return false;
   };
+
   const registerSelfFriendDirectory = async (
     uid: string,
     fCode: string,
@@ -4412,6 +4411,7 @@ export default function WapApp() {
       setIsAddingFriend(false);
     }
   };
+
   const findBothSidesFriendRowIds = async (target: FriendUser): Promise<string[]> => {
     const ids = new Set<string>();
     if (target.id) ids.add(target.id);
@@ -4765,6 +4765,7 @@ export default function WapApp() {
       return false;
     }
   };
+
   const handleHeaderLatestReload = async () => {
     if (isRefreshingLatest) return;
     setIsRefreshingLatest(true);
@@ -5314,7 +5315,7 @@ export default function WapApp() {
         setAnimatingLikeSpotId(spotId);
         setTimeout(() => {
           setAnimatingLikeSpotId((prev) => (prev === spotId ? null : prev));
-        }, 680);
+        }, 720);
       }
       try {
         localStorage.setItem('wap_liked_spot_ids_v1', JSON.stringify(nextLikedIds));
@@ -5361,7 +5362,6 @@ export default function WapApp() {
       }, 150);
     }
   };
-
   const openReportModalForSpot = (spot: Spot) => {
     setReportTargetInfo({
       spotId: spot.id,
@@ -5780,6 +5780,7 @@ export default function WapApp() {
       showToast(`📸 メディアを${addedList.length}件追加しました`);
     }
   };
+
   const toggleScopeSelection = (scope: DisplayScope) => {
     if (selectedScopes.includes(scope)) {
       if (selectedScopes.length === 1) {
@@ -6244,470 +6245,7 @@ export default function WapApp() {
     });
     prevMySpotLikesRef.current = nextCounts;
   }, [mySpots, isClient, isOnboarding, notificationsEnabled, displayName]);
-  const toggleScopeSelection = (scope: DisplayScope) => {
-    if (selectedScopes.includes(scope)) {
-      if (selectedScopes.length === 1) {
-        showToast('⚠️ 少なくとも1つの公開範囲を選択してください');
-        return;
-      }
-      setSelectedScopes((prev) => prev.filter((s) => s !== scope));
-    } else {
-      setSelectedScopes((prev) => [...prev, scope]);
-    }
-  };
 
-  const handleConfirmPost = async () => {
-    const current = pendingUploads[currentUploadIndex];
-    if (!current || isSubmitting) return;
-
-    if (currentUploadIndex === 0) {
-      const elapsedSinceLastPost = Date.now() - lastPostTimestampRef.current;
-      if (elapsedSinceLastPost < POST_COOLDOWN_MS) {
-        const waitSec = Math.ceil((POST_COOLDOWN_MS - elapsedSinceLastPost) / 1000);
-        showWarning(`⏳ 連続投稿防止のため、あと${waitSec}秒お待ちください。`);
-        return;
-      }
-    }
-
-    const hasValidManualLocation = manualLat !== '' && manualLon !== '' && !isNaN(parseFloat(manualLat)) && !isNaN(parseFloat(manualLon));
-
-    if (!hasValidManualLocation) {
-      showWarning('⚠️ 場所が未設定です。地名・住所を検索するか位置情報を入力してください。');
-      return;
-    }
-
-    const firstItem = pendingUploads[0];
-    const finalLat = parseFloat(manualLat);
-    const finalLon = parseFloat(manualLon);
-
-    let resolvedAddress =
-      manualAddressLabel.trim() ||
-      addressSearchQuery
-        .replace(/^📍\s*/, '')
-        .replace(/^正確な位置情報（住所を取得中\.\.\.）$/, '')
-        .replace(/^正確な位置情報$/, '')
-        .replace(/^おおよその位置情報$/, '')
-        .trim();
-
-    if (!resolvedAddress) {
-      resolvedAddress = await reverseGeocodeAddress(finalLat, finalLon);
-    }
-    const placeLabel = resolvedAddress || getLocalizedLabelText(currentConfig.names, userLangCode);
-
-    const rawTitle = separateCaptionsMode
-      ? (current.title || '').trim()
-      : ((firstItem?.title || '').trim() || (current.title || '').trim());
-    const effectiveTitle = rawTitle || placeLabel || '旅のスポット';
-    const rawDesc = separateCaptionsMode
-      ? (current.description || '').trim()
-      : ((firstItem?.description || '').trim() || (current.description || '').trim());
-    const effectiveDescription = rawDesc;
-
-    const titleCheck = checkSpamAndInappropriateContent(rawTitle);
-    const descCheck = checkSpamAndInappropriateContent(effectiveDescription);
-    if (titleCheck.isViolating || descCheck.isViolating) {
-      showWarning(titleCheck.reason || descCheck.reason);
-      return;
-    }
-
-    if (document.activeElement instanceof HTMLElement) {
-      document.activeElement.blur();
-    }
-
-    setIsSubmitting(true);
-
-    let uploadedUrl = '';
-    let finalThumbUrl = '';
-
-    if (supabase) {
-      try {
-        const fileExt = current.file.name.split('.').pop() || (current.fileType === 'video' ? 'mp4' : 'jpg');
-        const baseKey = `${currentUserId}/${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-        const filePath = `${baseKey}.${fileExt}`;
-        const uploadPromise = supabase.storage.from(MEDIA_BUCKET).upload(filePath, current.file, {
-          cacheControl: '31536000',
-          upsert: false,
-        });
-        const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 35000));
-        const res: any = await Promise.race([uploadPromise, timeoutPromise]);
-
-        if (res && !res.error) {
-          const { data: publicData } = supabase.storage.from(MEDIA_BUCKET).getPublicUrl(filePath);
-          if (publicData?.publicUrl) {
-            uploadedUrl = publicData.publicUrl;
-            if (current.fileType === 'image') {
-              finalThumbUrl = publicData.publicUrl;
-            } else if (current.thumbUrl && current.thumbUrl.startsWith('data:image/jpeg')) {
-              try {
-                const thumbBlob = await (await fetch(current.thumbUrl)).blob();
-                const thumbPath = `${baseKey}_thumb.jpg`;
-                const { error: thumbErr } = await supabase.storage.from(MEDIA_BUCKET).upload(thumbPath, thumbBlob, {
-                  cacheControl: '31536000',
-                  upsert: false,
-                  contentType: 'image/jpeg',
-                });
-                if (!thumbErr) {
-                  const { data: thumbPub } = supabase.storage.from(MEDIA_BUCKET).getPublicUrl(thumbPath);
-                  if (thumbPub?.publicUrl) finalThumbUrl = thumbPub.publicUrl;
-                }
-              } catch {}
-            }
-          }
-        }
-      } catch (err) {
-        console.log('Storage upload fallback:', err);
-      }
-    }
-
-    const customPlaceholder = createCustomSpotPlaceholder(effectiveTitle, current.fileType === 'video');
-
-    if (!uploadedUrl) {
-      if (current.fileType === 'image') {
-        const persistentImg =
-          (isUsableImageUrl(current.fileUrl) && current.fileUrl) ||
-          (await compressImageToDataUrl(current.file, 1024, 0.78)) ||
-          (await readFileAsPersistentDataUrl(current.file));
-        uploadedUrl = persistentImg || customPlaceholder;
-        finalThumbUrl = uploadedUrl;
-      } else {
-        const usableThumb = isUsableImageUrl(current.thumbUrl) ? current.thumbUrl! : customPlaceholder;
-        finalThumbUrl = usableThumb;
-        uploadedUrl = isUsableVideoUrl(current.fileUrl) ? current.fileUrl : usableThumb;
-      }
-    }
-    if (!finalThumbUrl) {
-      finalThumbUrl = isUsableImageUrl(current.thumbUrl) ? current.thumbUrl! : (isUsableImageUrl(uploadedUrl) ? uploadedUrl : customPlaceholder);
-    }
-
-    const postDateObj = new Date();
-    const todayStr = formatZeroPaddedDate(postDateObj);
-    const photoDateStr = current.dateTime ? (normalizeDateKey(current.dateTime) || todayStr) : todayStr;
-    const itemIsExif = Boolean(current.isExifLocation && isCurrentLocationExif);
-    const newMediaItem: MediaItem = {
-      fileUrl: uploadedUrl,
-      thumbUrl: finalThumbUrl,
-      fileType: current.fileType,
-      fileName: current.file.name,
-      title: effectiveTitle,
-      description: effectiveDescription,
-      createdAt: photoDateStr,
-      isExifLocation: itemIsExif,
-    };
-
-    const isNearbyExists = spots.some((s) => Math.abs(s.lat - finalLat) < 0.05 && Math.abs(s.lon - finalLon) < 0.05);
-    const isFirstExplorer = !isNearbyExists;
-    const extractedTags = extractHashtags(effectiveDescription);
-    const mergedTags = Array.from(new Set([...extractedTags, ...selectedPostSeasonalTags]));
-
-    let updatedSpotsList = [...spots];
-    let spotToSync: Spot | null = null;
-
-    if (currentUploadIndex === 0) {
-      const newSpot: Spot = {
-        id: `${current.id}-${Date.now()}`,
-        userId: currentUserId,
-        userName: displayName,
-        userHandle: (savedUserName || userName).trim() || undefined,
-        userBadge: userRank.title,
-        userAvatar,
-        isFirstExplorer,
-        viewsCount: 0,
-        savedCount: 0,
-        title: effectiveTitle,
-        description: effectiveDescription,
-        fileName: current.file.name,
-        fileUrl: uploadedUrl,
-        thumbUrl: finalThumbUrl,
-        fileType: current.fileType,
-        mediaList: [newMediaItem],
-        lat: finalLat,
-        lon: finalLon,
-        countryCode: userCountry,
-        cityName: placeLabel,
-        address: placeLabel,
-        isExifLocation: itemIsExif,
-        category: postCategory,
-        scopes: selectedScopes,
-        hasParking: current.hasParking,
-        isPetFriendly: current.isPetFriendly,
-        tags: mergedTags,
-        seasonalTags: selectedPostSeasonalTags,
-        season: postSeasonKey,
-        comments: [],
-        reportCount: 0,
-        createdAt: photoDateStr,
-      };
-      updatedSpotsList = [newSpot, ...updatedSpotsList];
-      spotToSync = newSpot;
-    } else {
-      const targetSpot = updatedSpotsList[0];
-      if (targetSpot && isMyOwnedSpot(targetSpot)) {
-        const updatedMediaList = [...(targetSpot.mediaList || []), newMediaItem];
-        const combinedSeasonalTags = Array.from(new Set([...(targetSpot.seasonalTags || []), ...selectedPostSeasonalTags]));
-        const combinedTags = Array.from(new Set([...(targetSpot.tags || []), ...extractedTags, ...combinedSeasonalTags]));
-        const updatedSpot = {
-          ...targetSpot,
-          mediaList: updatedMediaList,
-          hasParking: targetSpot.hasParking || current.hasParking,
-          isPetFriendly: targetSpot.isPetFriendly || current.isPetFriendly,
-          seasonalTags: combinedSeasonalTags,
-          tags: combinedTags,
-        };
-        updatedSpotsList[0] = updatedSpot;
-        spotToSync = updatedSpot;
-      }
-    }
-
-    setSpots(updatedSpotsList);
-    const dateParts = photoDateStr.split('/');
-    if (dateParts.length >= 2 && !isNaN(Number(dateParts[0])) && !isNaN(Number(dateParts[1]))) {
-      setCalendarYear(Number(dateParts[0]));
-      setCalendarMonth(Number(dateParts[1]));
-    } else {
-      setCalendarYear(postDateObj.getFullYear());
-      setCalendarMonth(postDateObj.getMonth() + 1);
-    }
-    try {
-      localStorage.setItem('wap_local_spots_v13', JSON.stringify(updatedSpotsList));
-    } catch {}
-
-    let isSyncedToCloud = false;
-    if (spotToSync) {
-      isSyncedToCloud = await syncSpotToSupabase(spotToSync);
-      if (!isSyncedToCloud && typeof window !== 'undefined') {
-        try {
-          const rawQ = localStorage.getItem('wap_pending_spots_queue_v1');
-          const arr = rawQ ? JSON.parse(rawQ) : [];
-          const filtered = Array.isArray(arr) ? arr.filter((r: any) => r.id !== spotToSync!.id) : [];
-          localStorage.setItem('wap_pending_spots_queue_v1', JSON.stringify([...filtered, spotToSupabaseRow(spotToSync)]));
-        } catch {}
-      }
-    }
-
-    setIsSubmitting(false);
-
-    if (currentUploadIndex + 1 < pendingUploads.length) {
-      const nextIndex = currentUploadIndex + 1;
-      setCurrentUploadIndex(nextIndex);
-      resetPreviewToSafeCenter();
-      setManualLat(finalLat.toString());
-      setManualLon(finalLon.toString());
-    } else {
-      lastPostTimestampRef.current = Date.now();
-      setPendingUploads([]);
-      setCurrentUploadIndex(0);
-      setSelectedPostSeasonalTags([]);
-      showToast(`📍 「${placeLabel}」にスポットを投稿しました！`);
-    }
-  };
-
-  const handleSaveMyMap = async (e: React.MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    if (!exportRef.current || isExportingMap) return;
-
-    const currentToken = Date.now();
-    exportCancelTokenRef.current = currentToken;
-    setIsExportingMap(true);
-    showToast('📸 マップ画像を作成しています...');
-
-    const safetyTimeoutId = window.setTimeout(() => {
-      if (exportCancelTokenRef.current === currentToken) {
-        exportCancelTokenRef.current = 0;
-        setIsExportingMap(false);
-      }
-    }, 8000);
-
-    try {
-      const html2canvasModule = await import('html2canvas');
-      const html2canvas = html2canvasModule.default || html2canvasModule;
-
-      if (exportCancelTokenRef.current !== currentToken) return;
-
-      const capturePromise = html2canvas(exportRef.current, {
-        useCORS: true,
-        allowTaint: false,
-        scale: 2,
-        logging: false,
-        imageTimeout: 4000,
-        ignoreElements: (element) => {
-          return (
-            element.classList?.contains('ws-no-export') ||
-            element.tagName === 'BUTTON' ||
-            element.tagName === 'INPUT' ||
-            element.tagName === 'SELECT'
-          );
-        },
-      });
-
-      const timeoutPromise = new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error('html2canvas timeout')), 6500)
-      );
-
-      const canvas = await Promise.race([capturePromise, timeoutPromise]);
-      if (exportCancelTokenRef.current !== currentToken) return;
-
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        const brandText = '🗺️ WAP';
-        ctx.font = '900 24px Georgia, "Times New Roman", serif';
-        const paddingX = 18;
-        const metrics = ctx.measureText(brandText);
-        const badgeWidth = metrics.width + paddingX * 2;
-        const badgeHeight = 40;
-        const x = 24;
-        const y = canvas.height - badgeHeight - 24;
-
-        ctx.shadowColor = 'rgba(0, 0, 0, 0.15)';
-        ctx.shadowBlur = 8;
-        ctx.shadowOffsetX = 0;
-        ctx.shadowOffsetY = 2;
-
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
-        ctx.beginPath();
-        if (ctx.roundRect) {
-          ctx.roundRect(x, y, badgeWidth, badgeHeight, 20);
-        } else {
-          ctx.rect(x, y, badgeWidth, badgeHeight);
-        }
-        ctx.fill();
-
-        ctx.shadowColor = 'transparent';
-        ctx.fillStyle = PIN_BLUE_COLOR;
-        ctx.textBaseline = 'middle';
-        ctx.fillText(brandText, x + paddingX, y + badgeHeight / 2 + 1);
-      }
-
-      const blob = await new Promise<Blob | null>((resolve) => {
-        try {
-          canvas.toBlob((b) => resolve(b), 'image/png');
-        } catch {
-          resolve(null);
-        }
-      });
-
-      if (exportCancelTokenRef.current !== currentToken) return;
-
-      if (!blob) {
-        showToast('❌ マップ画像の書き出しに失敗しました');
-        return;
-      }
-
-      const fileName = `wap-${userCountry}-${Date.now()}.png`;
-      const file = new File([blob], fileName, { type: 'image/png' });
-
-      if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
-        try {
-          await navigator.share({
-            title: 'WAP',
-            text: 'My WAP Map',
-            files: [file],
-          });
-          showToast('✅ マップ画像を共有・保存しました');
-          return;
-        } catch (err: any) {
-          if (err?.name === 'AbortError') return;
-        }
-      }
-
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = fileName;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      showToast('💾 マップ画像をダウンロード保存しました');
-    } catch (err) {
-      console.error('Export error:', err);
-      if (exportCancelTokenRef.current === currentToken) {
-        showToast('❌ マップ画像の保存中にエラーが発生しました');
-      }
-    } finally {
-      window.clearTimeout(safetyTimeoutId);
-      if (exportCancelTokenRef.current === currentToken) {
-        exportCancelTokenRef.current = 0;
-        setIsExportingMap(false);
-      }
-    }
-  };
-
-  useEffect(() => {
-    try {
-      localStorage.setItem('wap_liked_spot_ids_v1', JSON.stringify(likedSpotIds));
-    } catch {}
-  }, [likedSpotIds]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem('wap_notifications_enabled_v1', String(notificationsEnabled));
-    } catch {}
-  }, [notificationsEnabled]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem('wap_notifications_list_v1', JSON.stringify(notificationsList));
-    } catch {}
-  }, [notificationsList]);
-
-  useEffect(() => {
-    if (!isClient || isOnboarding || !notificationsEnabled) return;
-    rankingSpots.forEach((spot, idx) => {
-      if (!isMyOwnedSpot(spot)) return;
-      const rankNum = idx + 1;
-      const notifId = `rank_in_${rankingFilter}_${spot.id}_${rankNum}`;
-      setNotificationsList((prev) => {
-        if (prev.some((n) => n.id === notifId)) return prev;
-        const rankBadge = rankNum === 1 ? '🥇 1位' : rankNum === 2 ? '🥈 2位' : rankNum === 3 ? '🥉 3位' : rankNum <= 10 ? `🔥 TOP10 (${rankNum}位)` : `🏆 ${rankNum}位`;
-        const divLabel = RANKING_DIVISIONS.find((d) => d.id === rankingFilter)?.label || '総合';
-        const body = `あなたの投稿「${spot.title}」が【${divLabel}】ランキングで${rankBadge}にランクインしました！`;
-        const item: AppNotificationItem = {
-          id: notifId,
-          kind: 'ranking',
-          title: 'ランクイン通知',
-          body,
-          actorName: displayName,
-          targetSpotId: spot.id,
-          createdAt: formatZeroPaddedDate(new Date()),
-          read: false,
-        };
-        triggerDeviceBannerNotification('wap: ランクイン通知', body, notifId);
-        return [item, ...prev].slice(0, 50);
-      });
-    });
-  }, [rankingSpots, rankingFilter, isClient, isOnboarding, notificationsEnabled, displayName, isMyOwnedSpot]);
-
-  const prevMySpotLikesRef = useRef<Record<string, number>>({});
-  useEffect(() => {
-    if (!isClient || isOnboarding) return;
-    const nextCounts: Record<string, number> = {};
-    mySpots.forEach((spot) => {
-      const currentLikes = Number(spot.savedCount || 0);
-      nextCounts[spot.id] = currentLikes;
-      const prevLikes = prevMySpotLikesRef.current[spot.id];
-      if (notificationsEnabled && prevLikes !== undefined && currentLikes > prevLikes) {
-        const notifId = `like_${spot.id}_${currentLikes}`;
-        const body = `あなたの投稿「${spot.title || 'スポット'}」にいいねされました！（合計 ${currentLikes}件）`;
-        setNotificationsList((prev) => {
-          if (prev.some((n) => n.id === notifId)) return prev;
-          const item: AppNotificationItem = {
-            id: notifId,
-            kind: 'like',
-            title: 'いいね通知',
-            body,
-            actorName: displayName,
-            targetSpotId: spot.id,
-            createdAt: formatZeroPaddedDate(new Date()),
-            read: false,
-          };
-          triggerDeviceBannerNotification('wap: いいね通知', body, notifId);
-          return [item, ...prev].slice(0, 50);
-        });
-      }
-    });
-    prevMySpotLikesRef.current = nextCounts;
-  }, [mySpots, isClient, isOnboarding, notificationsEnabled, displayName]);
   useEffect(() => {
     if (!isClient || isOnboarding || !notificationsEnabled) return;
     mySpots.forEach((spot) => {
@@ -7198,6 +6736,7 @@ export default function WapApp() {
       </div>
     );
   }
+
   return (
     <>
       <head>
@@ -7245,21 +6784,21 @@ export default function WapApp() {
             height: 0 !important;
           }
           @keyframes wapHeartBurst {
-            0% { transform: scale(0.65); }
-            40% { transform: scale(1.55); }
-            70% { transform: scale(0.9); }
-            100% { transform: scale(1.08); }
+            0% { transform: scale(0.6); }
+            35% { transform: scale(1.65); }
+            68% { transform: scale(0.88); }
+            100% { transform: scale(1.06); }
           }
           @keyframes wapHeartRing {
-            0% { transform: translate(-50%, -50%) scale(0.45); opacity: 0.95; }
-            100% { transform: translate(-50%, -50%) scale(2.1); opacity: 0; }
+            0% { transform: translate(-50%, -50%) scale(0.4); opacity: 0.98; }
+            100% { transform: translate(-50%, -50%) scale(2.25); opacity: 0; }
           }
           .wap-heart-anim {
-            animation: wapHeartBurst 0.62s cubic-bezier(0.22, 1.5, 0.36, 1);
+            animation: wapHeartBurst 0.68s cubic-bezier(0.22, 1.55, 0.36, 1);
             display: inline-block;
             position: relative;
             z-index: 2;
-            filter: drop-shadow(0 0 8px rgba(244, 63, 94, 0.8));
+            filter: drop-shadow(0 0 10px rgba(244, 63, 94, 0.85));
           }
           .wap-heart-wrap {
             position: relative;
@@ -7272,13 +6811,13 @@ export default function WapApp() {
             position: absolute;
             top: 50%;
             left: 50%;
-            width: 28px;
-            height: 28px;
+            width: 30px;
+            height: 30px;
             border-radius: 50%;
-            border: 2.5px solid #fb7185;
+            border: 2.5px solid #f43f5e;
             pointer-events: none;
             z-index: 1;
-            animation: wapHeartRing 0.62s ease-out forwards;
+            animation: wapHeartRing 0.68s ease-out forwards;
           }
         `}</style>
 
@@ -7581,7 +7120,7 @@ export default function WapApp() {
                 onDoubleTap={handleMapDoubleTap}
               />
 
-              <div style={{ position: 'absolute', bottom: 'calc(64px + env(safe-area-inset-bottom, 0px))', right: '16px', zIndex: 550, display: 'flex', flexDirection: 'column', gap: '8px', boxSizing: 'border-box' }}>
+              <div style={{ position: 'absolute', bottom: 'calc(76px + env(safe-area-inset-bottom, 0px))', right: '16px', zIndex: 550, display: 'flex', flexDirection: 'column', gap: '8px', boxSizing: 'border-box' }}>
                 <button
                   type="button"
                   title="現在地へ移動"
@@ -7636,7 +7175,7 @@ export default function WapApp() {
               </div>
             </div>
 
-            <div style={{ position: 'absolute', bottom: 'calc(64px + env(safe-area-inset-bottom, 0px))', left: '16px', zIndex: 550, boxSizing: 'border-box' }}>
+            <div style={{ position: 'absolute', bottom: 'calc(76px + env(safe-area-inset-bottom, 0px))', left: '16px', zIndex: 550, boxSizing: 'border-box' }}>
               <button
                 type="button"
                 onClick={() => mediaAllInputRef.current?.click()}
@@ -7665,17 +7204,17 @@ export default function WapApp() {
 
           {currentTab === 'timeline' && (
             <div style={{ flex: 1, minHeight: 0, height: '100%', background: '#0f172a', display: 'flex', flexDirection: 'column', overflow: 'hidden', boxSizing: 'border-box' }}>
-              <div style={{ position: 'relative', zIndex: 520, height: '54px', padding: '8px 14px', background: '#0f172a', borderBottom: '1px solid rgba(255,255,255,0.1)', display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0, boxSizing: 'border-box' }}>
+              <div style={{ position: 'relative', zIndex: 520, height: '56px', padding: '9px 14px', background: '#0f172a', borderBottom: '1px solid rgba(255,255,255,0.12)', display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0, boxSizing: 'border-box' }}>
                 <input
                   type="text"
                   placeholder={t('timelineSearchPlaceholder')}
                   value={timelineSearchKeyword}
                   onChange={(e) => setTimelineSearchKeyword(e.target.value)}
-                  style={{ flex: 1, padding: '7px 14px', borderRadius: '20px', border: '1px solid #334155', background: '#1e293b', color: '#fff', fontSize: '15px', outline: 'none', touchAction: 'manipulation', boxSizing: 'border-box' }}
+                  style={{ flex: 1, padding: '8px 14px', borderRadius: '20px', border: '1px solid #334155', background: '#1e293b', color: '#fff', fontSize: '15px', outline: 'none', touchAction: 'manipulation', boxSizing: 'border-box' }}
                 />
               </div>
 
-              <div className="scrollable-content wap-timeline-no-scrollbar" style={{ flex: 1, minHeight: 0, overflowY: isAnyTimelineCommentOpen ? 'hidden' : 'auto', display: 'flex', flexDirection: 'column', scrollSnapType: isAnyTimelineCommentOpen ? 'none' : 'y mandatory', WebkitOverflowScrolling: 'touch', touchAction: isAnyTimelineCommentOpen ? 'none' : 'pan-y', paddingBottom: 'calc(58px + env(safe-area-inset-bottom, 0px))', boxSizing: 'border-box' }}>
+              <div className="scrollable-content wap-timeline-no-scrollbar" style={{ flex: 1, minHeight: 0, overflowY: isAnyTimelineCommentOpen ? 'hidden' : 'auto', display: 'flex', flexDirection: 'column', scrollSnapType: isAnyTimelineCommentOpen ? 'none' : 'y mandatory', WebkitOverflowScrolling: 'touch', touchAction: isAnyTimelineCommentOpen ? 'none' : 'pan-y', paddingBottom: 'calc(72px + env(safe-area-inset-bottom, 0px))', boxSizing: 'border-box' }}>
                 {timelineSpots.map((spot) => {
                   const isCommentsOpen = openCommentsForSpot[spot.id] || false;
                   const visibleComments = (spot.comments || []).filter((c) => isCommentVisibleForUser(c));
@@ -7693,12 +7232,12 @@ export default function WapApp() {
                       onClick={() => {
                         if (!isCommentsOpen) handleOpenSpot(spot);
                       }}
-                      style={{ width: '100%', height: 'calc(100dvh - 160px - env(safe-area-inset-top, 0px))', minHeight: '340px', scrollSnapAlign: 'start', scrollSnapStop: 'always', position: 'relative', display: 'flex', flexDirection: 'column', background: '#0f172a', overflow: 'hidden', cursor: 'pointer', flexShrink: 0, touchAction: isCommentsOpen ? 'none' : 'pan-y' }}
+                      style={{ width: '100%', height: 'calc(100dvh - 104px - env(safe-area-inset-top, 0px))', minHeight: '340px', scrollSnapAlign: 'start', scrollSnapStop: 'always', position: 'relative', display: 'flex', flexDirection: 'column', background: '#0f172a', overflow: 'hidden', cursor: 'pointer', flexShrink: 0, touchAction: isCommentsOpen ? 'none' : 'pan-y' }}
                     >
                       <div
                         onClick={(e) => e.stopPropagation()}
                         style={{
-                          padding: '8px 14px',
+                          padding: '9px 14px',
                           background: '#0f172a',
                           borderBottom: '1px solid rgba(255,255,255,0.1)',
                           display: 'flex',
@@ -7712,8 +7251,8 @@ export default function WapApp() {
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
                           <div
                             style={{
-                              width: '28px',
-                              height: '28px',
+                              width: '30px',
+                              height: '30px',
                               borderRadius: '50%',
                               background: spotAvSrc ? `url(${spotAvSrc}) center/cover` : PIN_BLUE_COLOR,
                               color: '#fff',
@@ -7762,7 +7301,7 @@ export default function WapApp() {
                         <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(to top, rgba(0,0,0,0.92) 0%, transparent 55%, rgba(0,0,0,0.2) 100%)', pointerEvents: 'none' }}></div>
                       </div>
 
-                      <div style={{ position: 'absolute', bottom: 'calc(78px + env(safe-area-inset-bottom, 0px))', left: '14px', right: '76px', color: '#fff', pointerEvents: 'auto', touchAction: 'manipulation' }} onClick={(e) => e.stopPropagation()}>
+                      <div style={{ position: 'absolute', bottom: 'calc(86px + env(safe-area-inset-bottom, 0px))', left: '14px', right: '76px', color: '#fff', pointerEvents: 'auto', touchAction: 'manipulation' }} onClick={(e) => e.stopPropagation()}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px', flexWrap: 'wrap' }}>
                           <div>
                             <div style={{ fontSize: '11px', color: '#e0f2fe', fontWeight: 'bold' }}>
@@ -7797,7 +7336,7 @@ export default function WapApp() {
                         )}
                       </div>
 
-                      <div style={{ position: 'absolute', right: '14px', bottom: 'calc(132px + env(safe-area-inset-bottom, 0px))', display: 'flex', flexDirection: 'column', gap: '14px', alignItems: 'center', color: '#fff', pointerEvents: 'auto', touchAction: 'manipulation' }} onClick={(e) => e.stopPropagation()}>
+                      <div style={{ position: 'absolute', right: '14px', bottom: 'calc(140px + env(safe-area-inset-bottom, 0px))', display: 'flex', flexDirection: 'column', gap: '14px', alignItems: 'center', color: '#fff', pointerEvents: 'auto', touchAction: 'manipulation' }} onClick={(e) => e.stopPropagation()}>
                         <button
                           type="button"
                           onClick={() => handleToggleLike(spot.id)}
@@ -7826,7 +7365,7 @@ export default function WapApp() {
           )}
 
           {currentTab === 'ranking' && (
-            <div className="scrollable-content" style={{ flex: 1, overflowY: 'auto', padding: '14px 16px', paddingBottom: 'calc(76px + env(safe-area-inset-bottom, 0px))', background: '#ffffff', touchAction: 'pan-y', boxSizing: 'border-box' }}>
+            <div className="scrollable-content" style={{ flex: 1, overflowY: 'auto', padding: '14px 16px', paddingBottom: 'calc(88px + env(safe-area-inset-bottom, 0px))', background: '#ffffff', touchAction: 'pan-y', boxSizing: 'border-box' }}>
               <h2 style={{ fontSize: '16px', fontWeight: 'bold', margin: '0 0 10px 0' }}>🏆 {t('ranking')} (TOP 100)</h2>
 
               <div className="wap-timeline-no-scrollbar" style={{ display: 'flex', gap: '6px', overflowX: 'auto', paddingBottom: '10px', marginBottom: '8px', touchAction: 'pan-x' }}>
@@ -7918,7 +7457,7 @@ export default function WapApp() {
           )}
 
           {currentTab === 'profile' && (
-            <div className="scrollable-content" style={{ flex: 1, overflowY: 'auto', padding: '16px', paddingBottom: 'calc(76px + env(safe-area-inset-bottom, 0px))', background: '#ffffff', touchAction: 'pan-y', boxSizing: 'border-box' }}>
+            <div className="scrollable-content" style={{ flex: 1, overflowY: 'auto', padding: '16px', paddingBottom: 'calc(88px + env(safe-area-inset-bottom, 0px))', background: '#ffffff', touchAction: 'pan-y', boxSizing: 'border-box' }}>
               <div style={{ background: '#f8fafc', borderRadius: '20px', padding: '20px', border: '1px solid #e2e8f0', textAlign: 'center', boxSizing: 'border-box', marginBottom: '12px' }}>
                 <label
                   title="タップしてアイコン写真を変更"
@@ -8320,7 +7859,7 @@ export default function WapApp() {
         </div>
 
         {!isOnboarding && !isMultiPostsModalOpen && !isModeSelectScreenOpen && !isKeyboardOpen && pendingUploads.length === 0 && !selectedSpot && (
-          <nav style={{ position: 'fixed', bottom: 'calc(4px + env(safe-area-inset-bottom, 0px))', left: '16px', right: '16px', maxWidth: '420px', margin: '0 auto', height: '48px', background: 'rgba(255, 255, 255, 0.98)', backdropFilter: 'blur(12px)', border: '1px solid #cbd5e1', borderRadius: '24px', boxShadow: '0 4px 18px rgba(0, 0, 0, 0.16)', display: 'flex', justifyContent: 'space-around', alignItems: 'center', zIndex: 950, boxSizing: 'border-box', padding: '0 8px', touchAction: 'manipulation' }}>
+          <nav style={{ position: 'fixed', bottom: 'calc(14px + env(safe-area-inset-bottom, 0px))', left: '16px', right: '16px', maxWidth: '420px', margin: '0 auto', height: '50px', background: 'rgba(255, 255, 255, 0.98)', backdropFilter: 'blur(12px)', border: '1px solid #cbd5e1', borderRadius: '25px', boxShadow: '0 4px 18px rgba(0, 0, 0, 0.16)', display: 'flex', justifyContent: 'space-around', alignItems: 'center', zIndex: 950, boxSizing: 'border-box', padding: '0 8px', touchAction: 'manipulation' }}>
             <button type="button" onClick={() => { setSelectedSpot(null); setCurrentTab('map'); }} style={{ background: 'transparent', border: 'none', cursor: 'pointer', fontSize: '10px', fontWeight: currentTab === 'map' ? '900' : 'normal', color: currentTab === 'map' ? themeAccent : '#64748b', padding: '2px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1px', flex: 1, touchAction: 'manipulation' }}>
               <span style={{ fontSize: '17px' }}>🗺️</span><span>{t('map')}</span>
             </button>
@@ -8350,7 +7889,7 @@ export default function WapApp() {
               onClick={(e) => { e.stopPropagation(); setOpenCommentsForSpot(prev => ({ ...prev, [spot.id]: false })); }}
             >
               <div
-                style={{ background: '#ffffff', color: '#0f172a', width: '100%', maxHeight: '72vh', borderTopLeftRadius: '24px', borderTopRightRadius: '24px', display: 'flex', flexDirection: 'column', boxShadow: '0 -10px 40px rgba(0,0,0,0.3)', padding: '16px', paddingBottom: isKeyboardOpen ? '16px' : 'calc(76px + env(safe-area-inset-bottom, 0px))', boxSizing: 'border-box', touchAction: 'pan-y' }}
+                style={{ background: '#ffffff', color: '#0f172a', width: '100%', maxHeight: '72vh', borderTopLeftRadius: '24px', borderTopRightRadius: '24px', display: 'flex', flexDirection: 'column', boxShadow: '0 -10px 40px rgba(0,0,0,0.3)', padding: '16px', paddingBottom: isKeyboardOpen ? '16px' : 'calc(86px + env(safe-area-inset-bottom, 0px))', boxSizing: 'border-box', touchAction: 'pan-y' }}
                 onClick={(e) => e.stopPropagation()}
               >
                 <div style={{ width: '40px', height: '4px', background: '#cbd5e1', borderRadius: '2px', alignSelf: 'center', marginBottom: '12px' }}></div>
