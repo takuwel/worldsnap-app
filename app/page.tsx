@@ -3979,7 +3979,6 @@ const trimmedUName = (uName || '').trim();
 const trimmedNick = (nick || '').trim() || trimmedUName;
 if (!trimmedUName && !trimmedNick) return false;
 
-```
 const basicPayload = {
   id: `self_${uid}`,
   owner_user_id: uid,
