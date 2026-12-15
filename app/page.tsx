@@ -1163,7 +1163,20 @@ function getTagsForCountryAndSeason(countryCode: string, season: SeasonKey): Sea
       .map((id) => SEASONAL_PHENOMENON_MASTER.find((m) => m.id === id))
       .filter((m): m is SeasonNaturalTag => Boolean(m));
   } else {
-    sourceList = SEASONAL_PHENOMENON_MASTER.filter((item) => item.season === season);
+    const region = COUNTRIES[countryCode]?.region || '';
+    const isTropicalOrWarm =
+      region.includes('東南アジア') ||
+      region.includes('南アジア') ||
+      region.includes('アフリカ') ||
+      SOUTHERN_HEMISPHERE_COUNTRIES.has(countryCode);
+
+    if (isTropicalOrWarm && (season === 'winter' || season === 'spring')) {
+      sourceList = SEASONAL_PHENOMENON_MASTER.filter(
+        (item) => item.season === season || item.season === 'summer'
+      );
+    } else {
+      sourceList = SEASONAL_PHENOMENON_MASTER.filter((item) => item.season === season);
+    }
   }
 
   const seen = new Set<string>();
@@ -1207,15 +1220,15 @@ function computePriorityScore(
 
   let seasonBoost = 0;
   if (isViewModeActive) {
-    if (isSameCountry && isSameSeason) seasonBoost = 220;
-    else if (isSameSeason) seasonBoost = 90;
-    else if (isSameCountry) seasonBoost = 50;
+    if (isSameCountry && isSameSeason) seasonBoost = 10000000;
+    else if (isSameSeason) seasonBoost = 5000000;
+    else if (isSameCountry) seasonBoost = 100000;
   } else {
-    if (isSameCountry && isSameSeason) seasonBoost = 80;
-    else if (isSameSeason) seasonBoost = 25;
+    if (isSameCountry && isSameSeason) seasonBoost = 2500000;
+    else if (isSameSeason) seasonBoost = 800000;
   }
 
-  return likesScore + recencyScore + seasonBoost;
+  return seasonBoost + likesScore + recencyScore;
 }
 const MAJOR_COUNTRY_LABEL_CODES = [
   'RU', 'CA', 'US', 'CN', 'BR', 'AU', 'IN', 'AR', 'KZ', 'DZ',
@@ -1588,7 +1601,1618 @@ function buildDictionaryForLang(langCode: string): Record<string, string> {
 2. 🔎 ピンの絞り込み・検索方法
 ━━━━━━━━━━━━━━━━━━━━
 ・上部検索バーに地域名・駅名や「#絶景」などのハッシュタグを入力して検索できます。
-・「ピンを絞り込む」ボタンから、9種類のジャンル・「ペットOK」「駐車場あり」「保存済み」「いいね数（◯件以上）」で細かく絞り込めます。
+・「ピンを絞り込む」ボタンから、9種類のジャンル・「ペットOK」「駐車場あり」「保存済み」「いいね数で絞り込む」で細かく絞り込めます。
+・さらに「景色」ジャンル選択時には、ベース国の季節に合わせた自然現象タグでも絞り込み可能です。
+
+━━━━━━━━━━━━━━━━━━━━
+3. 📷＋ 写真・動画の投稿手順
+━━━━━━━━━━━━━━━━━━━━
+・左下の「📷＋ 写真 / 動画を追加」ボタンから写真や動画を選択できます。
+・プレビュー画面では指での移動や「＋」「－」ボタンで位置・拡大率を調整でき、場所検索または写真の位置情報（EXIF）から住所を設定して投稿します。
+
+━━━━━━━━━━━━━━━━━━━━
+4. 🗓️ タイムライン＆🏆 ランキング
+━━━━━━━━━━━━━━━━━━━━
+・タイムラインでは縦スワイプで投稿を連続閲覧でき、投稿をタップすると詳細画面から全画面メディア拡大も利用できます。
+・ランキングでは「総合」に加えて「景色」「グルメ」「カフェ」「温泉」「サウナ」「コテージ・ヴィラ」「宿」「ショッピング」「雨の日」「ペットOK」「駐車場あり」「動画」など部門別に上位100位まで閲覧できます。自分の投稿がランクインまたはいいねされると通知が届きます。
+
+━━━━━━━━━━━━━━━━━━━━
+5. 👤 マイページ・フレンド・設定
+━━━━━━━━━━━━━━━━━━━━
+・マイページでは自分の投稿一覧・📅 ログカレンダー・❤️ 保存済み・🏅 バッジ・👥 フレンド管理を確認できます。
+・ユーザー名は半角英字・ドット（.）・アンダースコア（_）のみ30文字以内で、14日間に2回まで変更可能です。
+・左上「☰」の設定メニューから、表示言語・マップ配色・通知設定・データ引き継ぎ・アカウント削除が行えます。`
+  };
+
+  if (langCode === 'ja') return jaDict;
+  return { ...jaDict };
+}
+
+const RAW_WORLD_COUNTRIES: [string, string, string, string, number, number, number][] = [
+  ['JP', '日本', 'Japan', '🌏 東アジア', 36.2048, 138.2529, 5],
+  ['KR', '韓国', 'South Korea', '🌏 東アジア', 35.9078, 127.7669, 7],
+  ['KP', '北朝鮮', 'North Korea', '🌏 東アジア', 40.3399, 127.5101, 6],
+  ['CN', '中国', 'China', '🌏 東アジア', 35.8617, 104.1954, 4],
+  ['TW', '台湾', 'Taiwan', '🌏 東アジア', 23.6978, 120.9605, 7],
+  ['MN', 'モンゴル', 'Mongolia', '🌏 東アジア', 46.8625, 103.8467, 5],
+  ['HK', '香港', 'Hong Kong', '🌏 東アジア', 22.3193, 114.1694, 11],
+  ['TH', 'タイ', 'Thailand', '🌴 東南アジア', 15.8700, 100.9925, 6],
+  ['VN', 'ベトナム', 'Vietnam', '🌴 東南アジア', 14.0583, 108.2772, 6],
+  ['SG', 'シンガポール', 'Singapore', '🌴 東南アジア', 1.3521, 103.8198, 11],
+  ['MY', 'マレーシア', 'Malaysia', '🌴 東南アジア', 4.2105, 101.9758, 6],
+  ['ID', 'インドネシア', 'Indonesia', '🌴 東南アジア', -0.7893, 113.9213, 5],
+  ['PH', 'フィリピン', 'Philippines', '🌴 東南アジア', 12.8797, 121.7740, 6],
+  ['KH', 'カンボジア', 'Cambodia', '🌴 東南アジア', 12.5657, 104.9910, 7],
+  ['LA', 'ラオス', 'Laos', '🌴 東南アジア', 19.8563, 102.4955, 6],
+  ['MM', 'ミャンマー', 'Myanmar', '🌴 東南アジア', 21.9162, 95.9560, 6],
+  ['BN', 'ブルネイ', 'Brunei', '🌴 東南アジア', 4.5353, 114.7277, 9],
+  ['TL', '東ティモール', 'Timor-Leste', '🌴 東南アジア', -8.8742, 125.7275, 8],
+  ['IN', 'インド', 'India', '🕌 南アジア・中東', 20.5937, 78.9629, 5],
+  ['NP', 'ネパール', 'Nepal', '🕌 南アジア・中東', 28.3949, 84.1240, 7],
+  ['LK', 'スリランカ', 'Sri Lanka', '🕌 南アジア・中東', 7.8731, 80.7718, 7],
+  ['MV', 'モルディブ', 'Maldives', '🕌 南アジア・中東', 3.2028, 73.2207, 7],
+  ['BT', 'ブータン', 'Bhutan', '🕌 南アジア・中東', 27.5142, 90.4336, 8],
+  ['BD', 'バングラデシュ', 'Bangladesh', '🕌 南アジア・中東', 23.6850, 90.3563, 7],
+  ['PK', 'パキスタン', 'Pakistan', '🕌 南アジア・中東', 30.3753, 69.3451, 5],
+  ['AF', 'アフガニスタン', 'Afghanistan', '🕌 南アジア・中東', 33.9391, 67.7100, 6],
+  ['KZ', 'カザフスタン', 'Kazakhstan', '🕌 南アジア・中東', 48.0196, 66.9237, 4],
+  ['UZ', 'ウズベキスタン', 'Uzbekistan', '🕌 南アジア・中東', 41.3775, 64.5853, 6],
+  ['KG', 'キルギス', 'Kyrgyzstan', '🕌 南アジア・中東', 41.2044, 74.7661, 7],
+  ['TJ', 'タジキスタン', 'Tajikistan', '🕌 南アジア・中東', 38.8610, 71.2761, 7],
+  ['TM', 'トルクメニスタン', 'Turkmenistan', '🕌 南アジア・中東', 38.9697, 59.5563, 6],
+  ['AE', 'UAE（アラブ首長国連邦）', 'United Arab Emirates', '🕌 南アジア・中東', 23.4241, 53.8478, 7],
+  ['SA', 'サウジアラビア', 'Saudi Arabia', '🕌 南アジア・中東', 23.8859, 45.0792, 5],
+  ['QA', 'カタール', 'Qatar', '🕌 南アジア・中東', 25.3548, 51.1839, 9],
+  ['TR', 'トルコ', 'Turkey', '🕌 南アジア・中東', 38.9637, 35.2433, 6],
+  ['IL', 'イスラエル', 'Israel', '🕌 南アジア・中東', 31.0461, 34.8516, 7],
+  ['JO', 'ヨルダン', 'Jordan', '🕌 南アジア・中東', 30.5852, 36.2384, 7],
+  ['OM', 'オマーン', 'Oman', '🕌 南アジア・中東', 21.4735, 55.9754, 6],
+  ['KW', 'クウェート', 'Kuwait', '🕌 南アジア・中東', 29.3117, 47.4818, 8],
+  ['BH', 'バーレーン', 'Bahrain', '🕌 南アジア・中東', 26.0667, 50.5577, 10],
+  ['LB', 'レバノン', 'Lebanon', '🕌 南アジア・中東', 33.8547, 35.8623, 8],
+  ['IQ', 'イラク', 'Iraq', '🕌 南アジア・中東', 33.2232, 43.6793, 6],
+  ['IR', 'イラン', 'Iran', '🕌 南アジア・中東', 32.4279, 53.6880, 5],
+  ['FR', 'フランス', 'France', '🇪🇺 ヨーロッパ', 46.6034, 1.8883, 5],
+  ['IT', 'イタリア', 'Italy', '🇪🇺 ヨーロッパ', 41.8719, 12.5674, 6],
+  ['GB', 'イギリス', 'United Kingdom', '🇪🇺 ヨーロッパ', 55.3781, -3.4360, 5],
+  ['DE', 'ドイツ', 'Germany', '🇪🇺 ヨーロッパ', 51.1657, 10.4515, 5],
+  ['ES', 'スペイン', 'Spain', '🇪🇺 ヨーロッパ', 40.4637, -3.7492, 6],
+  ['PT', 'ポルトガル', 'Portugal', '🇪🇺 ヨーロッパ', 39.3999, -8.2245, 6],
+  ['CH', 'スイス', 'Switzerland', '🇪🇺 ヨーロッパ', 46.8182, 8.2275, 7],
+  ['AT', 'オーストリア', 'Austria', '🇪🇺 ヨーロッパ', 47.5162, 14.5501, 7],
+  ['NL', 'オランダ', 'Netherlands', '🇪🇺 ヨーロッパ', 52.1326, 5.2913, 7],
+  ['BE', 'ベルギー', 'Belgium', '🇪🇺 ヨーロッパ', 50.5039, 4.4699, 7],
+  ['GR', 'ギリシャ', 'Greece', '🇪🇺 ヨーロッパ', 39.0742, 21.8243, 6],
+  ['SE', 'スウェーデン', 'Sweden', '🇪🇺 ヨーロッパ', 60.1282, 18.6435, 5],
+  ['NO', 'ノルウェー', 'Norway', '🇪🇺 ヨーロッパ', 60.4720, 8.4689, 5],
+  ['FI', 'フィンランド', 'Finland', '🇪🇺 ヨーロッパ', 61.9241, 25.7482, 5],
+  ['DK', 'デンマーク', 'Denmark', '🇪🇺 ヨーロッパ', 56.2639, 9.5018, 6],
+  ['IS', 'アイスランド', 'Iceland', '🇪🇺 ヨーロッパ', 64.9631, -19.0208, 6],
+  ['IE', 'アイルランド', 'Ireland', '🇪🇺 ヨーロッパ', 53.1424, -7.6921, 7],
+  ['PL', 'ポーランド', 'Poland', '🇪🇺 ヨーロッパ', 51.9194, 19.1451, 6],
+  ['CZ', 'チェコ', 'Czechia', '🇪🇺 ヨーロッパ', 49.8175, 15.4730, 7],
+  ['HU', 'ハンガリー', 'Hungary', '🇪🇺 ヨーロッパ', 47.1625, 19.5033, 7],
+  ['RO', 'ルーマニア', 'Romania', '🇪🇺 ヨーロッパ', 45.9432, 24.9668, 6],
+  ['BG', 'ブルガリア', 'Bulgaria', '🇪🇺 ヨーロッパ', 42.7339, 25.4858, 7],
+  ['HR', 'クロアチア', 'Croatia', '🇪🇺 ヨーロッパ', 45.1000, 15.2000, 7],
+  ['SI', 'スロベニア', 'Slovenia', '🇪🇺 ヨーロッパ', 46.1512, 14.9955, 8],
+  ['SK', 'スロバキア', 'Slovakia', '🇪🇺 ヨーロッパ', 48.6690, 19.6990, 7],
+  ['EE', 'エストニア', 'Estonia', '🇪🇺 ヨーロッパ', 58.5953, 25.0136, 7],
+  ['LV', 'ラトビア', 'Latvia', '🇪🇺 ヨーロッパ', 56.8796, 24.6032, 7],
+  ['LT', 'リトアニア', 'Lithuania', '🇪🇺 ヨーロッパ', 55.1694, 23.8813, 7],
+  ['UA', 'ウクライナ', 'Ukraine', '🇪🇺 ヨーロッパ', 48.3794, 31.1656, 5],
+  ['BY', 'ベラルーシ', 'Belarus', '🇪🇺 ヨーロッパ', 53.7098, 27.9534, 6],
+  ['MD', 'モルドバ', 'Moldova', '🇪🇺 ヨーロッパ', 47.4116, 28.3699, 7],
+  ['RS', 'セルビア', 'Serbia', '🇪🇺 ヨーロッパ', 44.0165, 21.0059, 7],
+  ['BA', 'ボスニア・ヘルツェゴビナ', 'Bosnia and Herzegovina', '🇪🇺 ヨーロッパ', 43.9159, 17.6791, 7],
+  ['ME', 'モンテネグロ', 'Montenegro', '🇪🇺 ヨーロッパ', 42.7087, 19.3744, 8],
+  ['AL', 'アルバニア', 'Albania', '🇪🇺 ヨーロッパ', 41.1533, 20.1683, 7],
+  ['MK', '北マケドニア', 'North Macedonia', '🇪🇺 ヨーロッパ', 41.6086, 21.7453, 8],
+  ['LU', 'ルクセンブルク', 'Luxembourg', '🇪🇺 ヨーロッパ', 49.8153, 6.1296, 9],
+  ['MC', 'モナコ', 'Monaco', '🇪🇺 ヨーロッパ', 43.7384, 7.4246, 12],
+  ['AD', 'アンドラ', 'Andorra', '🇪🇺 ヨーロッパ', 42.5063, 1.5218, 10],
+  ['SM', 'サンマリノ', 'San Marino', '🇪🇺 ヨーロッパ', 43.9424, 12.4578, 11],
+  ['VA', 'バチカン', 'Vatican City', '🇪🇺 ヨーロッパ', 41.9029, 12.4534, 14],
+  ['MT', 'マルタ', 'Malta', '🇪🇺 ヨーロッパ', 35.9375, 14.3754, 10],
+  ['CY', 'キプロス', 'Cyprus', '🇪🇺 ヨーロッパ', 35.1264, 33.4299, 8],
+  ['RU', 'ロシア', 'Russia', '🇪🇺 ヨーロッパ', 61.5240, 105.3188, 3],
+  ['US', 'アメリカ', 'United States', '🗽 北米・中米', 37.0902, -95.7129, 4],
+  ['CA', 'カナダ', 'Canada', '🗽 北米・中米', 56.1304, -106.3468, 3],
+  ['MX', 'メキシコ', 'Mexico', '🗽 北米・中米', 23.6345, -102.5528, 5],
+  ['GT', 'グアテマラ', 'Guatemala', '🗽 北米・中米', 15.7835, -90.2308, 7],
+  ['BZ', 'ベリーズ', 'Belize', '🗽 北米・中米', 17.1899, -88.4976, 8],
+  ['SV', 'エルサルバドル', 'El Salvador', '🗽 北米・中米', 13.7942, -88.8965, 8],
+  ['HN', 'ホンジュラス', 'Honduras', '🗽 北米・中米', 15.2000, -86.2419, 7],
+  ['NI', 'ニカラグア', 'Nicaragua', '🗽 北米・中米', 12.8654, -85.2072, 7],
+  ['CR', 'コスタリカ', 'Costa Rica', '🗽 北米・中米', 9.7489, -83.7534, 7],
+  ['PA', 'パナマ', 'Panama', '🗽 北米・中米', 8.5380, -80.7821, 7],
+  ['CU', 'キューバ', 'Cuba', '🗽 北米・中米', 21.5218, -77.7812, 6],
+  ['JM', 'ジャマイカ', 'Jamaica', '🗽 北米・中米', 18.1096, -77.2975, 8],
+  ['HT', 'ハイチ', 'Haiti', '🗽 北米・中米', 18.9712, -72.2852, 8],
+  ['DO', 'ドミニカ共和国', 'Dominican Republic', '🗽 北米・中米', 18.7357, -70.1627, 8],
+  ['BS', 'バハマ', 'Bahamas', '🗽 北米・中米', 25.0343, -77.3963, 7],
+  ['BB', 'バルバドス', 'Barbados', '🗽 北米・中米', 13.1939, -59.5432, 10],
+  ['TT', 'トリニダード・トバゴ', 'Trinidad and Tobago', '🗽 北米・中米', 10.6918, -61.2225, 9],
+  ['AG', 'アンティグア・バーブーダ', 'Antigua and Barbuda', '🗽 北米・中米', 17.0608, -61.7964, 10],
+  ['DM', 'ドミニカ国', 'Dominica', '🗽 北米・中米', 15.4150, -61.3710, 10],
+  ['GD', 'グレナダ', 'Grenada', '🗽 北米・中米', 12.1165, -61.6790, 10],
+  ['KN', 'セントクリストファー・ネイビス', 'Saint Kitts and Nevis', '🗽 北米・中米', 17.3578, -62.7830, 11],
+  ['LC', 'セントルシア', 'Saint Lucia', '🗽 北米・中米', 13.9094, -60.9789, 10],
+  ['VC', 'セントビンセント・グレナディーン', 'Saint Vincent and the Grenadines', '🗽 北米・中米', 12.9843, -61.2872, 10],
+  ['BR', 'ブラジル', 'Brazil', '🌎 南米', -14.2350, -51.9253, 4],
+  ['AR', 'アルゼンチン', 'Argentina', '🌎 南米', -38.4161, -63.6167, 4],
+  ['CL', 'チリ', 'Chile', '🌎 南米', -35.6751, -71.5430, 4],
+  ['PE', 'ペルー', 'Peru', '🌎 南米', -9.1900, -75.0152, 5],
+  ['CO', 'コロンビア', 'Colombia', '🌎 南米', 4.5709, -74.2973, 5],
+  ['VE', 'ベネズエラ', 'Venezuela', '🌎 南米', 6.4238, -66.5897, 6],
+  ['EC', 'エクアドル', 'Ecuador', '🌎 南米', -1.8312, -78.1834, 7],
+  ['BO', 'ボリビア', 'Bolivia', '🌎 南米', -16.2902, -63.5887, 6],
+  ['PY', 'パラグアイ', 'Paraguay', '🌎 南米', -23.4425, -58.4438, 6],
+  ['UY', 'ウルグアイ', 'Uruguay', '🌎 南米', -32.5228, -55.7658, 7],
+  ['GY', 'ガイアナ', 'Guyana', '🌎 南米', 4.8604, -58.9302, 7],
+  ['SR', 'スリナム', 'Suriname', '🌎 南米', 3.9193, -56.0278, 7],
+  ['EG', 'エジプト', 'Egypt', '🌍 アフリカ', 26.8206, 30.8025, 5],
+  ['MA', 'モロッコ', 'Morocco', '🌍 アフリカ', 31.7917, -7.0926, 6],
+  ['ZA', '南アフリカ', 'South Africa', '🌍 アフリカ', -30.5595, 22.9375, 5],
+  ['KE', 'ケニア', 'Kenya', '🌍 アフリカ', -0.0236, 37.9062, 6],
+  ['TZ', 'タンザニア', 'Tanzania', '🌍 アフリカ', -6.3690, 34.8888, 6],
+  ['NG', 'ナイジェリア', 'Nigeria', '🌍 アフリカ', 9.0820, 8.6753, 6],
+  ['GH', 'ガーナ', 'Ghana', '🌍 アフリカ', 7.9465, -1.0232, 7],
+  ['ET', 'エチオピア', 'Ethiopia', '🌍 アフリカ', 9.1450, 40.4897, 6],
+  ['TN', 'チュニジア', 'Tunisia', '🌍 アフリカ', 33.8869, 9.5375, 7],
+  ['DZ', 'アルジェリア', 'Algeria', '🌍 アフリカ', 28.0339, 1.6596, 5],
+  ['LY', 'リビア', 'Libya', '🌍 アフリカ', 26.3351, 17.2283, 5],
+  ['SN', 'セネガル', 'Senegal', '🌍 アフリカ', 14.4974, -14.4524, 7],
+  ['CI', 'コートジボワール', 'Cote d\'Ivoire', '🌍 アフリカ', 7.5400, -5.5471, 7],
+  ['CM', 'カメルーン', 'Cameroon', '🌍 アフリカ', 7.3697, 12.3547, 6],
+  ['UG', 'ウガンダ', 'Uganda', '🌍 アフリカ', 1.3733, 32.2903, 7],
+  ['RW', 'ルワンダ', 'Rwanda', '🌍 アフリカ', -1.9403, 29.8739, 8],
+  ['MG', 'マダガスカル', 'Madagascar', '🌍 アフリカ', -18.7669, 46.8691, 6],
+  ['MU', 'モーリシャス', 'Mauritius', '🌍 アフリカ', -20.3484, 57.5522, 9],
+  ['SC', 'セーシェル', 'Seychelles', '🌍 アフリカ', -4.6796, 55.4920, 9],
+  ['NA', 'ナミビア', 'Namibia', '🌍 アフリカ', -22.9576, 18.4904, 6],
+  ['BW', 'ボツワナ', 'Botswana', '🌍 アフリカ', -22.3285, 24.6849, 6],
+  ['ZW', 'ジンバブエ', 'Zimbabwe', '🌍 アフリカ', -19.0154, 29.1549, 7],
+  ['ZM', 'ザンビア', 'Zambia', '🌍 アフリカ', -13.1339, 27.8493, 6],
+  ['MZ', 'モザンビーク', 'Mozambique', '🌍 アフリカ', -18.6657, 35.5296, 6],
+  ['AO', 'アンゴラ', 'Angola', '🌍 アフリカ', -11.2027, 17.8739, 6],
+  ['CD', 'コンゴ民主共和国', 'DR Congo', '🌍 アフリカ', -4.0383, 21.7587, 5],
+  ['CG', 'コンゴ共和国', 'Republic of the Congo', '🌍 アフリカ', -0.2280, 15.8277, 6],
+  ['GA', 'ガボン', 'Gabon', '🌍 アフリカ', -0.8037, 11.6094, 7],
+  ['GQ', '赤道ギニア', 'Equatorial Guinea', '🌍 アフリカ', 1.6508, 10.2679, 8],
+  ['TD', 'チャド', 'Chad', '🌍 アフリカ', 15.4542, 18.7322, 6],
+  ['CF', '中央アフリカ', 'Central African Republic', '🌍 アフリカ', 6.6111, 20.9394, 6],
+  ['SD', 'スーダン', 'Sudan', '🌍 アフリカ', 12.8628, 30.2176, 5],
+  ['SS', '南スーダン', 'South Sudan', '🌍 アフリカ', 6.8770, 31.3070, 6],
+  ['ER', 'エリトリア', 'Eritrea', '🌍 アフリカ', 15.1794, 39.7823, 7],
+  ['DJ', 'ジブチ', 'Djibouti', '🌍 アフリカ', 11.8251, 42.5903, 9],
+  ['SO', 'ソマリア', 'Somalia', '🌍 アフリカ', 5.1521, 46.1996, 6],
+  ['ML', 'マリ', 'Mali', '🌍 アフリカ', 17.5707, -3.9962, 6],
+  ['BF', 'ブルキナファソ', 'Burkina Faso', '🌍 アフリカ', 12.2383, -1.5616, 7],
+  ['NE', 'ニジェール', 'Niger', '🌍 アフリカ', 17.6078, 8.0817, 6],
+  ['MR', 'モーリタニア', 'Mauritania', '🌍 アフリカ', 21.0079, -10.9408, 6],
+  ['GM', 'ガンビア', 'Gambia', '🌍 アフリカ', 13.4432, -15.3101, 9],
+  ['GN', 'ギニア', 'Guinea', '🌍 アフリカ', 9.9456, -9.6966, 7],
+  ['GW', 'ギニアビサウ', 'Guinea-Bissau', '🌍 アフリカ', 11.8037, -15.1804, 8],
+  ['SL', 'シエラレオネ', 'Sierra Leone', '🌍 アフリカ', 8.4606, -11.7799, 8],
+  ['LR', 'リベリア', 'Liberia', '🌍 アフリカ', 6.4281, -9.4295, 8],
+  ['TG', 'トーゴ', 'Togo', '🌍 アフリカ', 8.6195, 0.8248, 8],
+  ['BJ', 'ベナン', 'Benin', '🌍 アフリカ', 9.3077, 2.3158, 7],
+  ['BI', 'ブルンジ', 'Burundi', '🌍 アフリカ', -3.3731, 29.9189, 8],
+  ['KM', 'コモロ', 'Comoros', '🌍 アフリカ', -11.8750, 43.8722, 9],
+  ['CV', 'カーボベルデ', 'Cabo Verde', '🌍 アフリカ', 16.5388, -23.0418, 8],
+  ['ST', 'サントメ・プリンシペ', 'Sao Tome and Principe', '🌍 アフリカ', 0.1864, 6.6131, 9],
+  ['SZ', 'エスワティニ', 'Eswatini', '🌍 アフリカ', -26.5225, 31.4659, 8],
+  ['LS', 'レソト', 'Lesotho', '🌍 アフリカ', -29.6100, 28.2336, 8],
+  ['MW', 'マラウイ', 'Malawi', '🌍 アフリカ', -13.2543, 34.3015, 7],
+  ['AU', 'オーストラリア', 'Australia', '🦘 オセアニア', -25.2744, 133.7751, 4],
+  ['NZ', 'ニュージーランド', 'New Zealand', '🦘 オセアニア', -40.9006, 174.8860, 5],
+  ['FJ', 'フィジー', 'Fiji', '🦘 オセアニア', -17.7134, 178.0650, 7],
+  ['PG', 'パプアニューギニア', 'Papua New Guinea', '🦘 オセアニア', -6.3150, 143.9555, 6],
+  ['SB', 'ソロモン諸島', 'Solomon Islands', '🦘 オセアニア', -9.6457, 160.1562, 7],
+  ['VU', 'バヌアツ', 'Vanuatu', '🦘 オセアニア', -15.3767, 166.9592, 7],
+  ['WS', 'サモア', 'Samoa', '🦘 オセアニア', -13.7590, -172.1046, 8],
+  ['TO', 'トンガ', 'Tonga', '🦘 オセアニア', -21.1789, -175.1982, 8],
+  ['KI', 'キリバス', 'Kiribati', '🦘 オセアニア', 1.8709, -157.3629, 7],
+  ['TV', 'ツバル', 'Tuvalu', '🦘 オセアニア', -7.1095, 177.6493, 9],
+  ['NR', 'ナウル', 'Nauru', '🦘 オセアニア', -0.5228, 166.9315, 11],
+  ['PW', 'パラオ', 'Palau', '🦘 オセアニア', 7.5150, 134.5825, 8],
+  ['FM', 'ミクロネシア連邦', 'Micronesia', '🦘 オセアニア', 7.4256, 150.5508, 7],
+  ['MH', 'マーシャル諸島', 'Marshall Islands', '🦘 オセアニア', 7.1315, 171.1845, 7],
+];
+
+export const COUNTRIES: Record<string, { names: Record<string, string>; flag: string; region: string; lat: number; lon: number; zoom: number }> = (() => {
+  const map: Record<string, { names: Record<string, string>; flag: string; region: string; lat: number; lon: number; zoom: number }> = {};
+  RAW_WORLD_COUNTRIES.forEach(([code, ja, en, region, lat, lon, zoom], idx) => {
+    const flagChar = code.length === 2
+      ? String.fromCodePoint(...code.toUpperCase().split('').map((ch) => 127397 + ch.charCodeAt(0)))
+      : '🌍';
+    if (!map[code]) {
+      map[code] = {
+        names: { ja, en, ko: en, zh: ja, zh_tw: ja },
+        flag: flagChar || '🌍',
+        region,
+        lat,
+        lon,
+        zoom,
+      };
+    } else if (idx > 10) {
+      map[`${code}_${idx}`] = {
+        names: { ja, en, ko: en, zh: ja, zh_tw: ja },
+        flag: flagChar || '🌍',
+        region,
+        lat,
+        lon,
+        zoom,
+      };
+    }
+  });
+  return map;
+})();
+
+const INITIAL_SPOTS: Spot[] = [
+  {
+    id: 'spot-tokyo-1',
+    userId: 'user-official',
+    userName: 'wap 公式',
+    userHandle: 'wap_official',
+    userBadge: '👑 公式ガイド',
+    userAvatar: '',
+    isOfficial: true,
+    isFeatured: true,
+    viewsCount: 1250,
+    savedCount: 430,
+    title: '渋谷スクランブル交差点＆SHIBUYA SKY',
+    description: 'wap公式がおすすめする東京の代表的スポット✨ #東京 #公式スポット #イルミネーション',
+    fileName: 'shibuya.jpg',
+    fileUrl: OFFICIAL_SHIBUYA_IMAGE_URL,
+    thumbUrl: 'https://images.unsplash.com/photo-1542051841857-5f90071e7989?w=300&h=300&auto=format&fit=crop',
+    fileType: 'image',
+    mediaList: [
+      { fileUrl: OFFICIAL_SHIBUYA_IMAGE_URL, thumbUrl: 'https://images.unsplash.com/photo-1542051841857-5f90071e7989?w=300&h=300&auto=format&fit=crop', fileType: 'image', fileName: 'shibuya.jpg', createdAt: '2026/08/12', isExifLocation: false }
+    ],
+    lat: 35.6595,
+    lon: 139.7005,
+    countryCode: 'JP',
+    cityName: '東京都渋谷区道玄坂2丁目',
+    address: '東京都渋谷区道玄坂2丁目',
+    isExifLocation: false,
+    category: 'view',
+    scopes: ['world', 'friends', 'my'],
+    hasParking: false,
+    isPetFriendly: false,
+    tags: ['東京', '公式スポット', 'イルミネーション'],
+    seasonalTags: ['イルミネーション'],
+    season: 'winter',
+    comments: [],
+    reportCount: 0,
+    createdAt: '2026/08/12',
+  },
+];
+
+const ALL_MODES: { cat: ViewCategory; emoji: string; labelKey: string }[] = [
+  { cat: 'view', emoji: '🏔️', labelKey: 'view' },
+  { cat: 'gourmet', emoji: '🍔', labelKey: 'gourmet' },
+  { cat: 'rain', emoji: '🌧️', labelKey: 'rain' },
+  { cat: 'cafe', emoji: '☕', labelKey: 'cafe' },
+  { cat: 'onsen', emoji: '♨️', labelKey: 'onsen' },
+  { cat: 'shopping', emoji: '🛍️', labelKey: 'shopping' },
+  { cat: 'cottage_villa', emoji: '🏡', labelKey: 'cottage_villa' },
+  { cat: 'sauna', emoji: '🧖', labelKey: 'sauna' },
+  { cat: 'inn', emoji: '🏠', labelKey: 'inn' },
+];
+
+const RANKING_DIVISIONS: { id: RankingFilterType; emoji: string; label: string }[] = [
+  { id: 'all', emoji: '👑', label: '総合' },
+  { id: 'view', emoji: '🏔️', label: '景色' },
+  { id: 'gourmet', emoji: '🍔', label: 'グルメ' },
+  { id: 'cafe', emoji: '☕', label: 'カフェ' },
+  { id: 'onsen', emoji: '♨️', label: '温泉' },
+  { id: 'sauna', emoji: '🧖', label: 'サウナ' },
+  { id: 'cottage_villa', emoji: '🏡', label: 'コテージ' },
+  { id: 'inn', emoji: '🏠', label: '宿' },
+  { id: 'shopping', emoji: '🛍️', label: '買物' },
+  { id: 'rain', emoji: '🌧️', label: '雨の日' },
+  { id: 'pet', emoji: '🐕', label: 'ペットOK' },
+  { id: 'parking', emoji: '🅿️', label: '駐車場' },
+  { id: 'video', emoji: '🎬', label: '動画' },
+];
+
+const FlickToggleSwitch = ({
+  checked,
+  onChange,
+  activeColor = '#0284c7',
+}: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  activeColor?: string;
+}) => {
+  const dragStartXRef = useRef<number | null>(null);
+  const movedDuringDragRef = useRef<boolean>(false);
+
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onPointerDown={(e) => {
+        dragStartXRef.current = e.clientX;
+        movedDuringDragRef.current = false;
+      }}
+      onPointerMove={(e) => {
+        if (dragStartXRef.current === null) return;
+        const dx = e.clientX - dragStartXRef.current;
+        if (dx > 8 && !checked) {
+          movedDuringDragRef.current = true;
+          dragStartXRef.current = null;
+          onChange(true);
+        } else if (dx < -8 && checked) {
+          movedDuringDragRef.current = true;
+          dragStartXRef.current = null;
+          onChange(false);
+        }
+      }}
+      onPointerUp={() => {
+        const wasSwiped = movedDuringDragRef.current;
+        dragStartXRef.current = null;
+        movedDuringDragRef.current = false;
+        if (!wasSwiped) {
+          onChange(!checked);
+        }
+      }}
+      onPointerCancel={() => {
+        dragStartXRef.current = null;
+        movedDuringDragRef.current = false;
+      }}
+      style={{
+        width: '52px',
+        height: '30px',
+        minWidth: '52px',
+        borderRadius: '999px',
+        border: 'none',
+        padding: '3px',
+        background: checked ? activeColor : '#cbd5e1',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: checked ? 'flex-end' : 'flex-start',
+        cursor: 'pointer',
+        transition: 'background 0.2s ease, justify-content 0.2s ease',
+        boxShadow: 'inset 0 1px 3px rgba(0,0,0,0.18)',
+        touchAction: 'pan-y',
+        flexShrink: 0,
+      }}
+    >
+      <span
+        style={{
+          width: '24px',
+          height: '24px',
+          borderRadius: '50%',
+          background: '#ffffff',
+          boxShadow: '0 2px 5px rgba(0,0,0,0.25)',
+          display: 'block',
+          transition: 'transform 0.2s ease',
+        }}
+      />
+    </button>
+  );
+};
+
+function getLeafletTileConfig(theme: MapThemeType): { url: string; filterCss: string } {
+  const osmUrl = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+  if (theme === 'dark') {
+    return {
+      url: osmUrl,
+      filterCss: 'invert(0.92) hue-rotate(180deg) brightness(0.92) contrast(1.04) saturate(0.75)',
+    };
+  }
+  if (theme === 'pastel') {
+    return {
+      url: osmUrl,
+      filterCss: 'sepia(0.22) saturate(1.15) brightness(1.01) contrast(0.96)',
+    };
+  }
+  return {
+    url: osmUrl,
+    filterCss: 'saturate(0.95) brightness(1.01) contrast(0.95)',
+  };
+}
+
+function getLocalizedLabelText(names: Record<string, string>, langCode: string): string {
+  return names[langCode] || names.en || names.ja || Object.values(names)[0] || '';
+}
+
+function getMapContainerBgColor(theme: MapThemeType): string {
+  if (theme === 'dark') return '#0f172a';
+  if (theme === 'pastel') return '#fef9c3';
+  return '#ffffff';
+}
+
+function extractHashtags(text: string): string[] {
+  const matches = text.match(/#([^\s#]+)/g);
+  return matches ? matches.map((tag) => tag.replace('#', '')) : [];
+}
+
+function convertDMSToDD(dms: number[], ref: string): number {
+  if (!dms || dms.length < 3) return 0;
+  let dd = dms[0] + dms[1] / 60 + dms[2] / 3600;
+  if (ref === 'S' || ref === 'W') dd *= -1;
+  return dd;
+}
+
+// iOS SafariでもDOM描画で確実に動画フレームを切り出してJPEGサムネイルを生成
+function generateVideoThumbnail(file: File, fallbackTitle = 'VIDEO'): Promise<string> {
+  return new Promise((resolve) => {
+    const placeholder = createCustomSpotPlaceholder(fallbackTitle, true);
+    try {
+      const video = document.createElement('video');
+      video.preload = 'auto';
+      const objectUrl = URL.createObjectURL(file);
+      video.src = objectUrl;
+      video.muted = true;
+      video.defaultMuted = true;
+      video.playsInline = true;
+      video.setAttribute('playsinline', 'true');
+      video.setAttribute('webkit-playsinline', 'true');
+      video.setAttribute('muted', 'true');
+      video.style.position = 'fixed';
+      video.style.left = '-9999px';
+      video.style.top = '-9999px';
+      video.style.width = '4px';
+      video.style.height = '4px';
+      video.style.opacity = '0.01';
+      video.style.pointerEvents = 'none';
+
+      if (typeof document !== 'undefined' && document.body) {
+        document.body.appendChild(video);
+      }
+
+      let settled = false;
+      let triedFallbackSeek = false;
+
+      const finish = (resultUrl: string) => {
+        if (settled) return;
+        settled = true;
+        try {
+          video.pause();
+          video.removeAttribute('src');
+          video.load();
+          if (video.parentNode) {
+            video.parentNode.removeChild(video);
+          }
+          URL.revokeObjectURL(objectUrl);
+        } catch {}
+        resolve(resultUrl || placeholder);
+      };
+
+      const captureFrame = (): string | null => {
+        try {
+          const vw = video.videoWidth;
+          const vh = video.videoHeight;
+          if (!vw || !vh || vw < 2 || vh < 2) return null;
+          const canvas = document.createElement('canvas');
+          canvas.width = 480;
+          canvas.height = Math.max(270, Math.round((480 * vh) / vw));
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+            const dataUri = canvas.toDataURL('image/jpeg', 0.9);
+            if (dataUri && dataUri.length > 1000 && !dataUri.startsWith('data:,')) {
+              return dataUri;
+            }
+          }
+        } catch {}
+        return null;
+      };
+
+      const handleReadyToCapture = () => {
+        setTimeout(() => {
+          if (settled) return;
+          const captured = captureFrame();
+          if (captured) {
+            finish(captured);
+          } else if (!triedFallbackSeek) {
+            triedFallbackSeek = true;
+            try {
+              video.currentTime = 0.02;
+            } catch {}
+          }
+        }, 120);
+      };
+
+      video.onloadedmetadata = () => {
+        const dur = video.duration && isFinite(video.duration) ? video.duration : 1;
+        const targetTime = Math.min(Math.max(0.08, dur * 0.1), 1.2);
+        try {
+          video.currentTime = targetTime;
+        } catch {
+          handleReadyToCapture();
+        }
+      };
+
+      video.onseeked = handleReadyToCapture;
+      video.onloadeddata = handleReadyToCapture;
+      video.oncanplay = handleReadyToCapture;
+
+      try {
+        video.load();
+      } catch {}
+
+      video.onerror = () => finish(placeholder);
+      setTimeout(() => {
+        if (!settled) {
+          const captured = captureFrame();
+          finish(captured || placeholder);
+        }
+      }, 4800);
+    } catch {
+      resolve(placeholder);
+    }
+  });
+}
+
+function escapeHtmlAttr(str: string): string {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function spotToSupabaseRow(spot: Spot) {
+  return {
+    id: spot.id,
+    user_id: spot.userId,
+    user_name: spot.userName,
+    user_avatar: spot.userAvatar || '',
+    is_official: Boolean(spot.isOfficial),
+    is_featured: Boolean(spot.isFeatured),
+    is_first_explorer: Boolean(spot.isFirstExplorer),
+    views_count: Number(spot.viewsCount || 0),
+    saved_count: Number(spot.savedCount || 0),
+    title: spot.title,
+    description: spot.description || '',
+    file_name: spot.fileName || '',
+    file_url: spot.fileUrl,
+    thumb_url: spot.thumbUrl || spot.fileUrl,
+    file_type: spot.fileType,
+    media_list: spot.mediaList || [],
+    lat: Number(spot.lat),
+    lon: Number(spot.lon),
+    country_code: spot.countryCode || 'JP',
+    city_name: spot.cityName || '',
+    category: spot.category || 'view',
+    scopes: spot.scopes || ['world', 'friends', 'my'],
+    has_parking: Boolean(spot.hasParking),
+    is_pet_friendly: Boolean(spot.isPetFriendly),
+    tags: spot.tags || [],
+    seasonal_tags: spot.seasonalTags || [],
+    season: spot.season || null,
+    comments: spot.comments || [],
+    report_count: Number(spot.reportCount || 0),
+  };
+}
+const MYMEMORY_LANG_MAP: Record<string, string> = {
+  ja: 'ja-JP',
+  en: 'en-US',
+  ko: 'ko-KR',
+  zh: 'zh-CN',
+  zh_tw: 'zh-TW',
+  es: 'es-ES',
+  fr: 'fr-FR',
+  de: 'de-DE',
+  pt: 'pt-PT',
+  it: 'it-IT',
+  ru: 'ru-RU',
+  ar: 'ar-SA',
+  hi: 'hi-IN',
+  th: 'th-TH',
+  vi: 'vi-VN',
+  id: 'id-ID',
+  ms: 'ms-MY',
+  tl: 'fil-PH',
+  tr: 'tr-TR',
+  nl: 'nl-NL',
+  pl: 'pl-PL',
+  sv: 'sv-SE',
+  uk: 'uk-UA',
+};
+
+function detectSourceLangForMyMemory(text: string, targetCode: string): string {
+  if (/[\u3040-\u30ff]/.test(text)) return targetCode === 'ja-JP' ? 'en-US' : 'ja-JP';
+  if (/[\uac00-\ud7af]/.test(text)) return targetCode === 'ko-KR' ? 'en-US' : 'ko-KR';
+  if (/[\u0600-\u06ff]/.test(text)) return targetCode === 'ar-SA' ? 'en-US' : 'ar-SA';
+  if (/[\u0400-\u04ff]/.test(text)) return targetCode === 'ru-RU' ? 'en-US' : 'ru-RU';
+  if (/[\u0e00-\u0e7f]/.test(text)) return targetCode === 'th-TH' ? 'en-US' : 'th-TH';
+  if (/[\u0900-\u097f]/.test(text)) return targetCode === 'hi-IN' ? 'en-US' : 'hi-IN';
+  if (/[\u4e00-\u9fff]/.test(text)) return targetCode === 'zh-CN' ? 'ja-JP' : 'zh-CN';
+  return targetCode === 'en-US' ? 'ja-JP' : 'en-US';
+}
+
+function buildTranslatedSpotText(text: string, langCode: string): string {
+  const stripped = (text || '')
+    .replace(/^\[[^\]]+\]\s*\n?/, '')
+    .replace(/^【[^】]+】\s*\n?/, '')
+    .trim();
+  if (!stripped) return '';
+
+  const phrasePairs: Record<string, Record<string, string>> = {
+    en: {
+      'おすすめのスポットです': 'A recommended spot to visit',
+      '旅の思い出': 'Travel memories',
+      '絶景': 'scenic view',
+      '温泉': 'hot spring',
+      'カフェ': 'cafe',
+      'グルメ': 'gourmet',
+      '桜': 'cherry blossoms',
+      '紅葉': 'autumn leaves',
+      '夜景': 'night view',
+      '星空': 'starry sky',
+      '海': 'ocean',
+      '山': 'mountain',
+      '旅': 'travel',
+      '東京': 'Tokyo',
+      '京都': 'Kyoto',
+      '大阪': 'Osaka',
+      '渋谷': 'Shibuya',
+      'スクランブル交差点': 'Scramble Crossing',
+      '公式スポット': 'official spot',
+    },
+    ko: {
+      'おすすめのスポットです': '추천하는 스팟입니다',
+      '旅の思い出': '여행의 추억',
+      '絶景': '절경',
+      '温泉': '온천',
+      'カフェ': '카페',
+      'グルメ': '맛집',
+      '桜': '벚꽃',
+      '紅葉': '단풍',
+      '夜景': '야경',
+      '星空': '밤하늘 별빛',
+      '海': '바다',
+      '山': '산',
+      '旅': '여행',
+      '東京': '도쿄',
+      '京都': '교토',
+      '大阪': '오사카',
+      '渋谷': '시부야',
+      'スクランブル交差点': '스크램블 교차로',
+      '公式スポット': '공식 스팟',
+    },
+    zh: {
+      'おすすめのスポットです': '值得推荐的景点',
+      '旅の思い出': '旅行回忆',
+      '絶景': '绝景',
+      '温泉': '温泉',
+      'カフェ': '咖啡馆',
+      'グルメ': '美食',
+      '桜': '樱花',
+      '紅葉': '红叶',
+      '夜景': '夜景',
+      '星空': '星空',
+      '海': '大海',
+      '山': '山脉',
+      '旅': '旅行',
+      '東京': '东京',
+      '京都': '京都',
+      '大阪': '大阪',
+      '渋谷': '涩谷',
+      'スクランブル交差点': '十字路口',
+      '公式スポット': '官方景点',
+    },
+    zh_tw: {
+      'おすすめのスポットです': '值得推薦的景點',
+      '旅の思い出': '旅遊回憶',
+      '絶景': '絕景',
+      '温泉': '溫泉',
+      'カフェ': '咖啡廳',
+      'グルメ': '美食',
+      '桜': '櫻花',
+      '紅葉': '楓葉',
+      '夜景': '夜景',
+      '星空': '星空',
+      '海': '大海',
+      '山': '山脈',
+      '旅': '旅遊',
+      '東京': '東京',
+      '京都': '京都',
+      '大阪': '大阪',
+      '渋谷': '澀谷',
+      'スクランブル交差点': '十字路口',
+      '公式景點': '官方景點',
+    },
+    ja: {
+      'scenic view': '絶景',
+      'hot spring': '温泉',
+      'cafe': 'カフェ',
+      'gourmet': 'グルメ',
+      'cherry blossoms': '桜',
+      'autumn leaves': '紅葉',
+      'night view': '夜景',
+      'starry sky': '星空',
+      'ocean': '海',
+      'mountain': '山',
+      'travel': '旅',
+      'Tokyo': '東京',
+      'Kyoto': '京都',
+      'Osaka': '大阪',
+      'Shibuya': '渋谷',
+    },
+  };
+
+  let converted = stripped;
+  const map = phrasePairs[langCode] || phrasePairs.en;
+  Object.entries(map).forEach(([srcWord, dstWord]) => {
+    converted = converted.split(srcWord).join(dstWord);
+  });
+
+  const headers: Record<string, string> = {
+    ja: '[日本語訳]',
+    en: '[English]',
+    ko: '[한국어]',
+    zh: '[简体中文]',
+    zh_tw: '[繁體中文]',
+    es: '[Español]',
+    fr: '[Français]',
+    de: '[Deutsch]',
+    pt: '[Português]',
+    it: '[Italiano]',
+    ru: '[Русский]',
+    ar: '[العربية]',
+    hi: '[हिन्दी]',
+    th: '[ไทย]',
+    vi: '[Tiếng Việt]',
+    id: '[Bahasa Indonesia]',
+    ms: '[Bahasa Melayu]',
+    tl: '[Tagalog]',
+    tr: '[Türkçe]',
+    nl: '[Nederlands]',
+    pl: '[Polski]',
+    sv: '[Svenska]',
+    uk: '[Українська]',
+  };
+
+  const prefix = headers[langCode] || `[${langCode.toUpperCase()}]`;
+  return `${prefix} ${converted}`;
+}
+
+async function translateSpotTextWithFreeApi(text: string, langCode: string): Promise<string> {
+  const stripped = (text || '')
+    .replace(/^\[[^\]]+\]\s*\n?/, '')
+    .replace(/^【[^】]+】\s*\n?/, '')
+    .trim();
+  if (!stripped) return '';
+
+  const targetCode = MYMEMORY_LANG_MAP[langCode] || 'en-US';
+  const sourceCode = detectSourceLangForMyMemory(stripped, targetCode);
+
+  const headers: Record<string, string> = {
+    ja: '[日本語訳]',
+    en: '[English]',
+    ko: '[한국어]',
+    zh: '[简体中文]',
+    zh_tw: '[繁體中文]',
+    es: '[Español]',
+    fr: '[Français]',
+    de: '[Deutsch]',
+    pt: '[Português]',
+    it: '[Italiano]',
+    ru: '[Русский]',
+    ar: '[العربية]',
+    hi: '[हिन्दी]',
+    th: '[ไทย]',
+    vi: '[Tiếng Việt]',
+    id: '[Bahasa Indonesia]',
+    ms: '[Bahasa Melayu]',
+    tl: '[Tagalog]',
+    tr: '[Türkçe]',
+    nl: '[Nederlands]',
+    pl: '[Polski]',
+    sv: '[Svenska]',
+    uk: '[Українська]',
+  };
+  const prefix = headers[langCode] || `[${langCode.toUpperCase()}]`;
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 5000);
+
+  try {
+    const queryText = stripped.slice(0, 480);
+    const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(queryText)}&langpair=${encodeURIComponent(`${sourceCode}|${targetCode}`)}`;
+    const res = await fetch(url, { signal: controller.signal });
+    if (res.ok) {
+      const data = await res.json();
+      const translated: string | undefined = data?.responseData?.translatedText;
+      const isInvalid =
+        !translated ||
+        translated.toUpperCase().includes('MYMEMORY WARNING') ||
+        translated.toUpperCase().includes('INVALID LANGUAGE PAIR') ||
+        translated.toUpperCase().includes('PLEASE SELECT TWO DISTINCT LANGUAGES');
+      if (!isInvalid && translated.trim()) {
+        return `${prefix} ${translated.trim()}`;
+      }
+    }
+  } catch {
+  } finally {
+    clearTimeout(timeoutId);
+  }
+
+  return buildTranslatedSpotText(stripped, langCode);
+}
+
+function extractStoragePath(url?: string): string | null {
+  if (!url) return null;
+  const marker = `/storage/v1/object/public/${MEDIA_BUCKET}/`;
+  const idx = url.indexOf(marker);
+  if (idx === -1) return null;
+  const p = url.slice(idx + marker.length).split('?')[0];
+  return p ? decodeURIComponent(p) : null;
+}
+
+async function deleteStorageMediaForSpots(targetSpots: Spot[]) {
+  if (!supabase || targetSpots.length === 0) return;
+  const paths = new Set<string>();
+  targetSpots.forEach((s) => {
+    const p1 = extractStoragePath(s.fileUrl);
+    const p2 = extractStoragePath(s.thumbUrl);
+    if (p1) paths.add(p1);
+    if (p2) paths.add(p2);
+    s.mediaList?.forEach((m) => {
+      const mp1 = extractStoragePath(m.fileUrl);
+      const mp2 = extractStoragePath(m.thumbUrl);
+      if (mp1) paths.add(mp1);
+      if (mp2) paths.add(mp2);
+    });
+  });
+  if (paths.size > 0) {
+    try {
+      await supabase.storage.from(MEDIA_BUCKET).remove(Array.from(paths));
+    } catch {}
+  }
+}
+
+function clampPreviewTransform(
+  scale: number,
+  offset: { x: number; y: number },
+  containerWidth = 360,
+  containerHeight = 250
+): { scale: number; offset: { x: number; y: number } } {
+  const safeScale = Math.max(1, Math.min(4.5, scale));
+  const maxX = Math.max(containerWidth * 0.45, ((safeScale - 1) * containerWidth) / 2 + containerWidth * 0.25);
+  const maxY = Math.max(containerHeight * 0.45, ((safeScale - 1) * containerHeight) / 2 + containerHeight * 0.25);
+  const clampedX = Math.max(-maxX, Math.min(maxX, offset.x));
+  const clampedY = Math.max(-maxY, Math.min(maxY, offset.y));
+  return { scale: safeScale, offset: { x: clampedX, y: clampedY } };
+}
+
+// ==========================================
+// 1. 型定義 & 多言語・196カ国・季節・自然現象マスターデータ
+// ==========================================
+export type ViewCategory =
+  | 'view'
+  | 'gourmet'
+  | 'rain'
+  | 'cafe'
+  | 'onsen'
+  | 'shopping'
+  | 'cottage_villa'
+  | 'sauna'
+  | 'inn';
+export type DisplayScope = 'my' | 'friends' | 'world';
+export type TabType = 'map' | 'timeline' | 'ranking' | 'profile';
+export type MapThemeType = 'light' | 'dark' | 'pastel';
+export type MultiPostSortType = 'newest' | 'likes' | 'views';
+export type SeasonKey = 'spring' | 'summer' | 'autumn' | 'winter';
+export type FriendRelationStatus = 'accepted' | 'pending_sent' | 'pending_received';
+export type RankingFilterType = 'all' | 'view' | 'gourmet' | 'cafe' | 'onsen' | 'sauna' | 'cottage_villa' | 'inn' | 'shopping' | 'rain' | 'pet' | 'parking' | 'video';
+
+export interface SeasonNaturalTag {
+  id: string;
+  label: string;
+  emoji: string;
+  season: SeasonKey;
+  keywords: string[];
+}
+
+export interface CommentItem {
+  id: string;
+  userId?: string;
+  userName: string;
+  nickname?: string;
+  userAvatar?: string;
+  text: string;
+  replyTo?: string;
+  createdAt: string;
+}
+
+export interface FriendUser {
+  id: string;
+  userId?: string;
+  userName?: string;
+  friendCode: string;
+  name: string;
+  avatar: string;
+  bio: string;
+  postsCount: number;
+  status?: FriendRelationStatus;
+}
+
+export interface MediaItem {
+  fileUrl: string;
+  thumbUrl: string;
+  fileType: 'image' | 'video';
+  fileName: string;
+  title?: string;
+  description?: string;
+  createdAt?: string;
+  isExifLocation?: boolean;
+}
+
+export interface Spot {
+  id: string;
+  userId: string;
+  userName: string;
+  userHandle?: string;
+  userBadge?: string;
+  userAvatar?: string;
+  isOfficial?: boolean;
+  isFeatured?: boolean;
+  isFirstExplorer?: boolean;
+  viewsCount: number;
+  savedCount: number;
+  title: string;
+  description: string;
+  fileName: string;
+  fileUrl: string;
+  thumbUrl: string;
+  fileType: 'image' | 'video';
+  mediaList?: MediaItem[];
+  lat: number;
+  lon: number;
+  countryCode: string;
+  cityName: string;
+  address?: string;
+  isExifLocation?: boolean;
+  category: ViewCategory;
+  scopes: DisplayScope[];
+  hasParking?: boolean;
+  isPetFriendly?: boolean;
+  tags?: string[];
+  seasonalTags?: string[];
+  season?: SeasonKey;
+  comments?: CommentItem[];
+  reportCount?: number;
+  createdAt: string;
+}
+
+export interface PendingUploadItem {
+  id: string;
+  file: File;
+  fileUrl: string;
+  thumbUrl?: string;
+  fileType: 'image' | 'video';
+  lat?: number;
+  lon?: number;
+  hasGps: boolean;
+  isExifLocation?: boolean;
+  dateTime?: string;
+  photoMonth?: number | null;
+  title: string;
+  description: string;
+  hasParking: boolean;
+  isPetFriendly: boolean;
+  seasonalTags?: string[];
+}
+
+export interface PlaceSuggestion {
+  place_id: number;
+  display_name: string;
+  lat: string;
+  lon: string;
+}
+
+interface LocalizedPlaceLabel {
+  id: string;
+  lat: number;
+  lon: number;
+  minZoom: number;
+  names: Record<string, string>;
+}
+
+const SEASON_META: Record<SeasonKey, { label: string; emoji: string }> = {
+  spring: { label: '春', emoji: '🌸' },
+  summer: { label: '夏', emoji: '☀️' },
+  autumn: { label: '秋', emoji: '🍁' },
+  winter: { label: '冬', emoji: '❄️' },
+};
+
+const ALL_SEASON_KEYS: SeasonKey[] = ['spring', 'summer', 'autumn', 'winter'];
+
+const SEASONAL_PHENOMENON_MASTER: SeasonNaturalTag[] = [
+  { id: 'sakura', label: '桜・お花見', emoji: '🌸', season: 'spring', keywords: ['桜', 'さくら', 'お花見', 'cherry blossom', 'sakura'] },
+  { id: 'flower_field', label: '花畑・ひまわり畑', emoji: '🌻', season: 'spring', keywords: ['花畑', 'ひまわり', 'チューリップ', 'flower', 'tulip', 'sunflower'] },
+  { id: 'fresh_greenery', label: '新緑', emoji: '🌿', season: 'spring', keywords: ['新緑', '若葉', '森林', 'greenery', 'fresh green'] },
+  { id: 'hotaru', label: '蛍（ほたる）', emoji: '✨', season: 'spring', keywords: ['蛍', 'ほたる', 'ホタル', 'firefly'] },
+  { id: 'beach', label: '海水浴場・ビーチ', emoji: '🏖️', season: 'summer', keywords: ['海水浴', 'ビーチ', '海', 'beach', 'coast', 'island'] },
+  { id: 'pool', label: 'プール', emoji: '🏊', season: 'summer', keywords: ['プール', 'pool', 'resort'] },
+  { id: 'diving', label: 'ダイビング', emoji: '🤿', season: 'summer', keywords: ['ダイビング', 'シュノーケル', 'diving', 'snorkel', 'coral'] },
+  { id: 'sunset', label: 'サンセット', emoji: '🌅', season: 'summer', keywords: ['サンセット', '夕日', '夕焼け', 'sunset', 'dusk'] },
+  { id: 'fireworks', label: '花火・夏祭り', emoji: '🎆', season: 'summer', keywords: ['花火', '夏祭り', '祭り', 'fireworks', 'festival'] },
+  { id: 'starry_sky', label: '星空', emoji: '🌌', season: 'summer', keywords: ['星空', '天の川', '星', 'starry', 'stargazing', 'milky way'] },
+  { id: 'koyo', label: '紅葉', emoji: '🍁', season: 'autumn', keywords: ['紅葉', 'もみじ', '秋葉', 'autumn leaves', 'fall foliage', 'maple'] },
+  { id: 'sea_of_clouds', label: '雲海・朝霧', emoji: '🌫️', season: 'autumn', keywords: ['雲海', '朝霧', '霧', 'sea of clouds', 'mist', 'fog'] },
+  { id: 'autumn_sunset', label: 'サンセット', emoji: '🌇', season: 'autumn', keywords: ['サンセット', '夕日', 'sunset'] },
+  { id: 'autumn_stars', label: '星空', emoji: '✨', season: 'autumn', keywords: ['星空', '星', 'stargazing'] },
+  { id: 'drift_ice', label: '流氷・氷河', emoji: '🧊', season: 'winter', keywords: ['流氷', '氷河', '氷', 'glacier', 'drift ice', 'ice'] },
+  { id: 'snowboard_ski', label: 'スノボー・スキー', emoji: '🏂', season: 'winter', keywords: ['スノボー', 'スキー', '雪山', 'ski', 'snowboard', 'snow'] },
+  { id: 'illumination', label: 'イルミネーション', emoji: '🎄', season: 'winter', keywords: ['イルミネーション', 'ライトアップ', 'illumination', 'lights'] },
+  { id: 'christmas_market', label: 'クリスマスマーケット', emoji: '🎅', season: 'winter', keywords: ['クリスマスマーケット', 'クリスマス', 'christmas market', 'christmas'] },
+  { id: 'aurora', label: 'オーロラ', emoji: '🌠', season: 'winter', keywords: ['オーロラ', 'aurora', 'northern lights'] },
+  { id: 'yukimi_onsen', label: '雪見温泉', emoji: '♨️', season: 'winter', keywords: ['雪見温泉', '温泉', 'onsen', 'hot spring'] },
+];
+
+const SOUTHERN_HEMISPHERE_COUNTRIES = new Set<string>([
+  'AU', 'NZ', 'FJ', 'PG', 'VU', 'WS', 'NC', 'PF', 'SB', 'TO', 'KI', 'TV',
+  'BR', 'AR', 'CL', 'PE', 'BO', 'PY', 'UY', 'EC',
+  'ZA', 'KE', 'TZ', 'MU', 'SC', 'MG', 'RW', 'UG', 'ZM', 'ZW', 'BW', 'NA', 'AO', 'MZ', 'CD', 'CG', 'KM', 'LS', 'MW', 'ST',
+  'ID', 'TL',
+]);
+
+const COUNTRY_SEASON_TAG_IDS: Record<string, Record<SeasonKey, string[]>> = {
+  JP: {
+    spring: ['sakura', 'flower_field', 'fresh_greenery', 'hotaru'],
+    summer: ['beach', 'pool', 'diving', 'sunset', 'fireworks', 'starry_sky'],
+    autumn: ['koyo', 'sea_of_clouds', 'autumn_sunset', 'autumn_stars'],
+    winter: ['snowboard_ski', 'illumination', 'christmas_market', 'yukimi_onsen', 'drift_ice'],
+  },
+  IS: {
+    spring: ['fresh_greenery', 'flower_field'],
+    summer: ['sunset', 'starry_sky', 'diving'],
+    autumn: ['sea_of_clouds', 'autumn_sunset', 'aurora'],
+    winter: ['aurora', 'drift_ice', 'snowboard_ski', 'yukimi_onsen'],
+  },
+  NO: {
+    spring: ['fresh_greenery', 'flower_field'],
+    summer: ['beach', 'sunset', 'diving', 'starry_sky'],
+    autumn: ['koyo', 'sea_of_clouds', 'aurora'],
+    winter: ['aurora', 'drift_ice', 'snowboard_ski', 'christmas_market'],
+  },
+  SE: {
+    spring: ['fresh_greenery', 'flower_field'],
+    summer: ['beach', 'sunset', 'starry_sky'],
+    autumn: ['koyo', 'sea_of_clouds', 'aurora'],
+    winter: ['aurora', 'drift_ice', 'snowboard_ski', 'christmas_market', 'illumination'],
+  },
+  FI: {
+    spring: ['fresh_greenery', 'flower_field'],
+    summer: ['beach', 'sunset', 'starry_sky'],
+    autumn: ['koyo', 'aurora'],
+    winter: ['aurora', 'drift_ice', 'snowboard_ski', 'christmas_market', 'yukimi_onsen'],
+  },
+  CA: {
+    spring: ['sakura', 'flower_field', 'fresh_greenery'],
+    summer: ['beach', 'sunset', 'fireworks', 'starry_sky'],
+    autumn: ['koyo', 'sea_of_clouds', 'aurora'],
+    winter: ['aurora', 'snowboard_ski', 'christmas_market', 'illumination'],
+  },
+  US: {
+    spring: ['sakura', 'flower_field', 'fresh_greenery'],
+    summer: ['beach', 'pool', 'diving', 'sunset', 'fireworks', 'starry_sky'],
+    autumn: ['koyo', 'sea_of_clouds', 'autumn_sunset'],
+    winter: ['aurora', 'snowboard_ski', 'christmas_market', 'illumination'],
+  },
+  DE: {
+    spring: ['flower_field', 'fresh_greenery'],
+    summer: ['beach', 'pool', 'sunset', 'fireworks'],
+    autumn: ['koyo', 'sea_of_clouds', 'autumn_sunset'],
+    winter: ['christmas_market', 'illumination', 'snowboard_ski'],
+  },
+  FR: {
+    spring: ['flower_field', 'fresh_greenery'],
+    summer: ['beach', 'flower_field', 'sunset', 'fireworks'],
+    autumn: ['koyo', 'autumn_sunset'],
+    winter: ['christmas_market', 'illumination', 'snowboard_ski'],
+  },
+  AU: {
+    spring: ['flower_field', 'fresh_greenery', 'beach'],
+    summer: ['beach', 'pool', 'diving', 'sunset', 'fireworks', 'starry_sky'],
+    autumn: ['koyo', 'autumn_sunset', 'autumn_stars'],
+    winter: ['snowboard_ski', 'illumination'],
+  },
+  NZ: {
+    spring: ['flower_field', 'fresh_greenery'],
+    summer: ['beach', 'diving', 'sunset', 'starry_sky'],
+    autumn: ['koyo', 'sea_of_clouds', 'autumn_stars'],
+    winter: ['snowboard_ski', 'drift_ice', 'aurora'],
+  },
+  KR: {
+    spring: ['sakura', 'flower_field', 'fresh_greenery'],
+    summer: ['beach', 'pool', 'sunset', 'fireworks', 'starry_sky'],
+    autumn: ['koyo', 'sea_of_clouds', 'autumn_sunset'],
+    winter: ['snowboard_ski', 'illumination', 'christmas_market'],
+  },
+  TW: {
+    spring: ['sakura', 'flower_field', 'fresh_greenery'],
+    summer: ['beach', 'pool', 'diving', 'sunset', 'fireworks', 'starry_sky'],
+    autumn: ['koyo', 'sea_of_clouds', 'autumn_sunset'],
+    winter: ['yukimi_onsen', 'illumination', 'christmas_market'],
+  },
+  TH: {
+    spring: ['pool', 'diving', 'sunset'],
+    summer: ['beach', 'pool', 'diving', 'sunset', 'starry_sky'],
+    autumn: ['sea_of_clouds', 'autumn_sunset'],
+    winter: ['sunset', 'starry_sky', 'illumination'],
+  },
+};
+
+function getSeasonFromMonth(month: number, countryCode: string): SeasonKey {
+  const isSouthern = SOUTHERN_HEMISPHERE_COUNTRIES.has(countryCode);
+  let northernSeason: SeasonKey;
+  if (month >= 3 && month <= 5) northernSeason = 'spring';
+  else if (month >= 6 && month <= 8) northernSeason = 'summer';
+  else if (month >= 9 && month <= 11) northernSeason = 'autumn';
+  else northernSeason = 'winter';
+
+  if (!isSouthern) return northernSeason;
+  const flipMap: Record<SeasonKey, SeasonKey> = {
+    spring: 'autumn',
+    summer: 'winter',
+    autumn: 'spring',
+    winter: 'summer',
+  };
+  return flipMap[northernSeason];
+}
+
+function getTagsForCountryAndSeason(countryCode: string, season: SeasonKey): SeasonNaturalTag[] {
+  const specificIds = COUNTRY_SEASON_TAG_IDS[countryCode]?.[season];
+  let sourceList: SeasonNaturalTag[];
+
+  if (specificIds && specificIds.length > 0) {
+    sourceList = specificIds
+      .map((id) => SEASONAL_PHENOMENON_MASTER.find((m) => m.id === id))
+      .filter((m): m is SeasonNaturalTag => Boolean(m));
+  } else {
+    const region = COUNTRIES[countryCode]?.region || '';
+    const isTropicalOrWarm =
+      region.includes('東南アジア') ||
+      region.includes('南アジア') ||
+      region.includes('アフリカ') ||
+      SOUTHERN_HEMISPHERE_COUNTRIES.has(countryCode);
+
+    if (isTropicalOrWarm && (season === 'winter' || season === 'spring')) {
+      sourceList = SEASONAL_PHENOMENON_MASTER.filter(
+        (item) => item.season === season || item.season === 'summer'
+      );
+    } else {
+      sourceList = SEASONAL_PHENOMENON_MASTER.filter((item) => item.season === season);
+    }
+  }
+
+  const seen = new Set<string>();
+  const combined: SeasonNaturalTag[] = [];
+  sourceList.forEach((tag) => {
+    if (!seen.has(tag.id)) {
+      seen.add(tag.id);
+      combined.push(tag);
+    }
+  });
+  return combined;
+}
+
+function inferSpotSeasonalTags(spot: Spot): string[] {
+  if (spot.seasonalTags && spot.seasonalTags.length > 0) {
+    return spot.seasonalTags;
+  }
+  const haystack = `${spot.title || ''} ${spot.description || ''} ${(spot.tags || []).join(' ')}`.toLowerCase();
+  const matched: string[] = [];
+  SEASONAL_PHENOMENON_MASTER.forEach((item) => {
+    const hit = item.keywords.some((kw) => haystack.includes(kw.toLowerCase())) || haystack.includes(item.label.toLowerCase());
+    if (hit && !matched.includes(item.label)) {
+      matched.push(item.label);
+    }
+  });
+  return matched;
+}
+
+function computePriorityScore(
+  spot: Spot,
+  currentSeason?: SeasonKey,
+  baseCountryCode?: string,
+  isViewModeActive = false
+): number {
+  const likesScore = Number(spot.savedCount || 0) * 100;
+  const numericMatch = String(spot.id || '').match(/(\d{10,})/);
+  const ts = numericMatch ? Number(numericMatch[1]) : 1760000000000;
+  const recencyScore = Math.max(0, (ts - 1700000000000) / 10000000);
+  const isSameCountry = Boolean(baseCountryCode && spot.countryCode === baseCountryCode);
+  const isSameSeason = Boolean(currentSeason && spot.season === currentSeason);
+
+  let seasonBoost = 0;
+  if (isViewModeActive) {
+    if (isSameCountry && isSameSeason) seasonBoost = 10000000;
+    else if (isSameSeason) seasonBoost = 5000000;
+    else if (isSameCountry) seasonBoost = 100000;
+  } else {
+    if (isSameCountry && isSameSeason) seasonBoost = 2500000;
+    else if (isSameSeason) seasonBoost = 800000;
+  }
+
+  return seasonBoost + likesScore + recencyScore;
+}
+const MAJOR_COUNTRY_LABEL_CODES = [
+  'RU', 'CA', 'US', 'CN', 'BR', 'AU', 'IN', 'AR', 'KZ', 'DZ',
+  'MX', 'ID', 'LY', 'IR', 'MN', 'PE', 'SA', 'SD', 'CD', 'ZA',
+  'JP', 'KR', 'TW', 'TH', 'VN', 'MY', 'PH', 'FR', 'ES', 'IT',
+  'GB', 'DE', 'UA', 'SE', 'NO', 'FI', 'NZ', 'EG', 'TR', 'SG'
+];
+
+function getCountryFontSizePx(countryCode: string): number {
+  const areaSqKm: Record<string, number> = {
+    RU: 17098242, CA: 9984670, US: 9833517, CN: 9596961, BR: 8515767,
+    AU: 7692024, IN: 3287263, AR: 2780400, KZ: 2724900, DZ: 2381741,
+    CD: 2344858, SA: 2149690, MX: 1964375, ID: 1904569, LY: 1759540,
+    IR: 1648195, MN: 1564116, PE: 1285216, ZA: 1221037, EG: 1002450,
+    TR: 783562, UA: 603550, FR: 551695, TH: 513120, ES: 505992,
+    SE: 450295, NO: 385207, JP: 377975, DE: 357114, FI: 338424,
+    VN: 331212, MY: 330803, IT: 301340, PH: 300000, NZ: 268838,
+    GB: 242495, KR: 100210, TW: 36193, SG: 734,
+  };
+  const area = areaSqKm[countryCode] || 150000;
+  if (area >= 7000000) return 18;
+  if (area >= 2000000) return 16;
+  if (area >= 900000) return 14.5;
+  if (area >= 300000) return 13.5;
+  if (area >= 100000) return 12.5;
+  return 11.5;
+}
+
+const LOCALIZED_PLACE_LABELS: LocalizedPlaceLabel[] = [
+  { id: 'hokkaido', lat: 43.4, lon: 142.4, minZoom: 6, names: { ja: '北海道', en: 'Hokkaido', ko: '홋카이도', zh: '北海道', zh_tw: '北海道' } },
+  { id: 'sapporo', lat: 43.0618, lon: 141.3545, minZoom: 8, names: { ja: '札幌', en: 'Sapporo', ko: '삿포로', zh: '札幌', zh_tw: '札幌' } },
+  { id: 'tokyo', lat: 35.68, lon: 139.76, minZoom: 6, names: { ja: '東京都', en: 'Tokyo', ko: '도쿄', zh: '东京', zh_tw: '東京' } },
+  { id: 'kyoto', lat: 35.02, lon: 135.75, minZoom: 7, names: { ja: '京都府', en: 'Kyoto', ko: '교토', zh: '京都', zh_tw: '京都' } },
+  { id: 'osaka', lat: 34.68, lon: 135.50, minZoom: 7, names: { ja: '大阪府', en: 'Osaka', ko: '오사카', zh: '大阪', zh_tw: '大阪' } },
+  { id: 'fukuoka', lat: 33.59, lon: 130.40, minZoom: 7, names: { ja: '福岡県', en: 'Fukuoka', ko: '후쿠오카', zh: '福冈', zh_tw: '福岡' } },
+  { id: 'okinawa', lat: 26.33, lon: 127.80, minZoom: 7, names: { ja: '沖縄県・那覇', en: 'Okinawa / Naha', ko: '오키나와・나하', zh: '冲绳・那霸', zh_tw: '沖繩・那霸' } },
+  { id: 'seoul', lat: 37.5665, lon: 126.9780, minZoom: 6, names: { ja: 'ソウル', en: 'Seoul', ko: '서울', zh: '首尔', zh_tw: '首爾' } },
+  { id: 'taipei', lat: 25.0330, lon: 121.5654, minZoom: 7, names: { ja: '台北', en: 'Taipei', ko: '타이베이', zh: '台北', zh_tw: '臺北' } },
+  { id: 'bangkok', lat: 13.7563, lon: 100.5018, minZoom: 6, names: { ja: 'バンコク', en: 'Bangkok', ko: '방콕', zh: '曼谷', zh_tw: '曼谷' } },
+  { id: 'london', lat: 51.5072, lon: -0.1276, minZoom: 6, names: { ja: 'ロンドン', en: 'London', ko: '런던', zh: '伦敦', zh_tw: '倫敦' } },
+  { id: 'paris', lat: 48.8566, lon: 2.3522, minZoom: 6, names: { ja: 'パリ', en: 'Paris', ko: '파리', zh: '巴黎', zh_tw: '巴黎' } },
+  { id: 'newyork', lat: 40.7128, lon: -74.0060, minZoom: 6, names: { ja: 'ニューヨーク', en: 'New York', ko: '뉴욕', zh: '纽约', zh_tw: '紐約' } },
+  { id: 'sydney', lat: -33.8688, lon: 151.2093, minZoom: 6, names: { ja: 'シドニー', en: 'Sydney', ko: '시드니', zh: '悉尼', zh_tw: '雪梨' } },
+];
+
+const NG_PATTERNS = [
+  '死ね', 'しね', '死んで', 'しんで', '死にたい', 'しにたい', '死ぬ', 'しぬ', '殺す', 'ころす', '殺して', 'ころして',
+  '殺してやる', 'ぶっ殺す', 'ぶっころす', '消えろ', 'きえろ', '消えたい', 'きえたい', '消え失せろ', 'くたばれ',
+  '自殺', 'じさつ', '自傷', 'じしょう', '飛び降り', 'とびおり', 'リストカット', 'りすかっと', 'リスカ', '首吊り', 'くびつり',
+  '練炭', 'れんたん', 'オーバードーズ', 'おーばーどーず', 'OD', '薬物乱用', '自死', '遺書', 'いしょ', '殺意',
+  'バカ', 'ばか', '馬鹿', 'アホ', 'あほ', '阿呆', 'クズ', 'くず', 'カス', 'かす', 'ゴミ', 'ごみ', 'クソ', 'くそ',
+  'うざい', 'きもい', 'きしょい', 'きもちわるい', 'ブス', 'ぶす', 'デブ', 'でぶ', 'ブサイク', 'チビ', 'ハゲ',
+  '池沼', '知的障害', 'ガイジ', 'きちがい', '気狂い', '障害者', 'かたわ', 'めくら', 'つんぼ', 'おし', '精神異常',
+  '殴る', 'なぐる', '蹴る', 'ける', '刺す', 'さす', '暴力', '暴行', '脅迫', 'ゆすり', 'たかり', 'いじめ', 'いじめる',
+  '嫌がらせ', 'いやがらせ', 'ストーカー', '晒す', 'さらす', '炎上させ', '殺害予告', '爆破予告', 'テロ', '放火',
+  '差別', 'さべつ', 'ヘイト', 'ホモ', 'ほも', 'オカマ', 'おかま', 'レズ', 'ゲイ', 'トランス', '人種差別',
+  '中国人差別', '韓国人差別', '外国人差別', '黒人差別', '白人差別', '在日', 'チョン', 'チャンコロ', 'シナ人', 'アメ公',
+  'セックス', 'せっくす', 'エロ', 'えろ', 'ポルノ', 'ぽるの', 'ちんこ', 'まんこ', 'おっぱい', 'オナニー', 'おなにー',
+  'フェラ', 'クンニ', '中出し', '無修正', 'ハメ撮り', 'レイプ', 'れいぷ', '強姦', '痴漢', '盗撮', '売春', 'ばいしゅん',
+  '買春', '援交', 'えんこう', 'パパ活', 'ママ活', '児童ポルノ', 'ロリコン', 'ショタコン', '未成年淫行', 'わいせつ',
+  'ヌード', '裸体', '性器', '勃起', '射精', '潮吹き', '風俗', 'ソープ', 'デリヘル', 'キャバクラ', 'ガールズバー',
+  'ドラッグ', 'どらっぐ', '覚醒剤', '覚せい剤', 'シャブ', 'しゃぶ', '大麻', 'たいま', 'マリファナ', 'コカイン',
+  'ヘロイン', 'MDMA', 'LSD', '違法薬物', '麻薬', '銃器', '拳銃', '爆弾', '火薬', '毒物', '猛毒', '違法',
+  '詐欺', 'さぎ', 'フィッシング', 'マネーロンダリング', 'マルチ', 'ねずみ講', '情報商材', '副業紹介', '稼げる',
+  '月収100万', '現金配布', 'ギャンブル', 'オンラインカジノ', '裏垢', 'DMください', 'DM下さい', 'LINE追加', 'ライン追加',
+  'カカオ', 'telegram', 'テレグラム', 'discord', 'ディスコード', '招待コード', '勧誘', '投資案件', '儲かる',
+  'fuck', 'shit', 'bitch', 'asshole', 'idiot', 'stupid', 'moron', 'cunt', 'dick', 'pussy', 'whore', 'slut', 'cock',
+  'porn', 'xxx', 'nigger', 'nigga', 'faggot', 'retard', 'suicide', 'selfharm', 'self-harm', 'kill yourself', 'kys',
+  'rape', 'cocaine', 'heroin', 'meth', 'nazi', 'hitler', 'bastard', 'suck', 'scam', 'dm me', 'onlyfans', 'escort',
+  'terror', 'bomb', 'murder', 'pedo', 'paedo', 'molest',
+  '시발', '씨발', '새끼', '개새끼', '병신', '지랄', '미친', '죽여', '죽어', '꺼져', '창녀', '호구', '쓰레기', '자살', '마약', '성매매',
+  '操', '傻逼', '去死', '混蛋', '废物', '滚', '贱人', '妓女', '白痴', '毒品', '自杀', '约炮', '色情', '赌博', '诈骗',
+];
+
+const RESERVED_USERNAMES = [
+  'admin', 'administrator', 'support', 'moderator', 'mod', 'official', 'wap', 'wap公式', '運営', '公式', 'system', 'root', 'null', 'undefined'
+];
+
+const URL_SPAM_REGEX = /(https?:\/\/|www\.|t\.me\/|bit\.ly\/|tinyurl\.com\/|line\.me\/|instagram\.com\/|x\.com\/|twitter\.com\/|tiktok\.com\/@|\b\d{1,3}(?:\.\d{1,3}){3}\b|[a-z0-9-]+\.(com|net|org|jp|co|xyz|top|info|biz|ru|cn|tk|link|click|gg|io|me|tv|app|ly)\b)/i;
+const PHONE_OR_EMAIL_REGEX = /(\b0\d{1,3}[-ー\s]?\d{2,4}[-ー\s]?\d{3,4}\b|\b\+\d{1,3}[-ー\s]?\d{2,4}[-ー\s]?\d{3,4}\b|[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,})/i;
+const REPEATED_CHAR_SPAM_REGEX = /(.)\1{4,}/;
+
+const POST_COOLDOWN_MS = 15000;
+const COMMENT_COOLDOWN_MS = 5000;
+const AUTO_HIDE_REPORT_THRESHOLD = 3;
+
+function normalizeForStrictFilter(text: string): string {
+  return text
+    .toLowerCase()
+    .normalize('NFKC')
+    .replace(/[\s\u3000\-_・.。、,!！?？/\\|+*~^"'`@#$%^&()[\]{}<>:;＝｜／＼＊・。、]/g, '')
+    .replace(/(.)\1{1,}/g, '$1');
+}
+
+function checkSpamAndInappropriateContent(text: string): { isViolating: boolean; reason: string } {
+  if (!text) return { isViolating: false, reason: '' };
+  const trimmed = text.trim();
+
+  if (URL_SPAM_REGEX.test(trimmed)) {
+    return {
+      isViolating: true,
+      reason: '⚠️ 審査・スパム対策のため、URL・外部リンク・SNS誘導の投稿は禁止されています。',
+    };
+  }
+
+  if (PHONE_OR_EMAIL_REGEX.test(trimmed)) {
+    return {
+      isViolating: true,
+      reason: '⚠️ 個人情報保護のため、電話番号やメールアドレスの記載は禁止されています。',
+    };
+  }
+
+  if (REPEATED_CHAR_SPAM_REGEX.test(trimmed)) {
+    return {
+      isViolating: true,
+      reason: '⚠️ 同じ文字の極端な連続入力はスパムとみなされるため送信できません。',
+    };
+  }
+
+  const rawLower = trimmed.toLowerCase().normalize('NFKC');
+  const normalized = normalizeForStrictFilter(trimmed);
+
+  for (const word of NG_PATTERNS) {
+    const target = word.toLowerCase().normalize('NFKC');
+    const normalizedTarget = normalizeForStrictFilter(word);
+    if (
+      rawLower.includes(target) ||
+      normalized.includes(target) ||
+      (normalizedTarget.length >= 2 && normalized.includes(normalizedTarget))
+    ) {
+      return {
+        isViolating: true,
+        reason: '⚠️ 安全基準（Apple審査ガイドライン）に反する不適切な表現が含まれているため送信できません。',
+      };
+    }
+  }
+
+  return { isViolating: false, reason: '' };
+}
+
+function validateUniqueUserName(
+  candidateName: string,
+  existingSpots: Spot[],
+  existingFriends: FriendUser[],
+  myOwnerIds: Set<string>,
+  remoteTakenUserNames?: Set<string>,
+  myFriendCode?: string
+): { ok: boolean; reason: string; normalizedName: string } {
+  const trimmed = candidateName.trim().normalize('NFKC');
+  const formatCheck = validateUsernameFormat(trimmed);
+  if (!formatCheck.ok) {
+    return {
+      ok: false,
+      reason: formatCheck.reason,
+      normalizedName: trimmed,
+    };
+  }
+
+  const contentCheck = checkSpamAndInappropriateContent(trimmed);
+  if (contentCheck.isViolating) {
+    return {
+      ok: false,
+      reason: contentCheck.reason,
+      normalizedName: trimmed,
+    };
+  }
+
+  const lowerTrimmed = trimmed.toLowerCase();
+  if (RESERVED_USERNAMES.some((res) => lowerTrimmed === res || lowerTrimmed === `${res}公式`)) {
+    return {
+      ok: false,
+      reason: '⚠️ このユーザー名は予約語のため使用できません。別の名前を入力してください。',
+      normalizedName: trimmed,
+    };
+  }
+
+  const takenNames = new Set<string>();
+  existingSpots.forEach((s) => {
+    if (!myOwnerIds.has(s.userId) && s.userName) {
+      takenNames.add(s.userName.trim().normalize('NFKC').toLowerCase());
+    }
+  });
+  existingFriends.forEach((f) => {
+    const isSelfRow =
+      (f.userId && myOwnerIds.has(f.userId)) ||
+      (myFriendCode && normalizeFriendCode(f.friendCode) === normalizeFriendCode(myFriendCode));
+    if (!isSelfRow) {
+      if (f.userName) {
+        takenNames.add(f.userName.trim().normalize('NFKC').toLowerCase());
+      }
+      if (f.name) {
+        takenNames.add(f.name.trim().normalize('NFKC').toLowerCase());
+      }
+    }
+  });
+  if (remoteTakenUserNames) {
+    remoteTakenUserNames.forEach((n) => {
+      if (n) takenNames.add(n.trim().normalize('NFKC').toLowerCase());
+    });
+  }
+
+  if (takenNames.has(lowerTrimmed)) {
+    return {
+      ok: false,
+      reason: `⚠️ 「${trimmed}」は既に他のユーザーが使用しています。被らない別のユーザー名を入力してください。`,
+      normalizedName: trimmed,
+    };
+  }
+
+  return { ok: true, reason: '', normalizedName: trimmed };
+}
+
+function getUserTitle(count: number, lang: string) {
+  if (lang !== 'ja') {
+    if (count >= 100) return { title: '👑 Master of 100 Views', color: '#eab308' };
+    if (count >= 50) return { title: '🏔️ Explorer of 50 Views', color: '#8b5cf6' };
+    if (count >= 10) return { title: '🎒 Traveler of 10 Views', color: '#38bdf8' };
+    if (count >= 1) return { title: '🌱 Apprentice Explorer', color: '#22c55e' };
+    return { title: '🐣 Travel Beginner', color: '#94a3b8' };
+  }
+  if (count >= 100) return { title: '👑 百景の覇者', color: '#eab308' };
+  if (count >= 50) return { title: '🏔️ 五十景の開拓者', color: '#8b5cf6' };
+  if (count >= 10) return { title: '🎒 十景のトラベラー', color: '#38bdf8' };
+  if (count >= 1) return { title: '🌱 見習い探検家', color: '#22c55e' };
+  return { title: '🐣 旅のビギナー', color: '#94a3b8' };
+}
+
+export const LANGUAGES: Record<string, { name: string; nativeName: string; flag: string }> = {
+  ja: { name: 'Japanese', nativeName: '日本語', flag: '🇯🇵' },
+  en: { name: 'English', nativeName: 'English', flag: '🇬🇧' },
+  ko: { name: 'Korean', nativeName: '한국어', flag: '🇰🇷' },
+  zh: { name: 'Chinese (Simplified)', nativeName: '简体中文', flag: '🇨🇳' },
+  zh_tw: { name: 'Chinese (Traditional)', nativeName: '繁體中文', flag: '🇹🇼' },
+  es: { name: 'Spanish', nativeName: 'Español', flag: '🇪🇸' },
+  fr: { name: 'French', nativeName: 'Français', flag: '🇫🇷' },
+  de: { name: 'German', nativeName: 'Deutsch', flag: '🇩🇪' },
+  pt: { name: 'Portuguese', nativeName: 'Português', flag: '🇧🇷' },
+  it: { name: 'Italian', nativeName: 'Italiano', flag: '🇮🇹' },
+  ru: { name: 'Russian', nativeName: 'Русский', flag: '🇷🇺' },
+  ar: { name: 'Arabic', nativeName: 'العربية', flag: '🇸🇦' },
+  hi: { name: 'Hindi', nativeName: 'हिन्दी', flag: '🇮🇳' },
+  th: { name: 'Thai', nativeName: 'ไทย', flag: '🇹🇭' },
+  vi: { name: 'Vietnamese', nativeName: 'Tiếng Việt', flag: '🇻🇳' },
+  id: { name: 'Indonesian', nativeName: 'Bahasa Indonesia', flag: '🇮🇩' },
+  ms: { name: 'Malay', nativeName: 'Bahasa Melayu', flag: '🇲🇾' },
+  tl: { name: 'Filipino', nativeName: 'Tagalog', flag: '🇵🇭' },
+  tr: { name: 'Turkish', nativeName: 'Türkçe', flag: '🇹🇷' },
+  nl: { name: 'Dutch', nativeName: 'Nederlands', flag: '🇳🇱' },
+  pl: { name: 'Polish', nativeName: 'Polski', flag: '🇵🇱' },
+  sv: { name: 'Swedish', nativeName: 'Svenska', flag: '🇸🇪' },
+  uk: { name: 'Ukrainian', nativeName: 'Українська', flag: '🇺🇦' }
+};
+
+function buildDictionaryForLang(langCode: string): Record<string, string> {
+  const jaDict: Record<string, string> = {
+    step1Title: 'Step 1: 表示言語を選択',
+    step1Desc: '世界中の人々が使えるよう、お好みの言語を選択してください。',
+    step2Title: 'Step 2: ベースの国（初期マップ）を選択',
+    step2Desc: 'マップの初期表示位置となるメインの国を選んでください（全196カ国対応・地域別）。',
+    step3Title: 'Step 3: 基本情報（プロフィール作成）',
+    step3TitleEula: 'Step 4: 利用規約 & 位置情報ポリシーの確認',
+    next: '次へ進む',
+    back: '戻る',
+    startApp: '🚀 wap をはじめる',
+    eulaAgree: '利用規約および位置情報の利用方針に同意する（必須）',
+    map: 'マップ',
+    feed: 'タイムライン',
+    ranking: 'ランキング',
+    profile: 'マイページ',
+    addMedia: '写真 / 動画を追加',
+    addPhoto: '写真を追加',
+    addVideo: '動画を追加',
+    exportMap: 'マップ保存',
+    filterBtn: 'ピンを絞り込む',
+    selectedModesLabel: '選択中のモード',
+    clearModesBtn: 'クリア',
+    view: '景色',
+    gourmet: 'グルメ',
+    rain: '雨の日',
+    cafe: 'カフェ',
+    onsen: '温泉',
+    shopping: 'ショッピング',
+    cottage_villa: 'コテージ・ヴィラ',
+    sauna: 'サウナ',
+    inn: '宿',
+    petOk: 'ペットOK',
+    parkingOk: '駐車場あり',
+    savedOnlyFilter: '保存済み',
+    myMap: 'マイマップ',
+    friends: 'フレンド',
+    world: 'ワールド',
+    openGoogleMaps: '🧭 Googleマップで経路案内',
+    visited: '訪問国',
+    posts: '投稿',
+    savesLabel: 'Saves',
+    searchPlaceholder: '🔍 地域・都市・#タグを検索（例: 京都、#絶景）',
+    timelineSearchPlaceholder: '🔍 タグやワードで検索（例: #絶景, 東京）',
+    countrySearchPlaceholder: '🔍 国名で検索（例: 日本、フランス）',
+    settings: '⚙️ 設定メニュー',
+    notifSettingLabel: '✉️ 通知設定（いいね・コメント・ランクイン・申請・メンション・通報）',
+    notifSettingDesc: 'フリックボタンで通知のオン/オフを切り替え',
+    deviceBannerLabel: '📲 携帯・端末バナー通知',
+    deviceBannerDesc: 'アプリを開いていない時も携帯に通知を表示',
+    transferMenuBtn: '🔄 データ引き継ぎ（機種変更・削除時のバックアップ/復元）',
+    editProfileBtn: '✏️ プロフィール編集',
+    userNameLabel: 'ユーザー名（アルファベット・._のみ・2〜30文字・14日間で2回まで変更可）',
+    nicknameLabel: 'ニックネーム（表示用・1〜20文字）',
+    bioLabel: '自己紹介',
+    saveProfileBtn: '保存する',
+    langSetting: '🌐 表示言語 (Language)',
+    mapColorSetting: '🎨 マップの色',
+    mapColorWhite: '⬜ ホワイト',
+    mapColorDark: '⬛ ダーク',
+    mapColorBase: '🌿 ナチュラル',
+    baseCountrySetting: '📍 ベースの国 (初期マップ)',
+    blockListTitle: '🚫 ブロック中ユーザー管理',
+    eulaTitle: '📜 利用規約 (EULA)',
+    guideTitle: '📖 アプリの操作説明',
+    translate: '🌐 翻訳する',
+    close: '閉じる',
+    tabPosts: '📸 投稿',
+    tabTimeline: '📅 ログ',
+    tabSaved: '❤️ 保存',
+    tabBadges: '🏅 バッジ',
+    tabFriends: '👥 フレンド',
+    reportSpot: '🚨 通報する',
+    blockUser: '🚫 ブロックする',
+    supportContactBtn: '✉️ サポート・お問い合わせ（メールを送る）',
+    scopeWorld: '🌎 ワールド',
+    scopeFriends: '👥 フレンド',
+    scopeMy: '📍 マイマップ',
+    deleteAccountBtn: '⚠️ アカウントを削除（退会する）',
+    commentPlaceholder: '💬 コメントを入力...',
+    inlineCommentPlaceholder: '💬 タイムラインからコメント...',
+    modalCommentPlaceholder: '💬 すてきなコメントを書く...',
+    commentSend: '送信',
+    myQrCode: '📱 自分のQRコード',
+    scanQrCode: '📷 QRコードをスキャン',
+    retryBtn: '🔄 再試行する',
+    eulaFullText: `【wap 利用規約および位置情報ポリシー（Apple審査対応・ゼロトレランス版）】
+
+第1条（目的および同意・ゼロトレランス方針）
+本規約は、マップ共有アプリ「wap」の利用条件を定めるものです。当サービスは暴言、ハラスメント、差別、性的・露骨な表現、自傷・暴力、違法薬物、詐欺、外部URL/SNS誘導スパム、個人情報晒しなどの不適切コンテンツに対してゼロトレランス（一切容認しない）方針を採用しています。違反が確認された場合、事前の通知なく投稿削除、機能制限、またはアカウント停止措置を行います。
+
+第2条（位置情報の取得・利用について・パーミッション目的）
+1. 当サービスは、ユーザーがマップ画面の「現在地ボタン（🎯）」をタップした際、または写真EXIF/地名検索・距離表示を利用する際に、位置情報を一時的に取得します。
+2. 取得した位置情報（iOS: NSLocationWhenInUseUsageDescription）は、「${IOS_INFO_PLIST_DESCRIPTIONS.NSLocationWhenInUseUsageDescription}」にのみ使用されます。
+3. カメラ・写真ライブラリ（iOS: NSCameraUsageDescription / NSPhotoLibraryUsageDescription）は、写真・動画の撮影や選択、QRコード読み取り・フレンド追加のために利用され、ユーザーの明示的な許可なしにバックグラウンドでの位置情報追跡や第三者への販売・提供を行うことはありません。
+
+第3条（コンテンツの安全性・通報・ブロック・アカウント削除）
+1. ユーザー名の一意性およびNGワード・URL/連絡先・連続投稿制限により安全なコミュニティを維持します。
+2. 各投稿や個別コメント、タイムライン・詳細画面には理由選択式の「通報」機能および悪質ユーザーの「ブロック（🚫）」機能、設定画面からの「アカウント削除（退会）」機能、ならびにお問い合わせ窓口（wap.support.official@gmail.com）を完備しています。`,
+    guideFullText: `📖【wap（ワップ）操作ガイド】
+
+■ アプリの概要
+地図上に写真や動画のピンを配置し、世界中の旅行記録やおすすめスポットを共有できるマップ型SNSアプリです。
+
+━━━━━━━━━━━━━━━━━━━━
+1. 🗺️ マップ画面の基本操作
+━━━━━━━━━━━━━━━━━━━━
+・指でドラッグして地図を移動し、二本指のピンチ操作やダブルタップで拡大・縮小できます。
+・一画面につき、いいね数や新着度・現在の季節で評価の高い上位20件が写真ピンで表示され、それ以外は小さなドットで表示されます。
+・ピン（単体・複数集約ピンどちらも）を一回タップすると最前面に大きく拡大表示され、周囲のピンは半透明になります。拡大状態でもう一回タップすると詳細画面または投稿一覧が開きます。
+・右下の操作ボタン：
+  🎯：現在地へ移動
+  🪟：広域表示へ段階ズームアウト
+  💾：現在表示中の地図を画像として保存
+
+━━━━━━━━━━━━━━━━━━━━
+2. 🔎 ピンの絞り込み・検索方法
+━━━━━━━━━━━━━━━━━━━━
+・上部検索バーに地域名・駅名や「#絶景」などのハッシュタグを入力して検索できます。
+・「ピンを絞り込む」ボタンから、9種類のジャンル・「ペットOK」「駐車場あり」「保存済み」「いいね数で絞り込む」で細かく絞り込めます。
 ・さらに「景色」ジャンル選択時には、ベース国の季節に合わせた自然現象タグでも絞り込み可能です。
 
 ━━━━━━━━━━━━━━━━━━━━
@@ -3030,6 +4654,7 @@ export default function WapApp() {
   const [filterParkingOk, setFilterParkingOk] = useState<boolean>(false);
   const [filterSavedOnly, setFilterSavedOnly] = useState<boolean>(false);
   const [filterMinLikes, setFilterMinLikes] = useState<number>(0);
+  const [isMinLikesPickerOpen, setIsMinLikesPickerOpen] = useState<boolean>(false);
   const [rankingFilter, setRankingFilter] = useState<RankingFilterType>('all');
   const [focusedSpotId, setFocusedSpotId] = useState<string | null>(null);
   const [isModeSelectScreenOpen, setIsModeSelectScreenOpen] = useState<boolean>(false);
@@ -3442,21 +5067,40 @@ export default function WapApp() {
         !reportedSpotIds.includes(s.id) &&
         (s.reportCount || 0) < AUTO_HIDE_REPORT_THRESHOLD
     );
-    const baseCountrySpots = validSpots
-      .filter(s => s.countryCode === userCountry)
+    const sameSeasonSameCountry = validSpots
+      .filter((s) => s.countryCode === userCountry && s.season === currentCountrySeason)
+      .sort(
+        (a, b) =>
+          computePriorityScore(b, currentCountrySeason, userCountry, true) -
+          computePriorityScore(a, currentCountrySeason, userCountry, true)
+      );
+    const sameSeasonOtherCountry = validSpots
+      .filter((s) => s.countryCode !== userCountry && s.season === currentCountrySeason)
+      .sort(
+        (a, b) =>
+          computePriorityScore(b, currentCountrySeason, userCountry, true) -
+          computePriorityScore(a, currentCountrySeason, userCountry, true)
+      );
+    const otherSeasonSameCountry = validSpots
+      .filter((s) => s.countryCode === userCountry && s.season !== currentCountrySeason)
       .sort(
         (a, b) =>
           computePriorityScore(b, currentCountrySeason, userCountry, isViewModePrioritized) -
           computePriorityScore(a, currentCountrySeason, userCountry, isViewModePrioritized)
       );
-    const otherCountrySpots = validSpots
-      .filter(s => s.countryCode !== userCountry)
+    const otherSeasonOtherCountry = validSpots
+      .filter((s) => s.countryCode !== userCountry && s.season !== currentCountrySeason)
       .sort(
         (a, b) =>
           computePriorityScore(b, currentCountrySeason, userCountry, isViewModePrioritized) -
           computePriorityScore(a, currentCountrySeason, userCountry, isViewModePrioritized)
       );
-    const sortedSpots = [...baseCountrySpots, ...otherCountrySpots];
+    const sortedSpots = [
+      ...sameSeasonSameCountry,
+      ...sameSeasonOtherCountry,
+      ...otherSeasonSameCountry,
+      ...otherSeasonOtherCountry,
+    ];
 
     if (!timelineSearchKeyword.trim()) return sortedSpots;
     const kw = timelineSearchKeyword.toLowerCase();
@@ -4891,6 +6535,7 @@ export default function WapApp() {
     setFilterParkingOk(false);
     setFilterSavedOnly(false);
     setFilterMinLikes(0);
+    setIsMinLikesPickerOpen(false);
     setSelectedSeasonalTagLabels([]);
     setShowOtherSeasons(false);
     setActiveFilterSeason(currentCountrySeason);
@@ -5315,7 +6960,7 @@ export default function WapApp() {
         setAnimatingLikeSpotId(spotId);
         setTimeout(() => {
           setAnimatingLikeSpotId((prev) => (prev === spotId ? null : prev));
-        }, 720);
+        }, 850);
       }
       try {
         localStorage.setItem('wap_liked_spot_ids_v1', JSON.stringify(nextLikedIds));
@@ -6302,6 +7947,8 @@ export default function WapApp() {
 
   useEffect(() => {
     setActiveFilterSeason(currentCountrySeason);
+    setSelectedSeasonalTagLabels([]);
+    setShowOtherSeasons(false);
   }, [currentCountrySeason]);
 
   useEffect(() => {
@@ -6784,21 +8431,26 @@ export default function WapApp() {
             height: 0 !important;
           }
           @keyframes wapHeartBurst {
-            0% { transform: scale(0.6); }
-            35% { transform: scale(1.65); }
-            68% { transform: scale(0.88); }
+            0% { transform: scale(0.5); }
+            30% { transform: scale(2.05); }
+            58% { transform: scale(0.84); }
+            80% { transform: scale(1.24); }
             100% { transform: scale(1.06); }
           }
-          @keyframes wapHeartRing {
-            0% { transform: translate(-50%, -50%) scale(0.4); opacity: 0.98; }
-            100% { transform: translate(-50%, -50%) scale(2.25); opacity: 0; }
+          @keyframes wapHeartRingOuter {
+            0% { transform: translate(-50%, -50%) scale(0.35); opacity: 1; }
+            100% { transform: translate(-50%, -50%) scale(3.1); opacity: 0; }
+          }
+          @keyframes wapHeartRingInner {
+            0% { transform: translate(-50%, -50%) scale(0.25); opacity: 0.95; }
+            100% { transform: translate(-50%, -50%) scale(2.2); opacity: 0; }
           }
           .wap-heart-anim {
-            animation: wapHeartBurst 0.68s cubic-bezier(0.22, 1.55, 0.36, 1);
+            animation: wapHeartBurst 0.8s cubic-bezier(0.2, 1.65, 0.35, 1);
             display: inline-block;
             position: relative;
-            z-index: 2;
-            filter: drop-shadow(0 0 10px rgba(244, 63, 94, 0.85));
+            z-index: 3;
+            filter: drop-shadow(0 0 14px rgba(244, 63, 94, 0.95));
           }
           .wap-heart-wrap {
             position: relative;
@@ -6806,18 +8458,32 @@ export default function WapApp() {
             align-items: center;
             justify-content: center;
           }
+          .wap-heart-wrap::before {
+            content: '';
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 34px;
+            height: 34px;
+            border-radius: 50%;
+            border: 3px solid #f43f5e;
+            background: rgba(244, 63, 94, 0.16);
+            pointer-events: none;
+            z-index: 1;
+            animation: wapHeartRingOuter 0.8s ease-out forwards;
+          }
           .wap-heart-wrap::after {
             content: '';
             position: absolute;
             top: 50%;
             left: 50%;
-            width: 30px;
-            height: 30px;
+            width: 34px;
+            height: 34px;
             border-radius: 50%;
-            border: 2.5px solid #f43f5e;
+            border: 2px solid #fda4af;
             pointer-events: none;
-            z-index: 1;
-            animation: wapHeartRing 0.68s ease-out forwards;
+            z-index: 2;
+            animation: wapHeartRingInner 0.65s ease-out forwards;
           }
         `}</style>
 
@@ -7076,7 +8742,7 @@ export default function WapApp() {
 
               {isViewModePrioritized && (
                 <div style={{ alignSelf: 'flex-start', pointerEvents: 'auto', background: 'rgba(240, 249, 255, 0.96)', color: PIN_BLUE_COLOR, border: '1px solid #bae6fd', borderRadius: '16px', padding: '4px 10px', fontSize: '10.5px', fontWeight: '900', boxShadow: '0 2px 10px rgba(2,132,199,0.14)', backdropFilter: 'blur(6px)' }}>
-                  🏔️ 景色モード：{currentConfig.flag} {getLocalizedLabelText(currentConfig.names, userLangCode)}の現在季節（{SEASON_META[currentCountrySeason].emoji}{SEASON_META[currentCountrySeason].label}）の投稿を優先表示中
+                  🏔️ 景色モード：{currentConfig.flag} {getLocalizedLabelText(currentConfig.names, userLangCode)}の現在季節（{SEASON_META[currentCountrySeason].emoji}{SEASON_META[currentCountrySeason].label}）の投稿を最優先表示中
                 </div>
               )}
             </div>
@@ -7120,7 +8786,7 @@ export default function WapApp() {
                 onDoubleTap={handleMapDoubleTap}
               />
 
-              <div style={{ position: 'absolute', bottom: 'calc(76px + env(safe-area-inset-bottom, 0px))', right: '16px', zIndex: 550, display: 'flex', flexDirection: 'column', gap: '8px', boxSizing: 'border-box' }}>
+              <div style={{ position: 'absolute', bottom: 'calc(62px + env(safe-area-inset-bottom, 0px))', right: '16px', zIndex: 550, display: 'flex', flexDirection: 'column', gap: '8px', boxSizing: 'border-box' }}>
                 <button
                   type="button"
                   title="現在地へ移動"
@@ -7175,7 +8841,7 @@ export default function WapApp() {
               </div>
             </div>
 
-            <div style={{ position: 'absolute', bottom: 'calc(76px + env(safe-area-inset-bottom, 0px))', left: '16px', zIndex: 550, boxSizing: 'border-box' }}>
+            <div style={{ position: 'absolute', bottom: 'calc(62px + env(safe-area-inset-bottom, 0px))', left: '16px', zIndex: 550, boxSizing: 'border-box' }}>
               <button
                 type="button"
                 onClick={() => mediaAllInputRef.current?.click()}
@@ -7214,7 +8880,7 @@ export default function WapApp() {
                 />
               </div>
 
-              <div className="scrollable-content wap-timeline-no-scrollbar" style={{ flex: 1, minHeight: 0, overflowY: isAnyTimelineCommentOpen ? 'hidden' : 'auto', display: 'flex', flexDirection: 'column', scrollSnapType: isAnyTimelineCommentOpen ? 'none' : 'y mandatory', WebkitOverflowScrolling: 'touch', touchAction: isAnyTimelineCommentOpen ? 'none' : 'pan-y', paddingBottom: 'calc(72px + env(safe-area-inset-bottom, 0px))', boxSizing: 'border-box' }}>
+              <div className="scrollable-content wap-timeline-no-scrollbar" style={{ flex: 1, minHeight: 0, overflowY: isAnyTimelineCommentOpen ? 'hidden' : 'auto', display: 'flex', flexDirection: 'column', scrollSnapType: isAnyTimelineCommentOpen ? 'none' : 'y mandatory', WebkitOverflowScrolling: 'touch', touchAction: isAnyTimelineCommentOpen ? 'none' : 'pan-y', paddingBottom: 'calc(58px + env(safe-area-inset-bottom, 0px))', boxSizing: 'border-box' }}>
                 {timelineSpots.map((spot) => {
                   const isCommentsOpen = openCommentsForSpot[spot.id] || false;
                   const visibleComments = (spot.comments || []).filter((c) => isCommentVisibleForUser(c));
@@ -7301,7 +8967,7 @@ export default function WapApp() {
                         <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(to top, rgba(0,0,0,0.92) 0%, transparent 55%, rgba(0,0,0,0.2) 100%)', pointerEvents: 'none' }}></div>
                       </div>
 
-                      <div style={{ position: 'absolute', bottom: 'calc(86px + env(safe-area-inset-bottom, 0px))', left: '14px', right: '76px', color: '#fff', pointerEvents: 'auto', touchAction: 'manipulation' }} onClick={(e) => e.stopPropagation()}>
+                      <div style={{ position: 'absolute', bottom: 'calc(74px + env(safe-area-inset-bottom, 0px))', left: '14px', right: '76px', color: '#fff', pointerEvents: 'auto', touchAction: 'manipulation' }} onClick={(e) => e.stopPropagation()}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px', flexWrap: 'wrap' }}>
                           <div>
                             <div style={{ fontSize: '11px', color: '#e0f2fe', fontWeight: 'bold' }}>
@@ -7336,7 +9002,7 @@ export default function WapApp() {
                         )}
                       </div>
 
-                      <div style={{ position: 'absolute', right: '14px', bottom: 'calc(140px + env(safe-area-inset-bottom, 0px))', display: 'flex', flexDirection: 'column', gap: '14px', alignItems: 'center', color: '#fff', pointerEvents: 'auto', touchAction: 'manipulation' }} onClick={(e) => e.stopPropagation()}>
+                      <div style={{ position: 'absolute', right: '14px', bottom: 'calc(128px + env(safe-area-inset-bottom, 0px))', display: 'flex', flexDirection: 'column', gap: '14px', alignItems: 'center', color: '#fff', pointerEvents: 'auto', touchAction: 'manipulation' }} onClick={(e) => e.stopPropagation()}>
                         <button
                           type="button"
                           onClick={() => handleToggleLike(spot.id)}
@@ -7365,7 +9031,7 @@ export default function WapApp() {
           )}
 
           {currentTab === 'ranking' && (
-            <div className="scrollable-content" style={{ flex: 1, overflowY: 'auto', padding: '14px 16px', paddingBottom: 'calc(88px + env(safe-area-inset-bottom, 0px))', background: '#ffffff', touchAction: 'pan-y', boxSizing: 'border-box' }}>
+            <div className="scrollable-content" style={{ flex: 1, overflowY: 'auto', padding: '14px 16px', paddingBottom: 'calc(76px + env(safe-area-inset-bottom, 0px))', background: '#ffffff', touchAction: 'pan-y', boxSizing: 'border-box' }}>
               <h2 style={{ fontSize: '16px', fontWeight: 'bold', margin: '0 0 10px 0' }}>🏆 {t('ranking')} (TOP 100)</h2>
 
               <div className="wap-timeline-no-scrollbar" style={{ display: 'flex', gap: '6px', overflowX: 'auto', paddingBottom: '10px', marginBottom: '8px', touchAction: 'pan-x' }}>
@@ -7457,7 +9123,7 @@ export default function WapApp() {
           )}
 
           {currentTab === 'profile' && (
-            <div className="scrollable-content" style={{ flex: 1, overflowY: 'auto', padding: '16px', paddingBottom: 'calc(88px + env(safe-area-inset-bottom, 0px))', background: '#ffffff', touchAction: 'pan-y', boxSizing: 'border-box' }}>
+            <div className="scrollable-content" style={{ flex: 1, overflowY: 'auto', padding: '16px', paddingBottom: 'calc(76px + env(safe-area-inset-bottom, 0px))', background: '#ffffff', touchAction: 'pan-y', boxSizing: 'border-box' }}>
               <div style={{ background: '#f8fafc', borderRadius: '20px', padding: '20px', border: '1px solid #e2e8f0', textAlign: 'center', boxSizing: 'border-box', marginBottom: '12px' }}>
                 <label
                   title="タップしてアイコン写真を変更"
@@ -7859,7 +9525,7 @@ export default function WapApp() {
         </div>
 
         {!isOnboarding && !isMultiPostsModalOpen && !isModeSelectScreenOpen && !isKeyboardOpen && pendingUploads.length === 0 && !selectedSpot && (
-          <nav style={{ position: 'fixed', bottom: 'calc(14px + env(safe-area-inset-bottom, 0px))', left: '16px', right: '16px', maxWidth: '420px', margin: '0 auto', height: '50px', background: 'rgba(255, 255, 255, 0.98)', backdropFilter: 'blur(12px)', border: '1px solid #cbd5e1', borderRadius: '25px', boxShadow: '0 4px 18px rgba(0, 0, 0, 0.16)', display: 'flex', justifyContent: 'space-around', alignItems: 'center', zIndex: 950, boxSizing: 'border-box', padding: '0 8px', touchAction: 'manipulation' }}>
+          <nav style={{ position: 'fixed', bottom: 'calc(4px + env(safe-area-inset-bottom, 0px))', left: '16px', right: '16px', maxWidth: '420px', margin: '0 auto', height: '48px', background: 'rgba(255, 255, 255, 0.98)', backdropFilter: 'blur(12px)', border: '1px solid #cbd5e1', borderRadius: '24px', boxShadow: '0 4px 18px rgba(0, 0, 0, 0.16)', display: 'flex', justifyContent: 'space-around', alignItems: 'center', zIndex: 950, boxSizing: 'border-box', padding: '0 8px', touchAction: 'manipulation' }}>
             <button type="button" onClick={() => { setSelectedSpot(null); setCurrentTab('map'); }} style={{ background: 'transparent', border: 'none', cursor: 'pointer', fontSize: '10px', fontWeight: currentTab === 'map' ? '900' : 'normal', color: currentTab === 'map' ? themeAccent : '#64748b', padding: '2px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1px', flex: 1, touchAction: 'manipulation' }}>
               <span style={{ fontSize: '17px' }}>🗺️</span><span>{t('map')}</span>
             </button>
@@ -7889,7 +9555,7 @@ export default function WapApp() {
               onClick={(e) => { e.stopPropagation(); setOpenCommentsForSpot(prev => ({ ...prev, [spot.id]: false })); }}
             >
               <div
-                style={{ background: '#ffffff', color: '#0f172a', width: '100%', maxHeight: '72vh', borderTopLeftRadius: '24px', borderTopRightRadius: '24px', display: 'flex', flexDirection: 'column', boxShadow: '0 -10px 40px rgba(0,0,0,0.3)', padding: '16px', paddingBottom: isKeyboardOpen ? '16px' : 'calc(86px + env(safe-area-inset-bottom, 0px))', boxSizing: 'border-box', touchAction: 'pan-y' }}
+                style={{ background: '#ffffff', color: '#0f172a', width: '100%', maxHeight: '72vh', borderTopLeftRadius: '24px', borderTopRightRadius: '24px', display: 'flex', flexDirection: 'column', boxShadow: '0 -10px 40px rgba(0,0,0,0.3)', padding: '16px', paddingBottom: isKeyboardOpen ? '16px' : 'calc(76px + env(safe-area-inset-bottom, 0px))', boxSizing: 'border-box', touchAction: 'pan-y' }}
                 onClick={(e) => e.stopPropagation()}
               >
                 <div style={{ width: '40px', height: '4px', background: '#cbd5e1', borderRadius: '2px', alignSelf: 'center', marginBottom: '12px' }}></div>
@@ -9110,34 +10776,55 @@ export default function WapApp() {
               </div>
 
               <div style={{ background: '#fff1f2', borderRadius: '16px', padding: '12px 14px', border: '1px solid #fecdd3' }}>
-                <div style={{ fontSize: '13px', fontWeight: '900', color: '#be123c', marginBottom: '8px' }}>
-                  ❤️ いいね数で絞り込む
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '6px' }}>
-                  {[0, 10, 50, 100, 300].map((minVal) => {
-                    const active = filterMinLikes === minVal;
-                    return (
-                      <button
-                        key={minVal}
-                        type="button"
-                        onClick={() => setFilterMinLikes(minVal)}
-                        style={{
-                          padding: '8px 4px',
-                          borderRadius: '10px',
-                          border: `1.5px solid ${active ? '#e11d48' : '#fecdd3'}`,
-                          background: active ? '#e11d48' : '#ffffff',
-                          color: active ? '#ffffff' : '#881337',
-                          fontSize: '11px',
-                          fontWeight: '900',
-                          cursor: 'pointer',
-                          touchAction: 'manipulation',
-                        }}
-                      >
-                        {minVal === 0 ? 'すべて' : `${minVal}以上`}
-                      </button>
-                    );
-                  })}
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsMinLikesPickerOpen((prev) => !prev)}
+                  style={{
+                    width: '100%',
+                    padding: '6px 4px',
+                    background: 'transparent',
+                    border: 'none',
+                    color: '#be123c',
+                    fontSize: '13px',
+                    fontWeight: '900',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    touchAction: 'manipulation',
+                  }}
+                >
+                  <span>❤️ いいね数で絞り込む{filterMinLikes > 0 ? `（${filterMinLikes}以上）` : ''}</span>
+                  <span>{isMinLikesPickerOpen ? '▲' : '▼'}</span>
+                </button>
+
+                {isMinLikesPickerOpen && (
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '6px', marginTop: '8px' }}>
+                    {[0, 10, 50, 100, 300].map((minVal) => {
+                      const active = filterMinLikes === minVal;
+                      return (
+                        <button
+                          key={minVal}
+                          type="button"
+                          onClick={() => setFilterMinLikes(minVal)}
+                          style={{
+                            padding: '8px 4px',
+                            borderRadius: '10px',
+                            border: `1.5px solid ${active ? '#e11d48' : '#fecdd3'}`,
+                            background: active ? '#e11d48' : '#ffffff',
+                            color: active ? '#ffffff' : '#881337',
+                            fontSize: '11px',
+                            fontWeight: '900',
+                            cursor: 'pointer',
+                            touchAction: 'manipulation',
+                          }}
+                        >
+                          {minVal === 0 ? 'すべて' : `${minVal}以上`}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               {isViewModePrioritized && (
@@ -9166,7 +10853,7 @@ export default function WapApp() {
                   </div>
 
                   <div style={{ fontSize: '11px', color: PIN_BLUE_COLOR, background: '#e0f2fe', border: '1px solid #bae6fd', borderRadius: '8px', padding: '6px 10px', marginBottom: '10px', fontWeight: 'bold' }}>
-                    🏔️ 「景色」モードON中：{getLocalizedLabelText(currentConfig.names, userLangCode)}の現在季節（{SEASON_META[currentCountrySeason].emoji}{SEASON_META[currentCountrySeason].label}）の投稿を優先表示中
+                    🏔️ 「景色」モードON中：{getLocalizedLabelText(currentConfig.names, userLangCode)}の現在季節（{SEASON_META[currentCountrySeason].emoji}{SEASON_META[currentCountrySeason].label}）の投稿を最優先表示中
                   </div>
 
                   {showOtherSeasons && (
