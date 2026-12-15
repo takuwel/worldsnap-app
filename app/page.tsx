@@ -876,7 +876,6 @@ function clampPreviewTransform(
   const clampedY = Math.max(-maxY, Math.min(maxY, offset.y));
   return { scale: safeScale, offset: { x: clampedX, y: clampedY } };
 }
-
 // ==========================================
 // 1. 型定義 & 多言語・196カ国・季節・自然現象マスターデータ
 // ==========================================
@@ -2953,7 +2952,6 @@ const LeafletMapComponent = ({
     </div>
   );
 };
-
 export default function WapApp() {
   const [isClient, setIsClient] = useState<boolean>(false);
   const [isMapReady, setIsMapReady] = useState<boolean>(false);
@@ -4107,7 +4105,6 @@ export default function WapApp() {
       if (!silentWarning) showWarning(`⚠️ フレンド同期エラー: ${err?.message || '通信エラー'}`);
     }
   };
-
   const flushPendingSpotsQueue = async () => {
     if (!supabase || typeof window === 'undefined') return;
     try {
@@ -5383,7 +5380,1441 @@ export default function WapApp() {
       }, 150);
     }
   };
-  <input type="file" ref={profileAvatarInputRef} accept="image/*" onChange={handleAvatarFileSelect} style={{ display: 'none' }} />
+  const openReportModalForSpot = (spot: Spot) => {
+    setReportTargetInfo({
+      spotId: spot.id,
+      targetTitle: spot.title,
+      targetUserName: spot.userName,
+    });
+    setSelectedReportReason('spam_scam');
+    setReportDetailNote('');
+  };
+
+  const openReportModalForComment = (spotId: string, comment: CommentItem) => {
+    setReportTargetInfo({
+      spotId,
+      commentId: comment.id,
+      targetTitle: comment.text.slice(0, 24),
+      targetUserName: comment.nickname || comment.userName,
+    });
+    setSelectedReportReason('harassment');
+    setReportDetailNote('');
+  };
+
+  const handleSubmitReportWithReason = async () => {
+    if (!reportTargetInfo) return;
+    const { spotId, commentId, targetTitle, targetUserName } = reportTargetInfo;
+    const reasonLabel = REPORT_REASONS.find((r) => r.id === selectedReportReason)?.label || selectedReportReason;
+    const finalNote = selectedReportReason === 'other' ? reportDetailNote.trim() : '';
+
+    if (finalNote) {
+      const noteCheck = checkSpamAndInappropriateContent(finalNote);
+      if (noteCheck.isViolating) {
+        showWarning(noteCheck.reason);
+        return;
+      }
+    }
+
+    if (commentId) {
+      setReportedCommentIds((prev) => (prev.includes(commentId) ? prev : [...prev, commentId]));
+      if (selectedSpot?.id === spotId) {
+        setSelectedSpot((prev) =>
+          prev
+            ? {
+                ...prev,
+                comments: prev.comments?.filter((c) => c.id !== commentId),
+              }
+            : null
+        );
+      }
+    } else {
+      setReportedSpotIds((prev) => (prev.includes(spotId) ? prev : [...prev, spotId]));
+      setSpots((prev) =>
+        prev.map((s) => (s.id === spotId ? { ...s, reportCount: (s.reportCount || 0) + 1 } : s))
+      );
+      if (selectedSpot?.id === spotId) {
+        setSelectedSpot(null);
+      }
+    }
+
+    const payload = {
+      reporter_id: (savedUserName || userName) || nickname || 'anonymous',
+      spot_id: spotId,
+      comment_id: commentId || null,
+      reason: selectedReportReason,
+      reason_label: reasonLabel,
+      detail_note: finalNote,
+      created_at: new Date().toISOString(),
+    };
+
+    setReportTargetInfo(null);
+    setReportDetailNote('');
+
+    let synced = false;
+    if (supabase) {
+      try {
+        const { error } = await supabase.from('reports').insert(payload);
+        if (!error) {
+          synced = true;
+        } else {
+          console.log('Reports insert fallback:', error.message);
+        }
+      } catch (err) {
+        console.log('Report sync fallback used:', err);
+      }
+    }
+
+    if (!synced && typeof window !== 'undefined') {
+      try {
+        const existing = JSON.parse(localStorage.getItem('wap_pending_reports_queue_v1') || '[]');
+        const nextQueue = Array.isArray(existing) ? [...existing, payload] : [payload];
+        localStorage.setItem('wap_pending_reports_queue_v1', JSON.stringify(nextQueue));
+      } catch {}
+    }
+
+    const reportSummaryBody = commentId
+      ? `「${targetUserName}」さんのコメントを通報しました（理由: ${reasonLabel}）。運営にて内容を確認します。`
+      : `投稿「${targetTitle}」を通報しました（理由: ${reasonLabel}）。対象の投稿は非表示になりました。`;
+
+    pushAppNotification(
+      'report',
+      '通報が完了しました',
+      reportSummaryBody,
+      displayName,
+      undefined,
+      undefined,
+      true
+    );
+    showToast('🚨 通報を受け付けました。対象のコンテンツを非表示にしました');
+  };
+
+  const startTwoStageBlockUser = (targetIdentifier: string, targetDisplayName?: string) => {
+    if (
+      !targetIdentifier ||
+      targetIdentifier === 'user-official' ||
+      targetIdentifier === 'wap 公式' ||
+      myOwnerIds.has(targetIdentifier) ||
+      targetIdentifier === userName ||
+      targetIdentifier === savedUserName ||
+      targetIdentifier === nickname
+    ) {
+      showWarning('⚠️ 自分自身や公式アカウントはブロックできません。');
+      return;
+    }
+    setBlockStageInfo({
+      targetIdentifier,
+      targetDisplayName: targetDisplayName || targetIdentifier,
+      stage: 1,
+      reason: 'spam',
+      note: '',
+    });
+  };
+
+  const finalizeTwoStageBlockUser = () => {
+    if (!blockStageInfo) return;
+    const { targetIdentifier, targetDisplayName, note } = blockStageInfo;
+    if (note.trim()) {
+      const checkNote = checkSpamAndInappropriateContent(note);
+      if (checkNote.isViolating) {
+        showWarning(checkNote.reason);
+        return;
+      }
+    }
+    setBlockedUsers((prev) => (prev.includes(targetIdentifier) ? prev : [...prev, targetIdentifier]));
+    if (
+      selectedSpot &&
+      (selectedSpot.userId === targetIdentifier ||
+        selectedSpot.userName === targetIdentifier ||
+        selectedSpot.userHandle === targetIdentifier)
+    ) {
+      setSelectedSpot(null);
+    }
+    setBlockStageInfo(null);
+    showToast(`🚫 「${targetDisplayName}」さんをブロックしました`);
+  };
+
+  const handleTranslateDescription = async (spotId: string, originalText: string) => {
+    if (translatedDescriptions[spotId]) {
+      setTranslatedDescriptions((prev) => {
+        const next = { ...prev };
+        delete next[spotId];
+        return next;
+      });
+      showToast('🌐 元の文章に戻しました');
+      return;
+    }
+
+    if (translatingSpotIds[spotId]) return;
+    setTranslatingSpotIds((prev) => ({ ...prev, [spotId]: true }));
+
+    try {
+      const baseText = (originalText || '').trim();
+      const translated = await translateSpotTextWithFreeApi(baseText || 'WAP', userLangCode);
+      setTranslatedDescriptions((prev) => ({ ...prev, [spotId]: translated }));
+      showToast(`🌐 ${LANGUAGES[userLangCode]?.nativeName || userLangCode}に翻訳しました`);
+    } finally {
+      setTranslatingSpotIds((prev) => {
+        const next = { ...prev };
+        delete next[spotId];
+        return next;
+      });
+    }
+  };
+
+  const handleAddComment = (spotId: string, customText?: string, isInlineTimeline = false) => {
+    const textToUse = customText !== undefined ? customText : newCommentText;
+    const trimmedText = textToUse.trim();
+    if (!trimmedText) return;
+
+    const nowMs = Date.now();
+    const elapsedSinceLastComment = nowMs - lastCommentTimestampRef.current;
+    if (elapsedSinceLastComment < COMMENT_COOLDOWN_MS) {
+      const waitSec = Math.ceil((COMMENT_COOLDOWN_MS - elapsedSinceLastComment) / 1000);
+      showWarning(`⏳ 連続コメント防止のため、あと${waitSec}秒お待ちください。`);
+      return;
+    }
+
+    if (lastCommentTextRef.current === trimmedText && elapsedSinceLastComment < 60000) {
+      showWarning('⚠️ 同じコメントの連続送信はできません。');
+      return;
+    }
+
+    const spamCheck = checkSpamAndInappropriateContent(trimmedText);
+    if (spamCheck.isViolating) {
+      showWarning(spamCheck.reason);
+      return;
+    }
+
+    const commentTextFinal = replyTargetUser ? `@${replyTargetUser} ${trimmedText}` : trimmedText;
+    const targetSpotObj = spots.find((s) => s.id === spotId);
+
+    const newComment: CommentItem = {
+      id: 'com-' + nowMs,
+      userId: currentUserId,
+      userName: displayName,
+      nickname: displayName,
+      userAvatar: userAvatar || '',
+      text: commentTextFinal,
+      replyTo: replyTargetUser || undefined,
+      createdAt: formatZeroPaddedDate(new Date()),
+    };
+
+    lastCommentTimestampRef.current = nowMs;
+    lastCommentTextRef.current = trimmedText;
+
+    let updatedTarget: Spot | null = null;
+    setSpots((prev) =>
+      prev.map((s) => {
+        if (s.id === spotId) {
+          const spotComments = s.comments ? [...s.comments, newComment] : [newComment];
+          const target = { ...s, comments: spotComments };
+          updatedTarget = target;
+          if (selectedSpot && selectedSpot.id === spotId) {
+            setSelectedSpot(target);
+          }
+          return target;
+        }
+        return s;
+      })
+    );
+    if (updatedTarget) {
+      void syncSpotToSupabase(updatedTarget);
+    }
+
+    const hasMention = /@[^\s@]+/.test(commentTextFinal);
+    if (hasMention) {
+      pushAppNotification(
+        'mention',
+        'メンション通知',
+        `${displayName}さんがメンションしました: ${commentTextFinal}`,
+        displayName,
+        spotId
+      );
+    } else if (targetSpotObj && isMyOwnedSpot(targetSpotObj)) {
+      pushAppNotification(
+        'comment',
+        'コメント通知',
+        `${displayName}さんが「${targetSpotObj.title}」にコメントしました: ${commentTextFinal}`,
+        displayName,
+        spotId
+      );
+    }
+
+    if (!isInlineTimeline) {
+      setNewCommentText('');
+    }
+    setReplyTargetUser(null);
+    showToast('💬 コメントを送信しました');
+  };
+
+  const parseFilesToPendingList = async (files: File[]): Promise<PendingUploadItem[]> => {
+    const EXIFModule = await import('exif-js');
+    const EXIF = EXIFModule.default || EXIFModule;
+    const pendingList: PendingUploadItem[] = [];
+    const todayFormatted = formatZeroPaddedDate(new Date());
+
+    for (const file of files) {
+      const previewBlobUrl = URL.createObjectURL(file);
+      const isVideo = file.type.startsWith('video/');
+      const fileId = 'spot-' + Date.now() + '-' + Math.random().toString(36).substring(2, 7);
+      const fileModifiedDate = file.lastModified ? formatZeroPaddedDate(new Date(file.lastModified)) : todayFormatted;
+      const fileModifiedMonth = file.lastModified ? (new Date(file.lastModified).getMonth() + 1) : currentActualMonth;
+      const fallbackLabel = isVideo ? '旅の動画' : '旅の写真';
+
+      if (isVideo) {
+        const thumbUrl = await generateVideoThumbnail(file, fallbackLabel);
+        pendingList.push({
+          id: fileId,
+          file,
+          fileUrl: previewBlobUrl,
+          thumbUrl,
+          fileType: 'video',
+          hasGps: false,
+          isExifLocation: false,
+          dateTime: fileModifiedDate,
+          photoMonth: fileModifiedMonth,
+          title: '',
+          description: '',
+          hasParking: false,
+          isPetFriendly: false,
+          seasonalTags: [],
+        });
+        continue;
+      }
+
+      const persistentDataUrl =
+        (await compressImageToDataUrl(file, 1280, 0.82)) ||
+        (await readFileAsPersistentDataUrl(file)) ||
+        createCustomSpotPlaceholder(fallbackLabel, false);
+
+      await new Promise<void>((resolve) => {
+        EXIF.getData(file as any, function (this: any) {
+          const lat = EXIF.getTag(this, 'GPSLatitude');
+          const lon = EXIF.getTag(this, 'GPSLongitude');
+          const latRef = EXIF.getTag(this, 'GPSLatitudeRef');
+          const lonRef = EXIF.getTag(this, 'GPSLongitudeRef');
+          const exifDateRaw = EXIF.getTag(this, 'DateTimeOriginal') || EXIF.getTag(this, 'CreateDate') || EXIF.getTag(this, 'DateTime');
+          const parsedMonth = extractMonthFromDateString(exifDateRaw) || fileModifiedMonth;
+          const formattedExifDate = exifDateRaw ? (normalizeDateKey(String(exifDateRaw)) || fileModifiedDate) : fileModifiedDate;
+
+          if (lat && lon) {
+            const latDecimal = convertDMSToDD(lat, latRef);
+            const lonDecimal = convertDMSToDD(lon, lonRef);
+            pendingList.push({
+              id: fileId,
+              file,
+              fileUrl: persistentDataUrl,
+              thumbUrl: persistentDataUrl,
+              fileType: 'image',
+              lat: latDecimal,
+              lon: lonDecimal,
+              hasGps: true,
+              isExifLocation: true,
+              dateTime: formattedExifDate,
+              photoMonth: parsedMonth,
+              title: '',
+              description: '',
+              hasParking: false,
+              isPetFriendly: false,
+              seasonalTags: [],
+            });
+          } else {
+            pendingList.push({
+              id: fileId,
+              file,
+              fileUrl: persistentDataUrl,
+              thumbUrl: persistentDataUrl,
+              fileType: 'image',
+              hasGps: false,
+              isExifLocation: false,
+              dateTime: formattedExifDate,
+              photoMonth: parsedMonth,
+              title: '',
+              description: '',
+              hasParking: false,
+              isPetFriendly: false,
+              seasonalTags: [],
+            });
+          }
+          resolve();
+        });
+      });
+    }
+
+    return pendingList;
+  };
+
+  const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!e.target.files || e.target.files.length === 0) return;
+
+    const files = Array.from(e.target.files);
+    const pendingList = await parseFilesToPendingList(files);
+    e.target.value = '';
+    setIsMediaTypePickerOpen(false);
+
+    if (pendingList.length > 0) {
+      setPendingUploads(pendingList);
+      setCurrentUploadIndex(0);
+      setSeparateCaptionsMode(false);
+      const first = pendingList[0];
+      const detectedSeason = getSeasonFromMonth(first.photoMonth || currentActualMonth, userCountry);
+      setPostSeasonKey(detectedSeason);
+      setPostShowAllSeasons(false);
+      setSelectedPostSeasonalTags([]);
+      resetPreviewToSafeCenter();
+      setPostCategory('view');
+      setSelectedScopes(['world', 'friends', 'my']);
+      if (first.hasGps && first.lat !== undefined && first.lon !== undefined) {
+        setManualLat(first.lat.toString());
+        setManualLon(first.lon.toString());
+        setIsCurrentLocationExif(true);
+        setAddressSearchQuery('📍 正確な位置情報（住所を取得中...）');
+        reverseGeocodeAddress(first.lat, first.lon).then((resolvedAddr) => {
+          if (resolvedAddr) {
+            setManualAddressLabel(resolvedAddr);
+            setAddressSearchQuery(`📍 ${resolvedAddr}`);
+          } else {
+            setManualAddressLabel('');
+            setAddressSearchQuery('📍 正確な位置情報');
+          }
+        });
+      } else {
+        setManualLat('');
+        setManualLon('');
+        setManualAddressLabel('');
+        setIsCurrentLocationExif(false);
+        setAddressSearchQuery('');
+      }
+    }
+  };
+
+  const handleAppendMoreMedia = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!e.target.files || e.target.files.length === 0) return;
+    const files = Array.from(e.target.files);
+    const addedList = await parseFilesToPendingList(files);
+    e.target.value = '';
+    setIsMediaTypePickerOpen(false);
+
+    if (addedList.length > 0) {
+      setPendingUploads(prev => [...prev, ...addedList]);
+      showToast(`📸 メディアを${addedList.length}件追加しました`);
+    }
+  };
+
+  const toggleScopeSelection = (scope: DisplayScope) => {
+    if (selectedScopes.includes(scope)) {
+      if (selectedScopes.length === 1) {
+        showToast('⚠️ 少なくとも1つの公開範囲を選択してください');
+        return;
+      }
+      setSelectedScopes((prev) => prev.filter((s) => s !== scope));
+    } else {
+      setSelectedScopes((prev) => [...prev, scope]);
+    }
+  };
+
+  const handleConfirmPost = async () => {
+    const current = pendingUploads[currentUploadIndex];
+    if (!current || isSubmitting) return;
+
+    if (currentUploadIndex === 0) {
+      const elapsedSinceLastPost = Date.now() - lastPostTimestampRef.current;
+      if (elapsedSinceLastPost < POST_COOLDOWN_MS) {
+        const waitSec = Math.ceil((POST_COOLDOWN_MS - elapsedSinceLastPost) / 1000);
+        showWarning(`⏳ 連続投稿防止のため、あと${waitSec}秒お待ちください。`);
+        return;
+      }
+    }
+
+    const hasValidManualLocation = manualLat !== '' && manualLon !== '' && !isNaN(parseFloat(manualLat)) && !isNaN(parseFloat(manualLon));
+
+    if (!hasValidManualLocation) {
+      showWarning('⚠️ 場所が未設定です。地名・住所を検索するか位置情報を入力してください。');
+      return;
+    }
+
+    const firstItem = pendingUploads[0];
+    const finalLat = parseFloat(manualLat);
+    const finalLon = parseFloat(manualLon);
+
+    let resolvedAddress =
+      manualAddressLabel.trim() ||
+      addressSearchQuery
+        .replace(/^📍\s*/, '')
+        .replace(/^正確な位置情報（住所を取得中\.\.\.）$/, '')
+        .replace(/^正確な位置情報$/, '')
+        .replace(/^おおよその位置情報$/, '')
+        .trim();
+
+    if (!resolvedAddress) {
+      resolvedAddress = await reverseGeocodeAddress(finalLat, finalLon);
+    }
+    const placeLabel = resolvedAddress || getLocalizedLabelText(currentConfig.names, userLangCode);
+
+    const rawTitle = separateCaptionsMode
+      ? (current.title || '').trim()
+      : ((firstItem?.title || '').trim() || (current.title || '').trim());
+    const effectiveTitle = rawTitle || placeLabel || '旅のスポット';
+    const rawDesc = separateCaptionsMode
+      ? (current.description || '').trim()
+      : ((firstItem?.description || '').trim() || (current.description || '').trim());
+    const effectiveDescription = rawDesc;
+
+    const titleCheck = checkSpamAndInappropriateContent(rawTitle);
+    const descCheck = checkSpamAndInappropriateContent(effectiveDescription);
+    if (titleCheck.isViolating || descCheck.isViolating) {
+      showWarning(titleCheck.reason || descCheck.reason);
+      return;
+    }
+
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+
+    setIsSubmitting(true);
+
+    let uploadedUrl = '';
+    let finalThumbUrl = '';
+
+    if (supabase) {
+      try {
+        const fileExt = current.file.name.split('.').pop() || (current.fileType === 'video' ? 'mp4' : 'jpg');
+        const baseKey = `${currentUserId}/${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+        const filePath = `${baseKey}.${fileExt}`;
+        const uploadPromise = supabase.storage.from(MEDIA_BUCKET).upload(filePath, current.file, {
+          cacheControl: '31536000',
+          upsert: false,
+        });
+        const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 35000));
+        const res: any = await Promise.race([uploadPromise, timeoutPromise]);
+
+        if (res && !res.error) {
+          const { data: publicData } = supabase.storage.from(MEDIA_BUCKET).getPublicUrl(filePath);
+          if (publicData?.publicUrl) {
+            uploadedUrl = publicData.publicUrl;
+            if (current.fileType === 'image') {
+              finalThumbUrl = publicData.publicUrl;
+            } else if (current.thumbUrl && current.thumbUrl.startsWith('data:image/jpeg')) {
+              try {
+                const thumbBlob = await (await fetch(current.thumbUrl)).blob();
+                const thumbPath = `${baseKey}_thumb.jpg`;
+                const { error: thumbErr } = await supabase.storage.from(MEDIA_BUCKET).upload(thumbPath, thumbBlob, {
+                  cacheControl: '31536000',
+                  upsert: false,
+                  contentType: 'image/jpeg',
+                });
+                if (!thumbErr) {
+                  const { data: thumbPub } = supabase.storage.from(MEDIA_BUCKET).getPublicUrl(thumbPath);
+                  if (thumbPub?.publicUrl) finalThumbUrl = thumbPub.publicUrl;
+                }
+              } catch {}
+            }
+          }
+        }
+      } catch (err) {
+        console.log('Storage upload fallback:', err);
+      }
+    }
+
+    const customPlaceholder = createCustomSpotPlaceholder(effectiveTitle, current.fileType === 'video');
+
+    if (!uploadedUrl) {
+      if (current.fileType === 'image') {
+        const persistentImg =
+          (isUsableImageUrl(current.fileUrl) && current.fileUrl) ||
+          (await compressImageToDataUrl(current.file, 1024, 0.78)) ||
+          (await readFileAsPersistentDataUrl(current.file));
+        uploadedUrl = persistentImg || customPlaceholder;
+        finalThumbUrl = uploadedUrl;
+      } else {
+        const usableThumb = isUsableImageUrl(current.thumbUrl) ? current.thumbUrl! : customPlaceholder;
+        finalThumbUrl = usableThumb;
+        uploadedUrl = isUsableVideoUrl(current.fileUrl) ? current.fileUrl : usableThumb;
+      }
+    }
+    if (!finalThumbUrl) {
+      finalThumbUrl = isUsableImageUrl(current.thumbUrl) ? current.thumbUrl! : (isUsableImageUrl(uploadedUrl) ? uploadedUrl : customPlaceholder);
+    }
+
+    const postDateObj = new Date();
+    const todayStr = formatZeroPaddedDate(postDateObj);
+    const photoDateStr = current.dateTime ? (normalizeDateKey(current.dateTime) || todayStr) : todayStr;
+    const itemIsExif = Boolean(current.isExifLocation && isCurrentLocationExif);
+    const newMediaItem: MediaItem = {
+      fileUrl: uploadedUrl,
+      thumbUrl: finalThumbUrl,
+      fileType: current.fileType,
+      fileName: current.file.name,
+      title: effectiveTitle,
+      description: effectiveDescription,
+      createdAt: photoDateStr,
+      isExifLocation: itemIsExif,
+    };
+
+    const isNearbyExists = spots.some((s) => Math.abs(s.lat - finalLat) < 0.05 && Math.abs(s.lon - finalLon) < 0.05);
+    const isFirstExplorer = !isNearbyExists;
+    const extractedTags = extractHashtags(effectiveDescription);
+    const mergedTags = Array.from(new Set([...extractedTags, ...selectedPostSeasonalTags]));
+
+    let updatedSpotsList = [...spots];
+    let spotToSync: Spot | null = null;
+
+    if (currentUploadIndex === 0) {
+      const newSpot: Spot = {
+        id: `${current.id}-${Date.now()}`,
+        userId: currentUserId,
+        userName: displayName,
+        userHandle: (savedUserName || userName).trim() || undefined,
+        userBadge: userRank.title,
+        userAvatar,
+        isFirstExplorer,
+        viewsCount: 0,
+        savedCount: 0,
+        title: effectiveTitle,
+        description: effectiveDescription,
+        fileName: current.file.name,
+        fileUrl: uploadedUrl,
+        thumbUrl: finalThumbUrl,
+        fileType: current.fileType,
+        mediaList: [newMediaItem],
+        lat: finalLat,
+        lon: finalLon,
+        countryCode: userCountry,
+        cityName: placeLabel,
+        address: placeLabel,
+        isExifLocation: itemIsExif,
+        category: postCategory,
+        scopes: selectedScopes,
+        hasParking: current.hasParking,
+        isPetFriendly: current.isPetFriendly,
+        tags: mergedTags,
+        seasonalTags: selectedPostSeasonalTags,
+        season: postSeasonKey,
+        comments: [],
+        reportCount: 0,
+        createdAt: photoDateStr,
+      };
+      updatedSpotsList = [newSpot, ...updatedSpotsList];
+      spotToSync = newSpot;
+    } else {
+      const targetSpot = updatedSpotsList[0];
+      if (targetSpot && isMyOwnedSpot(targetSpot)) {
+        const updatedMediaList = [...(targetSpot.mediaList || []), newMediaItem];
+        const combinedSeasonalTags = Array.from(new Set([...(targetSpot.seasonalTags || []), ...selectedPostSeasonalTags]));
+        const combinedTags = Array.from(new Set([...(targetSpot.tags || []), ...extractedTags, ...combinedSeasonalTags]));
+        const updatedSpot = {
+          ...targetSpot,
+          mediaList: updatedMediaList,
+          hasParking: targetSpot.hasParking || current.hasParking,
+          isPetFriendly: targetSpot.isPetFriendly || current.isPetFriendly,
+          seasonalTags: combinedSeasonalTags,
+          tags: combinedTags,
+        };
+        updatedSpotsList[0] = updatedSpot;
+        spotToSync = updatedSpot;
+      }
+    }
+
+    setSpots(updatedSpotsList);
+    const dateParts = photoDateStr.split('/');
+    if (dateParts.length >= 2 && !isNaN(Number(dateParts[0])) && !isNaN(Number(dateParts[1]))) {
+      setCalendarYear(Number(dateParts[0]));
+      setCalendarMonth(Number(dateParts[1]));
+    } else {
+      setCalendarYear(postDateObj.getFullYear());
+      setCalendarMonth(postDateObj.getMonth() + 1);
+    }
+    try {
+      localStorage.setItem('wap_local_spots_v13', JSON.stringify(updatedSpotsList));
+    } catch {}
+
+    let isSyncedToCloud = false;
+    if (spotToSync) {
+      isSyncedToCloud = await syncSpotToSupabase(spotToSync);
+      if (!isSyncedToCloud && typeof window !== 'undefined') {
+        try {
+          const rawQ = localStorage.getItem('wap_pending_spots_queue_v1');
+          const arr = rawQ ? JSON.parse(rawQ) : [];
+          const filtered = Array.isArray(arr) ? arr.filter((r: any) => r.id !== spotToSync!.id) : [];
+          localStorage.setItem('wap_pending_spots_queue_v1', JSON.stringify([...filtered, spotToSupabaseRow(spotToSync)]));
+        } catch {}
+      }
+    }
+
+    setIsSubmitting(false);
+
+    if (currentUploadIndex + 1 < pendingUploads.length) {
+      const nextIndex = currentUploadIndex + 1;
+      setCurrentUploadIndex(nextIndex);
+      resetPreviewToSafeCenter();
+      setManualLat(finalLat.toString());
+      setManualLon(finalLon.toString());
+    } else {
+      lastPostTimestampRef.current = Date.now();
+      setPendingUploads([]);
+      setCurrentUploadIndex(0);
+      setSelectedPostSeasonalTags([]);
+      showToast(`📍 「${placeLabel}」にスポットを投稿しました！`);
+    }
+  };
+
+  const handleSaveMyMap = async (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!exportRef.current || isExportingMap) return;
+
+    const currentToken = Date.now();
+    exportCancelTokenRef.current = currentToken;
+    setIsExportingMap(true);
+    showToast('📸 マップ画像を作成しています...');
+
+    const safetyTimeoutId = window.setTimeout(() => {
+      if (exportCancelTokenRef.current === currentToken) {
+        exportCancelTokenRef.current = 0;
+        setIsExportingMap(false);
+      }
+    }, 8000);
+
+    try {
+      const html2canvasModule = await import('html2canvas');
+      const html2canvas = html2canvasModule.default || html2canvasModule;
+
+      if (exportCancelTokenRef.current !== currentToken) return;
+
+      const capturePromise = html2canvas(exportRef.current, {
+        useCORS: true,
+        allowTaint: false,
+        scale: 2,
+        logging: false,
+        imageTimeout: 4000,
+        ignoreElements: (element) => {
+          return (
+            element.classList?.contains('ws-no-export') ||
+            element.tagName === 'BUTTON' ||
+            element.tagName === 'INPUT' ||
+            element.tagName === 'SELECT'
+          );
+        },
+      });
+
+      const timeoutPromise = new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error('html2canvas timeout')), 6500)
+      );
+
+      const canvas = await Promise.race([capturePromise, timeoutPromise]);
+      if (exportCancelTokenRef.current !== currentToken) return;
+
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        const brandText = '🗺️ WAP';
+        ctx.font = '900 24px Georgia, "Times New Roman", serif';
+        const paddingX = 18;
+        const metrics = ctx.measureText(brandText);
+        const badgeWidth = metrics.width + paddingX * 2;
+        const badgeHeight = 40;
+        const x = 24;
+        const y = canvas.height - badgeHeight - 24;
+
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.15)';
+        ctx.shadowBlur = 8;
+        ctx.shadowOffsetX = 0;
+        ctx.shadowOffsetY = 2;
+
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+        ctx.beginPath();
+        if (ctx.roundRect) {
+          ctx.roundRect(x, y, badgeWidth, badgeHeight, 20);
+        } else {
+          ctx.rect(x, y, badgeWidth, badgeHeight);
+        }
+        ctx.fill();
+
+        ctx.shadowColor = 'transparent';
+        ctx.fillStyle = PIN_BLUE_COLOR;
+        ctx.textBaseline = 'middle';
+        ctx.fillText(brandText, x + paddingX, y + badgeHeight / 2 + 1);
+      }
+
+      const blob = await new Promise<Blob | null>((resolve) => {
+        try {
+          canvas.toBlob((b) => resolve(b), 'image/png');
+        } catch {
+          resolve(null);
+        }
+      });
+
+      if (exportCancelTokenRef.current !== currentToken) return;
+
+      if (!blob) {
+        showToast('❌ マップ画像の書き出しに失敗しました');
+        return;
+      }
+
+      const fileName = `wap-${userCountry}-${Date.now()}.png`;
+      const file = new File([blob], fileName, { type: 'image/png' });
+
+      if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+        try {
+          await navigator.share({
+            title: 'WAP',
+            text: 'My WAP Map',
+            files: [file],
+          });
+          showToast('✅ マップ画像を共有・保存しました');
+          return;
+        } catch (err: any) {
+          if (err?.name === 'AbortError') return;
+        }
+      }
+
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast('💾 マップ画像をダウンロード保存しました');
+    } catch (err) {
+      console.error('Export error:', err);
+      if (exportCancelTokenRef.current === currentToken) {
+        showToast('❌ マップ画像の保存中にエラーが発生しました');
+      }
+    } finally {
+      window.clearTimeout(safetyTimeoutId);
+      if (exportCancelTokenRef.current === currentToken) {
+        exportCancelTokenRef.current = 0;
+        setIsExportingMap(false);
+      }
+    }
+  };
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('wap_liked_spot_ids_v1', JSON.stringify(likedSpotIds));
+    } catch {}
+  }, [likedSpotIds]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('wap_notifications_enabled_v1', String(notificationsEnabled));
+    } catch {}
+  }, [notificationsEnabled]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('wap_notifications_list_v1', JSON.stringify(notificationsList));
+    } catch {}
+  }, [notificationsList]);
+
+  useEffect(() => {
+    if (!isClient || isOnboarding || !notificationsEnabled) return;
+    rankingSpots.forEach((spot, idx) => {
+      if (!isMyOwnedSpot(spot)) return;
+      const rankNum = idx + 1;
+      const notifId = `rank_in_${rankingFilter}_${spot.id}_${rankNum}`;
+      setNotificationsList((prev) => {
+        if (prev.some((n) => n.id === notifId)) return prev;
+        const rankBadge = rankNum === 1 ? '🥇 1位' : rankNum === 2 ? '🥈 2位' : rankNum === 3 ? '🥉 3位' : rankNum <= 10 ? `🔥 TOP10 (${rankNum}位)` : `🏆 ${rankNum}位`;
+        const divLabel = RANKING_DIVISIONS.find((d) => d.id === rankingFilter)?.label || '総合';
+        const body = `あなたの投稿「${spot.title}」が【${divLabel}】ランキングで${rankBadge}にランクインしました！`;
+        const item: AppNotificationItem = {
+          id: notifId,
+          kind: 'ranking',
+          title: 'ランクイン通知',
+          body,
+          actorName: displayName,
+          targetSpotId: spot.id,
+          createdAt: formatZeroPaddedDate(new Date()),
+          read: false,
+        };
+        triggerDeviceBannerNotification('wap: ランクイン通知', body, notifId);
+        return [item, ...prev].slice(0, 50);
+      });
+    });
+  }, [rankingSpots, rankingFilter, isClient, isOnboarding, notificationsEnabled, displayName, isMyOwnedSpot]);
+
+  const prevMySpotLikesRef = useRef<Record<string, number>>({});
+  useEffect(() => {
+    if (!isClient || isOnboarding) return;
+    const nextCounts: Record<string, number> = {};
+    mySpots.forEach((spot) => {
+      const currentLikes = Number(spot.savedCount || 0);
+      nextCounts[spot.id] = currentLikes;
+      const prevLikes = prevMySpotLikesRef.current[spot.id];
+      if (notificationsEnabled && prevLikes !== undefined && currentLikes > prevLikes) {
+        const notifId = `like_${spot.id}_${currentLikes}`;
+        const body = `あなたの投稿「${spot.title || 'スポット'}」にいいねされました！（合計 ${currentLikes}件）`;
+        setNotificationsList((prev) => {
+          if (prev.some((n) => n.id === notifId)) return prev;
+          const item: AppNotificationItem = {
+            id: notifId,
+            kind: 'like',
+            title: 'いいね通知',
+            body,
+            actorName: displayName,
+            targetSpotId: spot.id,
+            createdAt: formatZeroPaddedDate(new Date()),
+            read: false,
+          };
+          triggerDeviceBannerNotification('wap: いいね通知', body, notifId);
+          return [item, ...prev].slice(0, 50);
+        });
+      }
+    });
+    prevMySpotLikesRef.current = nextCounts;
+  }, [mySpots, isClient, isOnboarding, notificationsEnabled, displayName]);
+
+  useEffect(() => {
+    if (!isClient || isOnboarding || !notificationsEnabled) return;
+    mySpots.forEach((spot) => {
+      const cList = spot.comments || [];
+      cList.forEach((c) => {
+        const isSelf =
+          (c.userId && myOwnerIds.has(c.userId)) ||
+          (Boolean(userName) && c.userName === userName) ||
+          (Boolean(nickname) && c.userName === nickname);
+        if (isSelf) return;
+        const notifId = `remote_c_${c.id}`;
+        setNotificationsList((prev) => {
+          if (prev.some((n) => n.id === notifId)) return prev;
+          const isMention =
+            (Boolean(userName) && c.text.includes(`@${userName}`)) ||
+            (Boolean(nickname) && c.text.includes(`@${nickname}`));
+          const title = isMention ? 'メンション通知' : 'コメント通知';
+          const body = `${c.nickname || c.userName}さんが「${spot.title}」にコメント: ${c.text}`;
+          const item: AppNotificationItem = {
+            id: notifId,
+            kind: isMention ? 'mention' : 'comment',
+            title,
+            body,
+            actorName: c.nickname || c.userName,
+            targetSpotId: spot.id,
+            createdAt: c.createdAt || formatZeroPaddedDate(new Date()),
+            read: false,
+          };
+          triggerDeviceBannerNotification(`wap: ${title}`, body, notifId);
+          return [item, ...prev].slice(0, 50);
+        });
+      });
+    });
+
+    receivedFriendRequests.forEach((req) => {
+      const notifId = `remote_fr_${req.id}`;
+      setNotificationsList((prev) => {
+        if (prev.some((n) => n.id === notifId)) return prev;
+        const body = `${req.name}さん（${req.friendCode}）からフレンド申請が届いています`;
+        const item: AppNotificationItem = {
+          id: notifId,
+          kind: 'friend_request',
+          title: 'フレンド申請',
+          body,
+          actorName: req.name,
+          createdAt: formatZeroPaddedDate(new Date()),
+          read: false,
+        };
+        triggerDeviceBannerNotification('wap: フレンド申請', body, notifId);
+        return [item, ...prev].slice(0, 50);
+      });
+    });
+  }, [spots, receivedFriendRequests, isClient, isOnboarding, notificationsEnabled, myOwnerIds, userName, nickname, mySpots]);
+
+  useEffect(() => {
+    setActiveFilterSeason(currentCountrySeason);
+  }, [currentCountrySeason]);
+
+  useEffect(() => {
+    setPostSeasonKey(currentCountrySeason);
+  }, [currentCountrySeason]);
+
+  useEffect(() => {
+    return () => {
+      if (warningTimerRef.current) clearTimeout(warningTimerRef.current);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+
+    const clearTransientLoadingStates = () => {
+      exportCancelTokenRef.current = 0;
+      setIsExportingMap(false);
+      setIsSubmitting(false);
+      setIsSearchingLocation(false);
+      setIsRetryingNetwork(false);
+      setIsRefreshingLatest(false);
+      setIsAddingFriend(false);
+      setIsSavingProfile(false);
+      setIsMapReady(true);
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden' || document.visibilityState === 'visible') {
+        clearTransientLoadingStates();
+      }
+    };
+
+    const handlePageHide = () => {
+      clearTransientLoadingStates();
+    };
+
+    const handleWindowFocus = () => {
+      clearTransientLoadingStates();
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pagehide', handlePageHide);
+    window.addEventListener('focus', handleWindowFocus);
+    window.addEventListener('pageshow', handleWindowFocus);
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pagehide', handlePageHide);
+      window.removeEventListener('focus', handleWindowFocus);
+      window.removeEventListener('pageshow', handleWindowFocus);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (spots.length > 0) {
+      try {
+        localStorage.setItem('wap_local_spots_v13', JSON.stringify(spots));
+      } catch {}
+    } else if (isClient) {
+      try {
+        localStorage.removeItem('wap_local_spots_v13');
+      } catch {}
+    }
+  }, [spots, isClient]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('wap_friends_v13', JSON.stringify(friendsList));
+    } catch {}
+  }, [friendsList]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const preventDefaultTouch = (e: TouchEvent) => {
+      if (currentTab !== 'map') {
+        const target = e.target as HTMLElement;
+        if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.closest('button') || target.closest('nav') || target.closest('form') || target.closest('label') || target.closest('.scrollable-content'))) {
+          return;
+        }
+        e.preventDefault();
+      }
+    };
+
+    const preventGesture = (e: Event) => {
+      if (currentTab !== 'map') {
+        e.preventDefault();
+      }
+    };
+
+    document.addEventListener('touchstart', preventDefaultTouch, { passive: false });
+    document.addEventListener('touchmove', preventDefaultTouch, { passive: false });
+    document.addEventListener('gesturestart', preventGesture);
+    document.addEventListener('gesturechange', preventGesture);
+
+    return () => {
+      document.removeEventListener('touchstart', preventDefaultTouch);
+      document.removeEventListener('touchmove', preventDefaultTouch);
+      document.removeEventListener('gesturestart', preventGesture);
+      document.removeEventListener('gesturechange', preventGesture);
+    };
+  }, [currentTab]);
+
+  useEffect(() => {
+    setIsClient(true);
+    setIsMapReady(true);
+    let storedDeviceUserId = localStorage.getItem('wap_device_user_id_v1');
+    if (!storedDeviceUserId) {
+      storedDeviceUserId = `usr_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
+      localStorage.setItem('wap_device_user_id_v1', storedDeviceUserId);
+    }
+    setCurrentUserId(storedDeviceUserId);
+
+    let storedFriendCode = localStorage.getItem('wap_my_friend_code_v1');
+    if (!storedFriendCode) {
+      storedFriendCode = generateFriendCode();
+      localStorage.setItem('wap_my_friend_code_v1', storedFriendCode);
+    }
+    setMyFriendCode(storedFriendCode);
+
+    const hasCompleted = localStorage.getItem('wap_onboarded_v1');
+    if (hasCompleted) {
+      setIsOnboarding(false);
+    }
+
+    try {
+      const savedBlocked = localStorage.getItem('wap_blocked_users_v1');
+      if (savedBlocked) {
+        const parsed = JSON.parse(savedBlocked);
+        if (Array.isArray(parsed)) setBlockedUsers(parsed);
+      }
+      const savedReported = localStorage.getItem('wap_reported_spots_v1');
+      if (savedReported) {
+        const parsed = JSON.parse(savedReported);
+        if (Array.isArray(parsed)) setReportedSpotIds(parsed);
+      }
+      const savedReportedComments = localStorage.getItem('wap_reported_comments_v1');
+      if (savedReportedComments) {
+        const parsed = JSON.parse(savedReportedComments);
+        if (Array.isArray(parsed)) setReportedCommentIds(parsed);
+      }
+    } catch {}
+
+    fetchFriendsFromSupabase(storedDeviceUserId, storedFriendCode, true);
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setIsOffline(true);
+      setNetworkErrorNotice('オフラインです（インターネット接続をご確認ください）');
+    }
+
+    const handleOnline = () => {
+      setIsOffline(false);
+      setNetworkErrorNotice(null);
+      flushPendingSpotsQueue();
+      flushPendingReportsQueue();
+      if (storedDeviceUserId && storedFriendCode) {
+        if ((savedUserName || userName).trim() || nickname.trim()) {
+          registerSelfFriendDirectory(
+            storedDeviceUserId,
+            storedFriendCode,
+            (savedUserName || userName).trim(),
+            nickname.trim() || (savedUserName || userName).trim(),
+            userBio,
+            userAvatar,
+            true
+          );
+        }
+        fetchFriendsFromSupabase(storedDeviceUserId, storedFriendCode, true);
+      }
+    };
+
+    const handleOffline = () => {
+      setIsOffline(true);
+      setNetworkErrorNotice('オフラインです（インターネット接続をご確認ください）');
+    };
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isClient) return;
+    if (currentTab === 'profile' || profileSubTab === 'friends') {
+      if ((savedUserName || userName).trim() || nickname.trim()) {
+        registerSelfFriendDirectory(
+          currentUserId,
+          myFriendCode,
+          (savedUserName || userName).trim(),
+          nickname.trim() || (savedUserName || userName).trim(),
+          userBio,
+          userAvatar,
+          true
+        );
+      }
+      fetchFriendsFromSupabase(currentUserId, myFriendCode, true);
+    }
+  }, [currentTab, profileSubTab, isClient]);
+
+  useEffect(() => {
+    if (!isClient) return;
+    try {
+      localStorage.setItem('wap_blocked_users_v1', JSON.stringify(blockedUsers));
+    } catch {}
+  }, [blockedUsers, isClient]);
+
+  useEffect(() => {
+    if (!isClient) return;
+    try {
+      localStorage.setItem('wap_reported_spots_v1', JSON.stringify(reportedSpotIds));
+    } catch {}
+  }, [reportedSpotIds, isClient]);
+
+  useEffect(() => {
+    if (!isClient) return;
+    try {
+      localStorage.setItem('wap_reported_comments_v1', JSON.stringify(reportedCommentIds));
+    } catch {}
+  }, [reportedCommentIds, isClient]);
+
+  useEffect(() => {
+    const conf = COUNTRIES[userCountry];
+    if (conf) {
+      setCurrentMapCenter([conf.lat, conf.lon]);
+      setCurrentMapZoom(conf.zoom);
+      setTargetCenter([conf.lat, conf.lon]);
+      setTargetZoom(conf.zoom);
+    }
+  }, [userCountry]);
+
+  useEffect(() => {
+    if (isOnboarding) return;
+    fetchSpots();
+  }, [deletedSpotIds, deletedUserIds, isOnboarding]);
+
+  useEffect(() => {
+    if (!isScanQrOpen) {
+      if (html5QrCodeRef.current) {
+        const currentScanner = html5QrCodeRef.current;
+        html5QrCodeRef.current = null;
+        Promise.resolve(currentScanner.stop?.()).catch(() => {}).finally(() => {
+          try { currentScanner.clear?.(); } catch {}
+        });
+      }
+      return;
+    }
+
+    setScannerError('');
+    let isMounted = true;
+    const timer = setTimeout(async () => {
+      try {
+        const { Html5Qrcode } = await import('html5-qrcode');
+        if (!isMounted || !scannerRef.current) return;
+
+        const scannerId = `real-qr-reader-${Date.now()}`;
+        scannerRef.current.innerHTML = `<div id="${scannerId}" style="width:100%; height:100%;"></div>`;
+
+        const html5QrCode = new Html5Qrcode(scannerId);
+        html5QrCodeRef.current = html5QrCode;
+
+        await html5QrCode.start(
+          { facingMode: 'environment' },
+          { fps: 10, qrbox: { width: 180, height: 180 } },
+          async (decodedText) => {
+            if (!isMounted) return;
+            try { await html5QrCode.stop(); } catch {}
+            try { html5QrCode.clear(); } catch {}
+            html5QrCodeRef.current = null;
+            await handleAddFriendByCode(decodedText);
+          },
+          () => {}
+        );
+      } catch (err) {
+        console.error('Camera scan init error:', err);
+        if (isMounted) {
+          setScannerError('⚠️ カメラのアクセス権が拒否されているか、ブラウザがサポートしていません。下のQR画像ファイル読み込み・フレンドコード手入力をご利用ください。');
+        }
+      }
+    }, 250);
+
+    return () => {
+      isMounted = false;
+      clearTimeout(timer);
+      if (html5QrCodeRef.current) {
+        const currentScanner = html5QrCodeRef.current;
+        html5QrCodeRef.current = null;
+        Promise.resolve(currentScanner.stop?.()).catch(() => {}).finally(() => {
+          try { currentScanner.clear?.(); } catch {}
+        });
+      }
+    };
+  }, [isScanQrOpen]);
+
+  useEffect(() => {
+    if (!mapSearchKeyword.trim() || mapSearchKeyword.startsWith('#')) {
+      setMapSearchSuggestions([]);
+      return;
+    }
+    const timer = setTimeout(async () => {
+      try {
+        const data = await searchPlacesByQuery(mapSearchKeyword);
+        setMapSearchSuggestions(data);
+      } catch {
+        setMapSearchSuggestions([]);
+        setNetworkErrorNotice('通信エラーが発生しました。時間をおいて再試行してください');
+      }
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [mapSearchKeyword, userLangCode]);
+
+  useEffect(() => {
+    if (!addressSearchQuery.trim() || addressSearchQuery.startsWith('📍')) {
+      setAddressSuggestions([]);
+      return;
+    }
+    const timer = setTimeout(async () => {
+      try {
+        const data = await searchPlacesByQuery(addressSearchQuery);
+        setAddressSuggestions(data);
+      } catch {
+        setAddressSuggestions([]);
+        setNetworkErrorNotice('通信エラーが発生しました。時間をおいて再試行してください');
+      }
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [addressSearchQuery, userLangCode]);
+
+  const themeAccent = mapTheme === 'dark' ? '#38bdf8' : mapTheme === 'pastel' ? '#d97706' : PIN_BLUE_COLOR;
+  const currentBackgroundColor = '#ffffff';
+  const headerBgColor = '#ffffff';
+  const headerTextColor = '#0f172a';
+
+  const bigCloseBtnStyle: React.CSSProperties = {
+    width: '38px',
+    height: '38px',
+    minWidth: '38px',
+    minHeight: '38px',
+    borderRadius: '50%',
+    background: '#f1f5f9',
+    color: '#334155',
+    border: '1px solid #cbd5e1',
+    fontSize: '18px',
+    fontWeight: '900',
+    cursor: 'pointer',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+    touchAction: 'manipulation',
+  };
+
+  const isAnyTimelineCommentOpen = Object.values(openCommentsForSpot).some(Boolean);
+  const isAllModesSelected =
+    ALL_MODES.every((m) => selectedCategories.includes(m.cat)) &&
+    !filterPetOk &&
+    !filterParkingOk &&
+    !filterSavedOnly &&
+    filterMinLikes === 0 &&
+    selectedSeasonalTagLabels.length === 0;
+  const selectedModeLabels = [
+    ...ALL_MODES.filter((m) => selectedCategories.includes(m.cat)).map((m) => `${m.emoji}${t(m.labelKey)}`),
+    ...(filterPetOk ? [`🐕${t('petOk')}`] : []),
+    ...(filterParkingOk ? [`🅿️${t('parkingOk')}`] : []),
+    ...(filterSavedOnly ? [`❤️${t('savedOnlyFilter')}`] : []),
+    ...(filterMinLikes > 0 ? [`👍${filterMinLikes}以上`] : []),
+    ...(isViewModePrioritized ? selectedSeasonalTagLabels.map((st) => `🌿${st}`) : []),
+  ];
+
+  const filterButtonDisplayText = isAllModesSelected
+    ? `🎛️ ${t('filterBtn')}`
+    : `${t('selectedModesLabel')}: ${selectedModeLabels.join(', ')}`;
+
+  if (showStartupSplash) {
+    return (
+      <div
+        onCopy={(e) => e.preventDefault()}
+        onCut={(e) => e.preventDefault()}
+        onContextMenu={(e) => e.preventDefault()}
+        onSelectStart={(e) => e.preventDefault()}
+        style={{
+          background: '#ffffff',
+          width: '100vw',
+          height: '100dvh',
+          position: 'fixed',
+          inset: 0,
+          zIndex: 100040,
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: '20px',
+          userSelect: 'none',
+          WebkitUserSelect: 'none',
+          MozUserSelect: 'none',
+          msUserSelect: 'none',
+          WebkitTouchCallout: 'none',
+        }}
+      >
+        <div
+          aria-hidden="true"
+          style={{
+            fontFamily: 'Georgia, "Times New Roman", "Hiragino Mincho ProN", "Yu Mincho", serif',
+            fontSize: '58px',
+            fontWeight: 900,
+            letterSpacing: '0.18em',
+            color: PIN_BLUE_COLOR,
+            lineHeight: 1,
+            textShadow: '0 2px 10px rgba(2, 132, 199, 0.14)',
+            pointerEvents: 'none',
+          }}
+        >
+          WAP
+        </div>
+        <div
+          aria-label="Loading"
+          style={{
+            width: '36px',
+            height: '36px',
+            borderRadius: '50%',
+            border: '4px solid #dbeafe',
+            borderTopColor: PIN_BLUE_COLOR,
+            animation: 'wapStartupSpin 0.85s linear infinite',
+            pointerEvents: 'none',
+          }}
+        />
+        <style>{`@keyframes wapStartupSpin { to { transform: rotate(360deg); } }`}</style>
+      </div>
+    );
+  }
+  return (
+    <>
+      <head>
+        <title>wap</title>
+        <link rel="icon" href="/icon-192.png" />
+        <link rel="apple-touch-icon" href="/icon-192.png" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+        <meta name="apple-mobile-web-app-capable" content="yes" />
+        <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+        <meta name="apple-mobile-web-app-title" content="wap" />
+        <meta name="theme-color" content={currentBackgroundColor} />
+        <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" async></script>
+      </head>
+
+      <div
+        onContextMenu={(e) => e.preventDefault()}
+        style={{
+          background: currentBackgroundColor,
+          color: '#0f172a',
+          height: '100dvh',
+          maxHeight: '100dvh',
+          width: '100vw',
+          maxWidth: '100vw',
+          display: 'flex',
+          flexDirection: 'column',
+          overflow: 'hidden',
+          position: 'fixed',
+          inset: 0,
+          fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+          userSelect: 'none',
+          WebkitUserSelect: 'none',
+          WebkitTouchCallout: 'none',
+          touchAction: currentTab === 'map' ? 'auto' : 'pan-y',
+          paddingTop: 'env(safe-area-inset-top, 0px)',
+        }}
+      >
+        <style>{`
+          .wap-timeline-no-scrollbar {
+            scrollbar-width: none !important;
+            -ms-overflow-style: none !important;
+          }
+          .wap-timeline-no-scrollbar::-webkit-scrollbar {
+            display: none !important;
+            width: 0 !important;
+            height: 0 !important;
+          }
+          @keyframes wapHeartPop {
+            0% { transform: scale(0.75); }
+            45% { transform: scale(1.38); }
+            75% { transform: scale(0.92); }
+            100% { transform: scale(1); }
+          }
+          .wap-heart-anim {
+            animation: wapHeartPop 0.48s cubic-bezier(0.22, 1.4, 0.36, 1);
+            display: inline-block;
+          }
+        `}</style>
+
+        <input type="file" ref={profileAvatarInputRef} accept="image/*" onChange={handleAvatarFileSelect} style={{ display: 'none' }} />
         <input type="file" ref={onboardingAvatarInputRef} accept="image/*" onChange={handleAvatarFileSelect} style={{ display: 'none' }} />
         <input type="file" ref={photoOnlyInputRef} accept="image/*" multiple onChange={handlePhotoSelect} style={{ display: 'none' }} />
         <input type="file" ref={videoOnlyInputRef} accept="video/*" multiple onChange={handlePhotoSelect} style={{ display: 'none' }} />
@@ -5767,7 +7198,6 @@ export default function WapApp() {
 
           {currentTab === 'timeline' && (
             <div className="scrollable-content wap-timeline-no-scrollbar" style={{ flex: 1, overflowY: isAnyTimelineCommentOpen ? 'hidden' : 'auto', background: '#0f172a', display: 'flex', flexDirection: 'column', scrollSnapType: isAnyTimelineCommentOpen ? 'none' : 'y mandatory', height: '100%', WebkitOverflowScrolling: 'touch', touchAction: isAnyTimelineCommentOpen ? 'none' : 'pan-y', paddingBottom: 'calc(104px + env(safe-area-inset-bottom, 0px))', boxSizing: 'border-box' }}>
-              {/* タイムライン上部固定の検索バー（z-indexを高めに確保して投稿者情報と重ならないようにする） */}
               <div style={{ position: 'sticky', top: 0, zIndex: 520, height: '58px', padding: '10px 16px', background: 'rgba(15,23,42,0.96)', backdropFilter: 'blur(10px)', borderBottom: '1px solid rgba(255,255,255,0.08)', display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0, boxSizing: 'border-box' }}>
                 <input
                   type="text"
@@ -5798,7 +7228,6 @@ export default function WapApp() {
                       }}
                       style={{ width: '100%', height: 'calc(100dvh - 106px - env(safe-area-inset-top, 0px))', scrollSnapAlign: 'start', scrollSnapStop: 'always', position: 'relative', display: 'flex', flexDirection: 'column', background: '#0f172a', overflow: 'hidden', cursor: 'pointer', flexShrink: 0, touchAction: isCommentsOpen ? 'none' : 'pan-y' }}
                     >
-                      {/* 投稿者アイコン・ユーザーネーム（検索バーの下に十分な余白を持って配置・フルスクリーンボタンなし） */}
                       <div
                         onClick={(e) => e.stopPropagation()}
                         style={{
@@ -5867,7 +7296,6 @@ export default function WapApp() {
                         <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(to top, rgba(0,0,0,0.92) 0%, transparent 55%, rgba(0,0,0,0.2) 100%)', pointerEvents: 'none' }}></div>
                       </div>
 
-                      {/* 下部メニューバーの高さに合わせてキャプション・いいね/コメント位置を引き上げ */}
                       <div style={{ position: 'absolute', bottom: 'calc(136px + env(safe-area-inset-bottom, 0px))', left: '14px', right: '76px', color: '#fff', pointerEvents: 'auto', touchAction: 'manipulation' }} onClick={(e) => e.stopPropagation()}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px', flexWrap: 'wrap' }}>
                           <div>
@@ -5909,7 +7337,7 @@ export default function WapApp() {
                           onClick={() => handleToggleLike(spot.id)}
                           style={{ background: 'transparent', border: 'none', color: '#fff', fontSize: '26px', cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px', touchAction: 'manipulation' }}
                         >
-                          <span className={isPopping ? 'wap-heart-anim' : 'wap-heart-anim'}>{isLiked ? '❤️' : '🤍'}</span>
+                          <span className={isPopping ? 'wap-heart-anim' : ''}>{isLiked ? '❤️' : '🤍'}</span>
                           <span style={{ fontSize: '11px', fontWeight: 'bold' }}>{spot.savedCount}</span>
                         </button>
 
@@ -5929,7 +7357,6 @@ export default function WapApp() {
             </div>
           )}
 
-          {/* ランキングタブ（部門別タブ切り替え・TOP 100・住所表示） */}
           {currentTab === 'ranking' && (
             <div className="scrollable-content" style={{ flex: 1, overflowY: 'auto', padding: '14px 16px', paddingBottom: 'calc(104px + env(safe-area-inset-bottom, 0px))', background: '#ffffff', touchAction: 'pan-y', boxSizing: 'border-box' }}>
               <h2 style={{ fontSize: '16px', fontWeight: 'bold', margin: '0 0 10px 0' }}>🏆 {t('ranking')} (TOP 100)</h2>
@@ -6424,7 +7851,6 @@ export default function WapApp() {
           )}
         </div>
 
-        {/* 下のメニュー選択バー：ホーム画面へ戻るスワイプ操作（最下端）に当たらない高さに調整 */}
         {!isOnboarding && !isMultiPostsModalOpen && !isModeSelectScreenOpen && !isKeyboardOpen && pendingUploads.length === 0 && !selectedSpot && (
           <nav style={{ position: 'fixed', bottom: 'calc(14px + env(safe-area-inset-bottom, 0px))', left: '16px', right: '16px', maxWidth: '420px', margin: '0 auto', height: '52px', background: 'rgba(255, 255, 255, 0.98)', backdropFilter: 'blur(12px)', border: '1px solid #cbd5e1', borderRadius: '26px', boxShadow: '0 6px 24px rgba(0, 0, 0, 0.2)', display: 'flex', justifyContent: 'space-around', alignItems: 'center', zIndex: 950, boxSizing: 'border-box', padding: '0 8px', touchAction: 'manipulation' }}>
             <button type="button" onClick={() => { setSelectedSpot(null); setCurrentTab('map'); }} style={{ background: 'transparent', border: 'none', cursor: 'pointer', fontSize: '11px', fontWeight: currentTab === 'map' ? '900' : 'normal', color: currentTab === 'map' ? themeAccent : '#64748b', padding: '4px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1px', flex: 1, touchAction: 'manipulation' }}>
@@ -6444,12 +7870,7 @@ export default function WapApp() {
             </button>
           </nav>
         )}
-
-      </div>
-    </>
-  );
-}
-{/* タイムラインのインラインコメントシート */}
+        {/* タイムラインのインラインコメントシート */}
         {currentTab === 'timeline' && timelineSpots.map((spot) => {
           const isCommentsOpen = openCommentsForSpot[spot.id] || false;
           if (!isCommentsOpen) return null;
@@ -9664,3 +11085,8 @@ export default function WapApp() {
             </div>
           </div>
         )}
+
+      </div>
+    </>
+  );
+}
