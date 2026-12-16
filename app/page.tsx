@@ -1230,9 +1230,7 @@ function computePriorityScore(
 
   return seasonBoost + likesScore + recencyScore;
 }
-**【パート 3/4】** をお送りします。【パート 2/4】の直後にそのまま貼り付けてください。終わったら「次」と送ってください！
 
-```tsx
 const MAJOR_COUNTRY_LABEL_CODES = [
   'RU', 'CA', 'US', 'CN', 'BR', 'AU', 'IN', 'AR', 'KZ', 'DZ',
   'MX', 'ID', 'LY', 'IR', 'MN', 'PE', 'SA', 'SD', 'CD', 'ZA',
