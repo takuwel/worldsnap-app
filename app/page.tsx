@@ -6387,9 +6387,6 @@ export default function WapApp() {
       }, 150);
     }
   };
-  ラストの **【改善コード 5/5（後半：残りロジック＋全画面JSX・全モーダル群）】** をお送りします。前のターンの末尾の直後からそのまま貼り付けてください。これで完成コード一式がつながります！
-
-```tsx
   const openReportModalForSpot = (spot: Spot) => {
     setReportTargetInfo({
       spotId: spot.id,
