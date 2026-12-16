@@ -2933,9 +2933,7 @@ const LeafletMapComponent = ({
     </div>
   );
 };
-ラストの **【後半 3/3（完結：WapApp全体＋friends取得最適化・下部メニューバー位置調整）】** をお送りします。【中盤 2/3】の直後にそのまま貼り付けてください。
 
-```tsx
 export default function WapApp() {
   const [isClient, setIsClient] = useState<boolean>(false);
   const [isMapReady, setIsMapReady] = useState<boolean>(false);
