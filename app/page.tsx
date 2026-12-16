@@ -243,6 +243,66 @@ function hasRealMediaOrValidSpot(spot: Spot): boolean {
   return true;
 }
 
+function isBase64DataUrl(url?: string): boolean {
+  if (!url) return false;
+  const u = url.trim().toLowerCase();
+  return u.startsWith('data:image/jpeg') || u.startsWith('data:image/png') || u.startsWith('data:image/webp') || u.startsWith('data:image/gif') || u.startsWith('data:video/');
+}
+
+function stripBase64FromUrl(url: string | undefined, fallbackLabel: string, isVideo = false): string {
+  if (!url || !url.trim()) return createCustomSpotPlaceholder(fallbackLabel, isVideo);
+  if (isBase64DataUrl(url) || isBlobUrl(url) || url.length > 2048) {
+    return createCustomSpotPlaceholder(fallbackLabel, isVideo);
+  }
+  return url;
+}
+
+function sanitizeSpotsForLocalStorage(spotList: Spot[]): Spot[] {
+  return spotList
+    .filter((sp) => hasRealMediaOrValidSpot(sp))
+    .slice(0, 400)
+    .map((sp) => {
+      const label = sp.title || sp.cityName || 'WAP';
+      const isVid = sp.fileType === 'video';
+      const cleanFileUrl = stripBase64FromUrl(sp.fileUrl, label, isVid);
+      const cleanThumbUrl = stripBase64FromUrl(sp.thumbUrl, label, isVid);
+      const cleanMediaList = Array.isArray(sp.mediaList)
+        ? sp.mediaList.map((m) => {
+            const mVid = m.fileType === 'video';
+            return {
+              ...m,
+              fileUrl: stripBase64FromUrl(m.fileUrl, m.title || label, mVid),
+              thumbUrl: stripBase64FromUrl(m.thumbUrl, m.title || label, mVid),
+            };
+          })
+        : undefined;
+      return {
+        ...sp,
+        userAvatar: isBase64DataUrl(sp.userAvatar) ? '' : (sp.userAvatar || ''),
+        fileUrl: cleanFileUrl,
+        thumbUrl: cleanThumbUrl,
+        mediaList: cleanMediaList,
+      };
+    });
+}
+
+function saveSpotsSafelyToLocalStorage(spotList: Spot[]) {
+  if (typeof window === 'undefined') return;
+  try {
+    const sanitized = sanitizeSpotsForLocalStorage(spotList);
+    if (sanitized.length === 0) {
+      localStorage.removeItem('wap_local_spots_v13');
+      return;
+    }
+    localStorage.setItem('wap_local_spots_v13', JSON.stringify(sanitized));
+  } catch {
+    try {
+      const minimal = sanitizeSpotsForLocalStorage(spotList).slice(0, 120);
+      localStorage.setItem('wap_local_spots_v13', JSON.stringify(minimal));
+    } catch {}
+  }
+}
+
 export const IOS_INFO_PLIST_DESCRIPTIONS = {
   NSLocationWhenInUseUsageDescription:
     '周辺の旅のスポットを検索・表示し、現在地を中心にマップを表示するために位置情報を利用します',
@@ -583,7 +643,6 @@ function resolveMediaSrc(
   if (secondary && secondary.trim() !== '') return secondary.trim();
   return createCustomSpotPlaceholder(fallbackLabel, isVideo);
 }
-
 const MYMEMORY_LANG_MAP: Record<string, string> = {
   ja: 'ja-JP',
   en: 'en-US',
@@ -1231,6 +1290,7 @@ function computePriorityScore(
 
   return seasonBoost + likesScore + recencyScore;
 }
+
 const MAJOR_COUNTRY_LABEL_CODES = [
   'RU', 'CA', 'US', 'CN', 'BR', 'AU', 'IN', 'AR', 'KZ', 'DZ',
   'MX', 'ID', 'LY', 'IR', 'MN', 'PE', 'SA', 'SD', 'CD', 'ZA',
@@ -2932,9 +2992,7 @@ const LeafletMapComponent = ({
       />
     </div>
   );
-};
-
-export default function WapApp() {
+};export default function WapApp() {
   const [isClient, setIsClient] = useState<boolean>(false);
   const [isMapReady, setIsMapReady] = useState<boolean>(false);
   const [isOnboarding, setIsOnboarding] = useState<boolean>(true);
@@ -3174,14 +3232,15 @@ export default function WapApp() {
       try {
         const hasCompletedOnboarding = Boolean(localStorage.getItem('wap_onboarded_v1'));
         if (!hasCompletedOnboarding) {
-          localStorage.setItem('wap_local_spots_v13', JSON.stringify(INITIAL_SPOTS));
+          saveSpotsSafelyToLocalStorage(INITIAL_SPOTS);
           return INITIAL_SPOTS;
         }
         const saved = localStorage.getItem('wap_local_spots_v13');
         if (saved) {
           const parsed = JSON.parse(saved);
           if (Array.isArray(parsed) && parsed.length > 0) {
-            return parsed.filter((sp: Spot) => hasRealMediaOrValidSpot(sp));
+            const cleaned = sanitizeSpotsForLocalStorage(parsed);
+            if (cleaned.length > 0) return cleaned;
           }
         }
       } catch {}
@@ -3256,6 +3315,8 @@ export default function WapApp() {
   const profileAvatarInputRef = useRef<HTMLInputElement>(null);
   const onboardingAvatarInputRef = useRef<HTMLInputElement>(null);
   const mediaAllInputRef = useRef<HTMLInputElement>(null);
+  const viewportFetchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastFetchedAreaKeyRef = useRef<string>('');
 
   const isBusyLoading =
     !isOnboarding &&
@@ -3897,12 +3958,12 @@ export default function WapApp() {
         un: savedUserName || userName,
         nn: nickname,
         ub: userBio,
-        ua: userAvatar,
+        ua: isBase64DataUrl(userAvatar) ? '' : userAvatar,
         ul: userLangCode,
         uc: userCountry,
         mt: mapTheme,
       },
-      s: spots,
+      s: sanitizeSpotsForLocalStorage(spots),
       f: friendsList,
       l: likedSpotIds,
       b: blockedUsers,
@@ -3963,6 +4024,8 @@ export default function WapApp() {
     const trimmedNick = (nick || '').trim() || trimmedUName;
     if (!trimmedUName && !trimmedNick) return false;
 
+    const safeAvatar = isBase64DataUrl(uAvatar) ? '' : (uAvatar || '');
+
     const basicPayload = {
       id: `self_${uid}`,
       owner_user_id: uid,
@@ -3971,7 +4034,7 @@ export default function WapApp() {
       friend_user_id: uid,
       friend_name: trimmedNick || trimmedUName,
       friend_code: fCode,
-      friend_avatar: uAvatar || '',
+      friend_avatar: safeAvatar,
       friend_bio: uBio || '',
       posts_count: 0,
       status: 'accepted',
@@ -4251,9 +4314,9 @@ export default function WapApp() {
 
       const restoredSpots = Array.isArray(parsed.s) ? parsed.s : parsed.spots;
       if (Array.isArray(restoredSpots) && restoredSpots.length > 0) {
-        const cleanSpots = restoredSpots.filter((sp: Spot) => hasRealMediaOrValidSpot(sp));
+        const cleanSpots = sanitizeSpotsForLocalStorage(restoredSpots);
         setSpots(cleanSpots);
-        localStorage.setItem('wap_local_spots_v13', JSON.stringify(cleanSpots));
+        saveSpotsSafelyToLocalStorage(cleanSpots);
         if (supabase) {
           for (const sp of cleanSpots) {
             try {
@@ -4434,7 +4497,7 @@ export default function WapApp() {
           friend_user_id: currentUserId,
           friend_name: effectiveNick,
           friend_code: myFriendCode,
-          friend_avatar: userAvatar || '',
+          friend_avatar: isBase64DataUrl(userAvatar) ? '' : (userAvatar || ''),
           friend_bio: userBio || '',
           posts_count: mySpots.length,
           status: 'pending_received',
@@ -4495,7 +4558,19 @@ export default function WapApp() {
     if (!supabase) return Array.from(ids);
 
     try {
-      const { data, error } = await supabase.from('friends').select('*').limit(500);
+      const filters: string[] = [];
+      if (currentUserId) {
+        filters.push(`owner_user_id.eq.${currentUserId}`);
+        filters.push(`friend_user_id.eq.${currentUserId}`);
+      }
+      if (normMyCode) {
+        filters.push(`owner_friend_code.eq.${normMyCode}`);
+        filters.push(`friend_code.eq.${normMyCode}`);
+      }
+      const queryBuilder = supabase.from('friends').select('*');
+      const { data, error } = filters.length > 0
+        ? await queryBuilder.or(filters.join(',')).limit(200)
+        : await queryBuilder.limit(200);
       if (!error && Array.isArray(data)) {
         data.forEach((row: any) => {
           const rowId = String(row.id || '');
@@ -4713,7 +4788,46 @@ export default function WapApp() {
     setCalendarMonth(targetDate.getMonth() + 1);
   };
 
-  const fetchSpots = async (forceReplaceFromCloud = false): Promise<boolean> => {
+  const mapSupabaseRowToSpot = (d: any): Spot => {
+    const firstM = Array.isArray(d.media_list) && d.media_list.length > 0 ? d.media_list[0] : undefined;
+    const inferredExif = Boolean(firstM?.isExifLocation);
+    return {
+      id: d.id,
+      userId: d.user_id,
+      userName: d.user_name,
+      userAvatar: d.user_avatar,
+      isOfficial: d.is_official,
+      isFeatured: d.is_featured,
+      isFirstExplorer: d.is_first_explorer,
+      viewsCount: d.views_count || 0,
+      savedCount: d.saved_count || 0,
+      title: d.title,
+      description: d.description || '',
+      fileName: d.file_name || 'image.jpg',
+      fileUrl: d.file_url,
+      thumbUrl: d.thumb_url || d.file_url,
+      fileType: d.file_type || 'image',
+      mediaList: d.media_list || [{ fileUrl: d.file_url, thumbUrl: d.thumb_url || d.file_url, fileType: d.file_type || 'image', fileName: d.file_name || 'image.jpg', createdAt: d.created_at ? formatZeroPaddedDate(new Date(d.created_at)) : formatZeroPaddedDate(new Date()), isExifLocation: inferredExif }],
+      lat: Number(d.lat),
+      lon: Number(d.lon),
+      countryCode: d.country_code || 'JP',
+      cityName: d.city_name || '',
+      address: d.city_name || '',
+      isExifLocation: inferredExif,
+      category: d.category || 'view',
+      scopes: d.scopes || ['world', 'friends', 'my'],
+      hasParking: d.has_parking || false,
+      isPetFriendly: d.is_pet_friendly || false,
+      tags: d.tags || extractHashtags(d.description || ''),
+      seasonalTags: d.seasonal_tags || [],
+      season: d.season || undefined,
+      comments: d.comments || [],
+      reportCount: d.report_count || 0,
+      createdAt: d.created_at ? formatZeroPaddedDate(new Date(d.created_at)) : formatZeroPaddedDate(new Date()),
+    };
+  };
+
+  const fetchSpots = async (forceReplaceFromCloud = false, areaCenter?: [number, number], areaZoom?: number): Promise<boolean> => {
     if (!supabase) return false;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       setIsOffline(true);
@@ -4723,62 +4837,67 @@ export default function WapApp() {
     try {
       await flushPendingSpotsQueue();
       await flushPendingReportsQueue();
-      const fetchPromise = supabase
+
+      const targetLat = areaCenter ? areaCenter[0] : currentMapCenter[0];
+      const targetLon = areaCenter ? areaCenter[1] : currentMapCenter[1];
+      const targetZ = areaZoom ?? currentMapZoom;
+      const latSpan = targetZ <= 4 ? 45 : targetZ <= 6 ? 18 : targetZ <= 9 ? 6 : 2.5;
+      const lonSpan = targetZ <= 4 ? 65 : targetZ <= 6 ? 24 : targetZ <= 9 ? 8 : 3.2;
+
+      const latestPromise = supabase
         .from('spots')
         .select('*')
         .order('created_at', { ascending: false })
-        .limit(150);
-      const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 6000));
-      const res: any = await Promise.race([fetchPromise, timeoutPromise]);
+        .limit(300);
 
-      if (res && !res.error && Array.isArray(res.data)) {
+      const popularPromise = supabase
+        .from('spots')
+        .select('*')
+        .order('saved_count', { ascending: false })
+        .limit(200);
+
+      const areaPromise = supabase
+        .from('spots')
+        .select('*')
+        .gte('lat', targetLat - latSpan)
+        .lte('lat', targetLat + latSpan)
+        .gte('lon', targetLon - lonSpan)
+        .lte('lon', targetLon + lonSpan)
+        .order('saved_count', { ascending: false })
+        .limit(250);
+
+      const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 7000));
+      const [latestRes, popularRes, areaRes]: any = await Promise.race([
+        Promise.all([latestPromise, popularPromise, areaPromise]),
+        timeoutPromise,
+      ]);
+
+      const combinedRawRows: any[] = [];
+      const seenRowIds = new Set<string>();
+      [latestRes, popularRes, areaRes].forEach((r) => {
+        if (r && !r.error && Array.isArray(r.data)) {
+          r.data.forEach((row: any) => {
+            if (row && row.id && !seenRowIds.has(row.id)) {
+              seenRowIds.add(row.id);
+              combinedRawRows.push(row);
+            }
+          });
+        }
+      });
+
+      const hasAnySuccess = (latestRes && !latestRes.error) || (popularRes && !popularRes.error) || (areaRes && !areaRes.error);
+
+      if (hasAnySuccess) {
         setIsOffline(false);
         setNetworkErrorNotice(null);
-        const dbSpots: Spot[] = res.data
+        const dbSpots: Spot[] = combinedRawRows
           .filter(
             (d: any) =>
               !deletedSpotIds.includes(d.id) &&
               !deletedUserIds.includes(d.user_id) &&
               (d.report_count || 0) < AUTO_HIDE_REPORT_THRESHOLD
           )
-          .map((d: any) => {
-            const firstM = Array.isArray(d.media_list) && d.media_list.length > 0 ? d.media_list[0] : undefined;
-            const inferredExif = Boolean(firstM?.isExifLocation);
-            return {
-              id: d.id,
-              userId: d.user_id,
-              userName: d.user_name,
-              userAvatar: d.user_avatar,
-              isOfficial: d.is_official,
-              isFeatured: d.is_featured,
-              isFirstExplorer: d.is_first_explorer,
-              viewsCount: d.views_count || 0,
-              savedCount: d.saved_count || 0,
-              title: d.title,
-              description: d.description || '',
-              fileName: d.file_name || 'image.jpg',
-              fileUrl: d.file_url,
-              thumbUrl: d.thumb_url || d.file_url,
-              fileType: d.file_type || 'image',
-              mediaList: d.media_list || [{ fileUrl: d.file_url, thumbUrl: d.thumb_url || d.file_url, fileType: d.file_type || 'image', fileName: d.file_name || 'image.jpg', createdAt: d.created_at ? formatZeroPaddedDate(new Date(d.created_at)) : formatZeroPaddedDate(new Date()), isExifLocation: inferredExif }],
-              lat: Number(d.lat),
-              lon: Number(d.lon),
-              countryCode: d.country_code || 'JP',
-              cityName: d.city_name || '',
-              address: d.city_name || '',
-              isExifLocation: inferredExif,
-              category: d.category || 'view',
-              scopes: d.scopes || ['world', 'friends', 'my'],
-              hasParking: d.has_parking || false,
-              isPetFriendly: d.is_pet_friendly || false,
-              tags: d.tags || extractHashtags(d.description || ''),
-              seasonalTags: d.seasonal_tags || [],
-              season: d.season || undefined,
-              comments: d.comments || [],
-              reportCount: d.report_count || 0,
-              createdAt: d.created_at ? formatZeroPaddedDate(new Date(d.created_at)) : formatZeroPaddedDate(new Date()),
-            };
-          })
+          .map(mapSupabaseRowToSpot)
           .filter((sp: Spot) => hasRealMediaOrValidSpot(sp));
 
         setSpots((prev) => {
@@ -4791,9 +4910,7 @@ export default function WapApp() {
                 !deletedSpotIds.includes(s.id)
             );
             const merged = [...localOnlySpots, ...dbSpots];
-            try {
-              localStorage.setItem('wap_local_spots_v13', JSON.stringify(merged));
-            } catch {}
+            saveSpotsSafelyToLocalStorage(merged);
             return merged;
           }
 
@@ -4813,9 +4930,7 @@ export default function WapApp() {
             });
           });
           const merged = Array.from(map.values());
-          try {
-            localStorage.setItem('wap_local_spots_v13', JSON.stringify(merged));
-          } catch {}
+          saveSpotsSafelyToLocalStorage(merged);
           return merged;
         });
         return true;
@@ -4833,11 +4948,69 @@ export default function WapApp() {
     }
   };
 
+  const fetchSpotsInViewport = useCallback(async (centerCoords: [number, number], zoomLevel: number) => {
+    if (!supabase || isOnboarding) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    const areaKey = `${Math.round(centerCoords[0] * 2) / 2}_${Math.round(centerCoords[1] * 2) / 2}_${Math.round(zoomLevel)}`;
+    if (lastFetchedAreaKeyRef.current === areaKey) return;
+    lastFetchedAreaKeyRef.current = areaKey;
+
+    const latSpan = zoomLevel <= 4 ? 45 : zoomLevel <= 6 ? 18 : zoomLevel <= 9 ? 6 : 2.5;
+    const lonSpan = zoomLevel <= 4 ? 65 : zoomLevel <= 6 ? 24 : zoomLevel <= 9 ? 8 : 3.2;
+
+    try {
+      const { data, error } = await supabase
+        .from('spots')
+        .select('*')
+        .gte('lat', centerCoords[0] - latSpan)
+        .lte('lat', centerCoords[0] + latSpan)
+        .gte('lon', centerCoords[1] - lonSpan)
+        .lte('lon', centerCoords[1] + lonSpan)
+        .order('saved_count', { ascending: false })
+        .limit(250);
+
+      if (!error && Array.isArray(data) && data.length > 0) {
+        const areaSpots = data
+          .filter(
+            (d: any) =>
+              !deletedSpotIds.includes(d.id) &&
+              !deletedUserIds.includes(d.user_id) &&
+              (d.report_count || 0) < AUTO_HIDE_REPORT_THRESHOLD
+          )
+          .map(mapSupabaseRowToSpot)
+          .filter((sp: Spot) => hasRealMediaOrValidSpot(sp));
+
+        if (areaSpots.length > 0) {
+          setSpots((prev) => {
+            const map = new Map<string, Spot>();
+            prev.forEach((s) => {
+              if (hasRealMediaOrValidSpot(s) && !deletedSpotIds.includes(s.id) && !deletedUserIds.includes(s.userId)) {
+                map.set(s.id, s);
+              }
+            });
+            areaSpots.forEach((s) => {
+              const existing = map.get(s.id);
+              map.set(s.id, {
+                ...s,
+                address: existing?.address || s.address || s.cityName,
+                isExifLocation: existing?.isExifLocation ?? s.isExifLocation,
+              });
+            });
+            const merged = Array.from(map.values());
+            saveSpotsSafelyToLocalStorage(merged);
+            return merged;
+          });
+        }
+      }
+    } catch {}
+  }, [isOnboarding, deletedSpotIds, deletedUserIds]);
+
   const handleHeaderLatestReload = async () => {
     if (isRefreshingLatest) return;
     setIsRefreshingLatest(true);
     try {
-      const synced = await fetchSpots(true);
+      lastFetchedAreaKeyRef.current = '';
+      const synced = await fetchSpots(true, currentMapCenter, currentMapZoom);
       await fetchFriendsFromSupabase(currentUserId, myFriendCode, true);
       if (synced) {
         showToast('🔄 最新の投稿・フレンド情報に更新しました');
@@ -4901,7 +5074,8 @@ export default function WapApp() {
     setIsRetryingNetwork(true);
     const onlineNow = typeof navigator === 'undefined' ? true : navigator.onLine;
     setIsOffline(!onlineNow);
-    await fetchSpots(true);
+    lastFetchedAreaKeyRef.current = '';
+    await fetchSpots(true, currentMapCenter, currentMapZoom);
     await fetchFriendsFromSupabase(currentUserId, myFriendCode, true);
     if (mapSearchKeyword.trim() && !mapSearchKeyword.startsWith('#')) {
       try {
@@ -4925,6 +5099,12 @@ export default function WapApp() {
     setCurrentMapZoom(zoom);
     setTargetCenter(null);
     setTargetZoom(null);
+    if (viewportFetchTimerRef.current) {
+      clearTimeout(viewportFetchTimerRef.current);
+    }
+    viewportFetchTimerRef.current = setTimeout(() => {
+      void fetchSpotsInViewport(center, zoom);
+    }, 450);
   };
 
   const toggleCategoryFilter = (cat: ViewCategory) => {
@@ -5063,7 +5243,7 @@ export default function WapApp() {
       setDeletedSpotIds([]);
       setDeletedUserIds([]);
       try {
-        localStorage.setItem('wap_local_spots_v13', JSON.stringify(cleanInitial));
+        saveSpotsSafelyToLocalStorage(cleanInitial);
         localStorage.removeItem('wap_liked_spot_ids_v1');
         localStorage.removeItem('wap_friends_v13');
         localStorage.removeItem('wap_notifications_list_v1');
@@ -5302,9 +5482,7 @@ export default function WapApp() {
 
       const freshInitial = INITIAL_SPOTS.map((s) => ({ ...s, savedCount: 430, viewsCount: 1250 }));
       setSpots(freshInitial);
-      try {
-        localStorage.setItem('wap_local_spots_v13', JSON.stringify(freshInitial));
-      } catch {}
+      saveSpotsSafelyToLocalStorage(freshInitial);
 
       localStorage.removeItem('wap_pending_spots_queue_v1');
       localStorage.removeItem('wap_pending_reports_queue_v1');
@@ -5644,7 +5822,7 @@ export default function WapApp() {
       userId: currentUserId,
       userName: displayName,
       nickname: displayName,
-      userAvatar: userAvatar || '',
+      userAvatar: isBase64DataUrl(userAvatar) ? '' : (userAvatar || ''),
       text: commentTextFinal,
       replyTo: replyTargetUser || undefined,
       createdAt: formatZeroPaddedDate(new Date()),
@@ -6015,7 +6193,7 @@ export default function WapApp() {
         userName: displayName,
         userHandle: (savedUserName || userName).trim() || undefined,
         userBadge: userRank.title,
-        userAvatar,
+        userAvatar: isBase64DataUrl(userAvatar) ? '' : userAvatar,
         isFirstExplorer,
         viewsCount: 0,
         savedCount: 0,
@@ -6073,19 +6251,27 @@ export default function WapApp() {
       setCalendarYear(postDateObj.getFullYear());
       setCalendarMonth(postDateObj.getMonth() + 1);
     }
-    try {
-      localStorage.setItem('wap_local_spots_v13', JSON.stringify(updatedSpotsList));
-    } catch {}
+    saveSpotsSafelyToLocalStorage(updatedSpotsList);
 
     let isSyncedToCloud = false;
     if (spotToSync) {
-      isSyncedToCloud = await syncSpotToSupabase(spotToSync);
+      const cleanSpotForCloud: Spot = {
+        ...spotToSync,
+        fileUrl: stripBase64FromUrl(spotToSync.fileUrl, spotToSync.title || 'WAP', spotToSync.fileType === 'video'),
+        thumbUrl: stripBase64FromUrl(spotToSync.thumbUrl, spotToSync.title || 'WAP', spotToSync.fileType === 'video'),
+        mediaList: spotToSync.mediaList?.map((m) => ({
+          ...m,
+          fileUrl: stripBase64FromUrl(m.fileUrl, m.title || spotToSync!.title || 'WAP', m.fileType === 'video'),
+          thumbUrl: stripBase64FromUrl(m.thumbUrl, m.title || spotToSync!.title || 'WAP', m.fileType === 'video'),
+        })),
+      };
+      isSyncedToCloud = await syncSpotToSupabase(cleanSpotForCloud);
       if (!isSyncedToCloud && typeof window !== 'undefined') {
         try {
           const rawQ = localStorage.getItem('wap_pending_spots_queue_v1');
           const arr = rawQ ? JSON.parse(rawQ) : [];
-          const filtered = Array.isArray(arr) ? arr.filter((r: any) => r.id !== spotToSync!.id) : [];
-          localStorage.setItem('wap_pending_spots_queue_v1', JSON.stringify([...filtered, spotToSupabaseRow(spotToSync)]));
+          const filtered = Array.isArray(arr) ? arr.filter((r: any) => r.id !== cleanSpotForCloud.id) : [];
+          localStorage.setItem('wap_pending_spots_queue_v1', JSON.stringify([...filtered, spotToSupabaseRow(cleanSpotForCloud)]));
         } catch {}
       }
     }
@@ -6384,6 +6570,7 @@ export default function WapApp() {
       if (warningTimerRef.current) clearTimeout(warningTimerRef.current);
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
       if (timelineLongPressTimerRef.current) clearTimeout(timelineLongPressTimerRef.current);
+      if (viewportFetchTimerRef.current) clearTimeout(viewportFetchTimerRef.current);
     };
   }, []);
 
@@ -6431,9 +6618,7 @@ export default function WapApp() {
 
   useEffect(() => {
     if (spots.length > 0) {
-      try {
-        localStorage.setItem('wap_local_spots_v13', JSON.stringify(spots));
-      } catch {}
+      saveSpotsSafelyToLocalStorage(spots);
     } else if (isClient) {
       try {
         localStorage.removeItem('wap_local_spots_v13');
@@ -6611,7 +6796,7 @@ export default function WapApp() {
 
   useEffect(() => {
     if (isOnboarding) return;
-    fetchSpots();
+    fetchSpots(false, currentMapCenter, currentMapZoom);
   }, [deletedSpotIds, deletedUserIds, isOnboarding]);
 
   useEffect(() => {
@@ -7211,7 +7396,7 @@ export default function WapApp() {
                 onDoubleTap={handleMapDoubleTap}
               />
 
-              <div style={{ position: 'absolute', bottom: 'calc(66px + env(safe-area-inset-bottom, 0px))', right: '16px', zIndex: 550, display: 'flex', flexDirection: 'column', gap: '8px', boxSizing: 'border-box' }}>
+              <div style={{ position: 'absolute', bottom: 'calc(64px + env(safe-area-inset-bottom, 0px) * 0.35)', right: '16px', zIndex: 550, display: 'flex', flexDirection: 'column', gap: '8px', boxSizing: 'border-box' }}>
                 <button
                   type="button"
                   title="現在地へ移動"
@@ -7266,7 +7451,7 @@ export default function WapApp() {
               </div>
             </div>
 
-            <div style={{ position: 'absolute', bottom: 'calc(66px + env(safe-area-inset-bottom, 0px))', left: '16px', zIndex: 550, boxSizing: 'border-box' }}>
+            <div style={{ position: 'absolute', bottom: 'calc(64px + env(safe-area-inset-bottom, 0px) * 0.35)', left: '16px', zIndex: 550, boxSizing: 'border-box' }}>
               <button
                 type="button"
                 onClick={() => mediaAllInputRef.current?.click()}
@@ -7448,7 +7633,7 @@ export default function WapApp() {
                         </div>
                       </div>
 
-                      <div style={{ position: 'absolute', bottom: 'calc(78px + env(safe-area-inset-bottom, 0px))', left: '14px', right: '76px', color: '#fff', pointerEvents: 'auto', touchAction: 'manipulation' }} onClick={(e) => e.stopPropagation()}>
+                      <div style={{ position: 'absolute', bottom: 'calc(76px + env(safe-area-inset-bottom, 0px) * 0.35)', left: '14px', right: '76px', color: '#fff', pointerEvents: 'auto', touchAction: 'manipulation' }} onClick={(e) => e.stopPropagation()}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px', flexWrap: 'wrap' }}>
                           <div>
                             <div style={{ fontSize: '11px', color: '#e0f2fe', fontWeight: 'bold' }}>
@@ -7483,7 +7668,7 @@ export default function WapApp() {
                         )}
                       </div>
 
-                      <div style={{ position: 'absolute', right: '14px', bottom: 'calc(132px + env(safe-area-inset-bottom, 0px))', display: 'flex', flexDirection: 'column', gap: '14px', alignItems: 'center', color: '#fff', pointerEvents: 'auto', touchAction: 'manipulation' }} onClick={(e) => e.stopPropagation()}>
+                      <div style={{ position: 'absolute', right: '14px', bottom: 'calc(130px + env(safe-area-inset-bottom, 0px) * 0.35)', display: 'flex', flexDirection: 'column', gap: '14px', alignItems: 'center', color: '#fff', pointerEvents: 'auto', touchAction: 'manipulation' }} onClick={(e) => e.stopPropagation()}>
                         <button
                           type="button"
                           onClick={() => handleToggleLike(spot.id)}
@@ -8006,7 +8191,7 @@ export default function WapApp() {
         </div>
 
         {!isOnboarding && !isMultiPostsModalOpen && !isModeSelectScreenOpen && !isNotificationsOpen && !isKeyboardOpen && pendingUploads.length === 0 && !selectedSpot && (
-          <nav style={{ position: 'fixed', bottom: 'calc(-4px + env(safe-area-inset-bottom, 0px))', left: '10px', right: '10px', maxWidth: '460px', margin: '0 auto', height: '56px', background: 'rgba(255, 255, 255, 0.98)', backdropFilter: 'blur(12px)', border: '1.5px solid #cbd5e1', borderRadius: '28px', boxShadow: '0 4px 20px rgba(0, 0, 0, 0.18)', display: 'flex', justifyContent: 'space-around', alignItems: 'center', zIndex: 950, boxSizing: 'border-box', padding: '0 8px', touchAction: 'manipulation' }}>
+          <nav style={{ position: 'fixed', bottom: 'calc(2px + env(safe-area-inset-bottom, 0px) * 0.35)', left: '10px', right: '10px', maxWidth: '460px', margin: '0 auto', height: '54px', background: 'rgba(255, 255, 255, 0.98)', backdropFilter: 'blur(12px)', border: '1.5px solid #cbd5e1', borderRadius: '27px', boxShadow: '0 4px 20px rgba(0, 0, 0, 0.18)', display: 'flex', justifyContent: 'space-around', alignItems: 'center', zIndex: 950, boxSizing: 'border-box', padding: '0 8px', touchAction: 'manipulation' }}>
             <button type="button" onClick={() => { setSelectedSpot(null); setCurrentTab('map'); }} style={{ background: 'transparent', border: 'none', cursor: 'pointer', fontSize: '11px', fontWeight: currentTab === 'map' ? '900' : 'bold', color: currentTab === 'map' ? themeAccent : '#64748b', padding: '3px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px', flex: 1, touchAction: 'manipulation' }}>
               <span style={{ fontSize: '20px' }}>🗺️</span><span>{t('map')}</span>
             </button>
