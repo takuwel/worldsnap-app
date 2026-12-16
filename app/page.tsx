@@ -583,6 +583,7 @@ function resolveMediaSrc(
   if (secondary && secondary.trim() !== '') return secondary.trim();
   return createCustomSpotPlaceholder(fallbackLabel, isVideo);
 }
+
 const MYMEMORY_LANG_MAP: Record<string, string> = {
   ja: 'ja-JP',
   en: 'en-US',
@@ -1230,7 +1231,6 @@ function computePriorityScore(
 
   return seasonBoost + likesScore + recencyScore;
 }
-
 const MAJOR_COUNTRY_LABEL_CODES = [
   'RU', 'CA', 'US', 'CN', 'BR', 'AU', 'IN', 'AR', 'KZ', 'DZ',
   'MX', 'ID', 'LY', 'IR', 'MN', 'PE', 'SA', 'SD', 'CD', 'ZA',
@@ -2933,7 +2933,9 @@ const LeafletMapComponent = ({
     </div>
   );
 };
+ラストの **【後半 3/3（完結：WapApp全体＋friends取得最適化・下部メニューバー位置調整）】** をお送りします。【中盤 2/3】の直後にそのまま貼り付けてください。
 
+```tsx
 export default function WapApp() {
   const [isClient, setIsClient] = useState<boolean>(false);
   const [isMapReady, setIsMapReady] = useState<boolean>(false);
@@ -4008,14 +4010,29 @@ export default function WapApp() {
     if (!supabase || !uid) return;
     const normMyCode = normalizeFriendCode(fCode);
     try {
-      const { data: allRows, error: allErr } = await supabase.from('friends').select('*').limit(400);
-      if (allErr) {
-        if (!silentWarning) showWarning(`⚠️ フレンド情報の取得に失敗しました: ${allErr.message}`);
+      const filters: string[] = [
+        `owner_user_id.eq.${uid}`,
+        `friend_user_id.eq.${uid}`,
+      ];
+      if (normMyCode) {
+        filters.push(`owner_friend_code.eq.${normMyCode}`);
+        filters.push(`friend_code.eq.${normMyCode}`);
+      }
+
+      const { data: relatedRows, error: relErr } = await supabase
+        .from('friends')
+        .select('*')
+        .or(filters.join(','))
+        .limit(300);
+
+      if (relErr) {
+        if (!silentWarning) showWarning(`⚠️ フレンド情報の取得に失敗しました: ${relErr.message}`);
         return;
       }
-      if (Array.isArray(allRows)) {
-        const takenNames = new Set<string>();
-        allRows.forEach((row: any) => {
+
+      const takenNames = new Set<string>();
+      if (Array.isArray(relatedRows)) {
+        relatedRows.forEach((row: any) => {
           const rowOwnerId = String(row.owner_user_id || '');
           const rowFriendId = String(row.friend_user_id || '');
           const rowOwnerCode = normalizeFriendCode(String(row.owner_friend_code || ''));
@@ -4034,20 +4051,10 @@ export default function WapApp() {
             }
           }
         });
-        setRemoteTakenUserNames(takenNames);
+      }
+      setRemoteTakenUserNames(takenNames);
 
-        const relatedRows = allRows.filter((row: any) => {
-          const rowOwnerId = String(row.owner_user_id || '');
-          const rowFriendId = String(row.friend_user_id || '');
-          const rowOwnerCode = normalizeFriendCode(String(row.owner_friend_code || ''));
-          const rowFriendCode = normalizeFriendCode(String(row.friend_code || ''));
-          return (
-            rowOwnerId === uid ||
-            rowFriendId === uid ||
-            (normMyCode && (rowOwnerCode === normMyCode || rowFriendCode === normMyCode))
-          );
-        });
-
+      if (Array.isArray(relatedRows)) {
         const mapped: FriendUser[] = [];
         relatedRows.forEach((row: any) => {
           const rowOwnerId = String(row.owner_user_id || '');
