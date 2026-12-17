@@ -499,7 +499,6 @@ function formatDistanceLabel(km: number): string {
   return `${Math.round(km).toLocaleString()}km`;
 }
 
-// すべての投稿・画面で地名が必ず表記されるように統一
 function formatSpotAddressDisplay(
   spot: Partial<Spot> | null | undefined,
   langCode = 'ja',
@@ -1836,7 +1835,6 @@ function buildDictionaryForLang(langCode: string): Record<string, string> {
       saveProfileBtn: '저장',
       close: '닫기',
       anonymousPostLabel: '작성자 이름 숨기기 (익명으로 핀 등록)',
-      anonymousPostDesc: '온にすると投稿者名・ユーザー名・アイコンが非表示になります',
     },
     zh: {
       step1Title: '步骤 1：选择显示语言',
@@ -2337,7 +2335,7 @@ const FlickToggleSwitch = ({
   );
 };
 
-function getLeafletTileConfig(theme: MapThemeType): { url: string; filterCss: string } {
+function getMapTileConfig(theme: MapThemeType): { url: string; filterCss: string } {
   const osmUrl = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
   if (theme === 'dark') {
     return {
@@ -2702,7 +2700,7 @@ const TimelineAutoVideo = ({
   );
 };
 
-const LeafletMapComponent = ({
+const MapLibreMapComponent = ({
   spots,
   center,
   zoom,
@@ -2743,10 +2741,9 @@ const LeafletMapComponent = ({
 }) => {
   const mapRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<any>(null);
-  const tileLayerRef = useRef<any>(null);
-  const labelLayerRef = useRef<any>(null);
-  const markerLayerRef = useRef<any>(null);
-  const leafletLibRef = useRef<any>(null);
+  const markersRef = useRef<any[]>([]);
+  const placeLabelsRef = useRef<any[]>([]);
+  const maplibreLibRef = useRef<any>(null);
   const hqThumbCacheRef = useRef<Record<string, string>>({});
   const onMapReadyRef = useRef(onMapReady);
   const onMoveEndRef = useRef(onMoveEnd);
@@ -2768,18 +2765,18 @@ const LeafletMapComponent = ({
   const [mapTick, setMapTick] = useState<number>(0);
   const [currentZoomForCluster, setCurrentZoomForCluster] = useState<number>(zoom);
   const bgColor = getMapContainerBgColor(theme);
-  const tileConfig = useMemo(() => getLeafletTileConfig(theme), [theme]);
+  const tileConfig = useMemo(() => getMapTileConfig(theme), [theme]);
 
   hqThumbCacheRef.current = hqThumbCache;
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
-    const cssId = 'leaflet-css-cdn';
+    const cssId = 'maplibre-gl-css-cdn';
     if (!document.getElementById(cssId)) {
       const link = document.createElement('link');
       link.id = cssId;
       link.rel = 'stylesheet';
-      link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+      link.href = 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css';
       document.head.appendChild(link);
     }
   }, []);
@@ -2862,46 +2859,45 @@ const LeafletMapComponent = ({
 
     const setupMap = async () => {
       try {
-        const LModule = await import('leaflet');
-        const L = LModule.default || LModule;
+        const mlModule: any = await import('maplibre-gl');
+        const maplibregl = mlModule.default || mlModule;
         if (isCancelled || !mapRef.current || mapInstanceRef.current) return;
 
-        leafletLibRef.current = L;
+        maplibreLibRef.current = maplibregl;
 
-        const map = L.map(mapRef.current, {
-          center: [center[0], center[1]],
-          zoom: zoom,
-          minZoom: 3,
+        const map = new maplibregl.Map({
+          container: mapRef.current,
+          center: [center[1], center[0]],
+          zoom: Math.max(2, Math.min(17, zoom - 1)),
+          minZoom: 2,
           maxZoom: 18,
-          zoomControl: false,
           attributionControl: false,
           doubleClickZoom: false,
-          preferCanvas: true,
-          zoomSnap: 1,
-          wheelPxPerZoomLevel: 90,
+          style: {
+            version: 8,
+            sources: {
+              wapTiles: {
+                type: 'raster',
+                tiles: [tileConfig.url],
+                tileSize: 256,
+              },
+            },
+            layers: [
+              {
+                id: 'wap-raster-layer',
+                type: 'raster',
+                source: 'wapTiles',
+              },
+            ],
+          },
         });
 
         mapInstanceRef.current = map;
 
-        const layer = L.tileLayer(tileConfig.url, {
-          maxZoom: 19,
-          keepBuffer: 4,
-          updateWhenZooming: false,
-          updateWhenIdle: true,
-          updateInterval: 100,
-        }).addTo(map);
-        layer.once('load', () => {
+        map.on('load', () => {
           notifyReadyOnce();
+          setMapTick((v) => v + 1);
         });
-        tileLayerRef.current = layer;
-
-        const labelGroup = L.layerGroup().addTo(map);
-        labelLayerRef.current = labelGroup;
-
-        const markerGroup = L.layerGroup().addTo(map);
-        markerLayerRef.current = markerGroup;
-
-        setMapTick((v) => v + 1);
 
         const syncViewportState = () => {
           if (rafId !== null) return;
@@ -2909,7 +2905,7 @@ const LeafletMapComponent = ({
             rafId = null;
             if (!mapInstanceRef.current || isCancelled) return;
             const c = mapInstanceRef.current.getCenter();
-            const z = mapInstanceRef.current.getZoom();
+            const z = mapInstanceRef.current.getZoom() + 1;
             setCurrentZoomForCluster(z);
             setMapTick((v) => v + 1);
             onMoveEndRef.current([c.lat, c.lng], z);
@@ -2926,15 +2922,15 @@ const LeafletMapComponent = ({
         });
 
         map.on('dblclick', (e: any) => {
-          if (e?.latlng) {
-            onDoubleTapRef.current(e.latlng.lat, e.latlng.lng);
+          if (e?.lngLat) {
+            onDoubleTapRef.current(e.lngLat.lat, e.lngLat.lng);
           }
         });
 
         if (typeof ResizeObserver !== 'undefined' && mapRef.current) {
           resizeObserver = new ResizeObserver(() => {
             if (mapInstanceRef.current) {
-              mapInstanceRef.current.invalidateSize({ debounceMoveend: true });
+              try { mapInstanceRef.current.resize(); } catch {}
             }
           });
           resizeObserver.observe(mapRef.current);
@@ -2942,7 +2938,7 @@ const LeafletMapComponent = ({
 
         setTimeout(() => {
           if (!isCancelled && mapInstanceRef.current) {
-            mapInstanceRef.current.invalidateSize();
+            try { mapInstanceRef.current.resize(); } catch {}
             setMapTick((v) => v + 1);
             notifyReadyOnce();
           }
@@ -2963,58 +2959,67 @@ const LeafletMapComponent = ({
       if (resizeObserver) {
         resizeObserver.disconnect();
       }
+      markersRef.current.forEach((m) => {
+        try { m.remove(); } catch {}
+      });
+      markersRef.current = [];
+      placeLabelsRef.current.forEach((m) => {
+        try { m.remove(); } catch {}
+      });
+      placeLabelsRef.current = [];
       if (mapInstanceRef.current) {
-        mapInstanceRef.current.remove();
+        try { mapInstanceRef.current.remove(); } catch {}
         mapInstanceRef.current = null;
-        tileLayerRef.current = null;
-        labelLayerRef.current = null;
-        markerLayerRef.current = null;
       }
     };
   }, []);
 
   useEffect(() => {
-    const L = leafletLibRef.current;
     const map = mapInstanceRef.current;
-    if (!L || !map) return;
-
-    if (tileLayerRef.current) {
-      tileLayerRef.current.setUrl(tileConfig.url);
-    } else {
-      tileLayerRef.current = L.tileLayer(tileConfig.url, {
-        maxZoom: 19,
-        keepBuffer: 4,
-        updateWhenZooming: false,
-        updateWhenIdle: true,
-        updateInterval: 100,
-      }).addTo(map);
-    }
+    if (!map) return;
+    try {
+      const src = map.getSource('wapTiles');
+      if (src && typeof src.setTiles === 'function') {
+        src.setTiles([tileConfig.url]);
+      }
+    } catch {}
   }, [tileConfig.url]);
 
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map) return;
     setTimeout(() => {
-      map.invalidateSize();
-      setMapTick((v) => v + 1);
+      try {
+        map.resize();
+        setMapTick((v) => v + 1);
+      } catch {}
     }, 60);
   }, [theme, isVisibleTab]);
 
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map || !targetCenter || targetZoom === null) return;
-    map.setView([targetCenter[0], targetCenter[1]], targetZoom, { animate: true, duration: 0.25 });
-    setCurrentZoomForCluster(targetZoom);
+    try {
+      map.flyTo({
+        center: [targetCenter[1], targetCenter[0]],
+        zoom: Math.max(2, Math.min(17, targetZoom - 1)),
+        duration: 280,
+      });
+      setCurrentZoomForCluster(targetZoom);
+    } catch {}
   }, [targetCenter, targetZoom]);
 
   useEffect(() => {
-    const L = leafletLibRef.current;
-    const labelGroup = labelLayerRef.current;
-    if (!L || !labelGroup) return;
+    const maplibregl = maplibreLibRef.current;
+    const map = mapInstanceRef.current;
+    if (!maplibregl || !map) return;
 
-    labelGroup.clearLayers();
+    placeLabelsRef.current.forEach((m) => {
+      try { m.remove(); } catch {}
+    });
+    placeLabelsRef.current = [];
+
     const activeZoom = currentZoomForCluster || 5;
-
     const textColor = theme === 'dark' ? '#f8fafc' : '#0f172a';
     const haloColor = theme === 'dark' ? 'rgba(15,23,42,0.92)' : 'rgba(255,255,255,0.95)';
     const outlineShadow = theme === 'dark'
@@ -3030,15 +3035,18 @@ const LeafletMapComponent = ({
         if (!label || seenLabels.has(label)) return;
         seenLabels.add(label);
 
-        const safeLabel = escapeHtmlAttr(label);
         const fontSizePx = getCountryFontSizePx(code);
-        const icon = L.divIcon({
-          html: `<div style="font-size:${fontSizePx}px;font-weight:900;letter-spacing:0.03em;color:${textColor};text-shadow:${outlineShadow};white-space:nowrap;pointer-events:none;transform:translate(-50%,-50%);">${safeLabel}</div>`,
-          className: 'wap-lang-country-label',
-          iconSize: [0, 0],
-          iconAnchor: [0, 0],
-        });
-        L.marker([c.lat, c.lon], { icon, interactive: false }).addTo(labelGroup);
+        const el = document.createElement('div');
+        el.className = 'wap-lang-country-label';
+        el.style.cssText = `font-size:${fontSizePx}px;font-weight:900;letter-spacing:0.03em;color:${textColor};text-shadow:${outlineShadow};white-space:nowrap;pointer-events:none;`;
+        el.textContent = label;
+
+        try {
+          const marker = new maplibregl.Marker({ element: el, anchor: 'center' })
+            .setLngLat([c.lon, c.lat])
+            .addTo(map);
+          placeLabelsRef.current.push(marker);
+        } catch {}
       });
     }
 
@@ -3049,26 +3057,31 @@ const LeafletMapComponent = ({
         if (!label || seenLabels.has(label)) return;
         seenLabels.add(label);
 
-        const safeLabel = escapeHtmlAttr(label);
         const fontSize = activeZoom >= 9 ? '14px' : '12.5px';
-        const icon = L.divIcon({
-          html: `<div style="font-size:${fontSize};font-weight:900;letter-spacing:0.02em;color:${textColor};background:${haloColor};padding:2px 8px;border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,0.14);white-space:nowrap;pointer-events:none;transform:translate(-50%,-50%);border:1.5px solid rgba(100,116,139,0.35);">${safeLabel}</div>`,
-          className: 'wap-lang-city-label',
-          iconSize: [0, 0],
-          iconAnchor: [0, 0],
-        });
-        L.marker([place.lat, place.lon], { icon, interactive: false }).addTo(labelGroup);
+        const el = document.createElement('div');
+        el.className = 'wap-lang-city-label';
+        el.style.cssText = `font-size:${fontSize};font-weight:900;letter-spacing:0.02em;color:${textColor};background:${haloColor};padding:2px 8px;border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,0.14);white-space:nowrap;pointer-events:none;border:1.5px solid rgba(100,116,139,0.35);`;
+        el.textContent = label;
+
+        try {
+          const marker = new maplibregl.Marker({ element: el, anchor: 'center' })
+            .setLngLat([place.lon, place.lat])
+            .addTo(map);
+          placeLabelsRef.current.push(marker);
+        } catch {}
       });
     }
   }, [userLang, currentZoomForCluster, theme, mapTick]);
 
   useEffect(() => {
-    const L = leafletLibRef.current;
+    const maplibregl = maplibreLibRef.current;
     const map = mapInstanceRef.current;
-    const markerGroup = markerLayerRef.current;
-    if (!L || !markerGroup) return;
+    if (!maplibregl || !map) return;
 
-    markerGroup.clearLayers();
+    markersRef.current.forEach((m) => {
+      try { m.remove(); } catch {}
+    });
+    markersRef.current = [];
 
     const activeZoom = currentZoomForCluster || 5;
     const clusterRadiusDeg =
@@ -3079,23 +3092,26 @@ const LeafletMapComponent = ({
       activeZoom <= 11 ? 0.035 :
       activeZoom <= 13 ? 0.006 : 0.0008;
 
-    let paddedBounds: any = null;
+    let bounds: any = null;
     try {
-      if (map) {
-        const rawBounds = map.getBounds();
-        if (rawBounds && typeof rawBounds.isValid === 'function' && rawBounds.isValid()) {
-          paddedBounds = rawBounds.pad(0.35);
-        }
+      if (typeof map.getBounds === 'function') {
+        bounds = map.getBounds();
       }
     } catch {}
 
-    const candidateSpots = paddedBounds
+    const candidateSpots = bounds
       ? spots.filter((spot) => {
           if (focusedSpotId && spot.id === focusedSpotId) return true;
+          if (!Number.isFinite(spot.lat) || !Number.isFinite(spot.lon)) return false;
+          const sw = bounds.getSouthWest();
+          const ne = bounds.getNorthEast();
+          const latPad = Math.max(0.25, (ne.lat - sw.lat) * 0.35);
+          const lonPad = Math.max(0.25, (ne.lng - sw.lng) * 0.35);
           return (
-            Number.isFinite(spot.lat) &&
-            Number.isFinite(spot.lon) &&
-            paddedBounds.contains([spot.lat, spot.lon])
+            spot.lat >= sw.lat - latPad &&
+            spot.lat <= ne.lat + latPad &&
+            spot.lon >= sw.lng - lonPad &&
+            spot.lon <= ne.lng + lonPad
           );
         })
       : spots;
@@ -3151,84 +3167,55 @@ const LeafletMapComponent = ({
         ? 'transform: scale(0.82); opacity: 0.42;'
         : 'transform: scale(1); opacity: 1;';
 
-      const zIndexOffset = isFocused ? 1700 : isTopThumbnail ? 500 : 250;
-
       const placeNameForTip = formatSpotAddressDisplay(spot, userLang, baseCountryCode);
       const tipLabel = count > 1 ? `${placeNameForTip}（他${count - 1}件）` : `${placeNameForTip}・${spot.title || ''}`;
 
+      const el = document.createElement('div');
+      el.style.cursor = 'pointer';
+      el.style.zIndex = isFocused ? '1700' : isTopThumbnail ? '500' : '250';
+      el.title = tipLabel;
+
       if (!isTopThumbnail) {
-        const dotHtml = `
-<div title="${escapeHtmlAttr(tipLabel)}" style="width:18px;height:18px;display:flex;align-items:center;justify-content:center;cursor:pointer;transition:transform 0.2s ease, opacity 0.2s ease;${scaleStyle}">
+        el.innerHTML = `
+<div style="width:18px;height:18px;display:flex;align-items:center;justify-content:center;transition:transform 0.2s ease, opacity 0.2s ease;${scaleStyle}">
   <div style="width:12px;height:12px;border-radius:50%;background:${PIN_BLUE_COLOR};border:2px solid #ffffff;box-shadow:0 2px 6px rgba(0,0,0,0.32);"></div>
 </div>
 `;
-        const dotIcon = L.divIcon({
-          html: dotHtml,
-          className: 'wap-leaflet-dot-icon',
-          iconSize: [18, 18],
-          iconAnchor: [9, 9],
-        });
-        const dotMarker = L.marker([cl.lat, cl.lon], { icon: dotIcon, zIndexOffset });
-        dotMarker.on('click', (e: any) => {
-          if (e?.originalEvent) L.DomEvent.stopPropagation(e.originalEvent);
-          if (!isFocused) {
-            onFocusSpotRef.current(spot.id);
-            return;
-          }
-          if (count > 1) {
-            onSelectClusterRef.current(groupSpots);
-          } else {
-            onSelectSpotRef.current(spot);
-          }
-        });
-        dotMarker.addTo(markerGroup);
-        return;
-      }
+      } else {
+        const rawUrl = resolveSpotThumbnailSrc(spot);
+        const fallbackSvg = escapeHtmlAttr(createCustomSpotPlaceholder(placeNameForTip || 'WAP', spot.fileType === 'video'));
+        const resolvedSrc = isFocused ? (hqThumbCache[spot.id] || rawUrl) : rawUrl;
+        const imgUrl = escapeHtmlAttr(resolvedSrc);
+        const isViewSeasonMatch = Boolean(
+          currentSeason &&
+          spot.category === 'view' &&
+          spot.season === currentSeason &&
+          isViewModeActive
+        );
 
-      const rawUrl = resolveSpotThumbnailSrc(spot);
-      const fallbackSvg = escapeHtmlAttr(createCustomSpotPlaceholder(placeNameForTip || 'WAP', spot.fileType === 'video'));
-      const resolvedSrc = isFocused
-        ? (hqThumbCache[spot.id] || rawUrl)
-        : rawUrl;
-      const imgUrl = escapeHtmlAttr(resolvedSrc);
-      const safeTitle = escapeHtmlAttr(tipLabel);
-      const isViewSeasonMatch = Boolean(
-        currentSeason &&
-        spot.category === 'view' &&
-        spot.season === currentSeason &&
-        isViewModeActive
-      );
+        const badgeHtml =
+          count > 1
+            ? `<div style="position:absolute;top:-2px;right:-2px;min-width:20px;height:20px;padding:0 4px;border-radius:999px;background:#ef4444;color:#ffffff;border:2px solid #ffffff;font-size:10px;font-weight:900;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,0.3);z-index:3;">+${Math.min(99, count - 1)}</div>`
+            : isViewSeasonMatch
+            ? `<div style="position:absolute;top:-2px;right:-2px;width:18px;height:18px;border-radius:999px;background:#0ea5e9;color:#ffffff;border:1.5px solid #ffffff;font-size:10px;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 5px rgba(0,0,0,0.28);z-index:3;">${SEASON_META[currentSeason!].emoji}</div>`
+            : '';
 
-      const badgeHtml =
-        count > 1
-          ? `<div style="position:absolute;top:-2px;right:-2px;min-width:20px;height:20px;padding:0 4px;border-radius:999px;background:#ef4444;color:#ffffff;border:2px solid #ffffff;font-size:10px;font-weight:900;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,0.3);z-index:3;">+${Math.min(99, count - 1)}</div>`
-          : isViewSeasonMatch
-          ? `<div style="position:absolute;top:-2px;right:-2px;width:18px;height:18px;border-radius:999px;background:#0ea5e9;color:#ffffff;border:1.5px solid #ffffff;font-size:10px;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 5px rgba(0,0,0,0.28);z-index:3;">${SEASON_META[currentSeason!].emoji}</div>`
-          : '';
+        const borderHighlight = isFocused
+          ? 'border:3px solid #f59e0b;box-shadow:0 8px 22px rgba(245,158,11,0.65);'
+          : 'border:2.5px solid #ffffff;box-shadow:0 3px 10px rgba(0,0,0,0.32);';
 
-      const borderHighlight = isFocused
-        ? 'border:3px solid #f59e0b;box-shadow:0 8px 22px rgba(245,158,11,0.65);'
-        : 'border:2.5px solid #ffffff;box-shadow:0 3px 10px rgba(0,0,0,0.32);';
-
-      const html = `
-<div title="${safeTitle}" style="width:46px;height:52px;position:relative;cursor:pointer;transition:transform 0.2s ease, opacity 0.2s ease;transform-origin:bottom center;${scaleStyle}">
+        el.innerHTML = `
+<div style="width:46px;height:52px;position:relative;transition:transform 0.2s ease, opacity 0.2s ease;transform-origin:bottom center;${scaleStyle}">
   <div style="width:38px;height:38px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:#0f172a;${borderHighlight}position:absolute;top:2px;left:4px;overflow:hidden;">
-    <img src="${imgUrl}" alt="" decoding="async" onerror="this.onerror=null;this.src='${fallbackSvg}'" style="width:100%;height:100%;object-fit:cover;transform:rotate(45deg) scale(1.42);display:block;image-rendering:${isFocused ? 'auto' : 'optimizeSpeed'};" />
+    <img src="${imgUrl}" alt="" decoding="async" onerror="this.onerror=null;this.src='${fallbackSvg}'" style="width:100%;height:100%;object-fit:cover;transform:rotate(45deg) scale(1.42);display:block;" />
   </div>
   ${badgeHtml}
 </div>
 `;
+      }
 
-      const icon = L.divIcon({
-        html,
-        className: 'wap-leaflet-pin-icon',
-        iconSize: [46, 52],
-        iconAnchor: [23, 50],
-      });
-
-      const marker = L.marker([cl.lat, cl.lon], { icon, zIndexOffset });
-      marker.on('click', (e: any) => {
-        if (e?.originalEvent) L.DomEvent.stopPropagation(e.originalEvent);
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
         if (!isFocused) {
           onFocusSpotRef.current(spot.id);
           return;
@@ -3239,35 +3226,29 @@ const LeafletMapComponent = ({
           onSelectSpotRef.current(spot);
         }
       });
-      marker.addTo(markerGroup);
+
+      try {
+        const marker = new maplibregl.Marker({
+          element: el,
+          anchor: isTopThumbnail ? 'bottom' : 'center',
+        })
+          .setLngLat([cl.lon, cl.lat])
+          .addTo(map);
+        markersRef.current.push(marker);
+      } catch {}
     });
   }, [spots, hqThumbCache, currentZoomForCluster, mapTick, focusedSpotId, currentSeason, baseCountryCode, isViewModeActive, userLang]);
 
   return (
     <div style={{ width: '100%', height: '100%', position: 'absolute', inset: 0, background: bgColor, touchAction: 'auto' }}>
       <style>{`
-.wap-leaflet-pin-icon,
-.wap-leaflet-dot-icon {
-  background: transparent !important;
-  border: none !important;
-}
-.wap-lang-country-label,
-.wap-lang-city-label {
-  background: transparent !important;
-  border: none !important;
-  z-index: 420 !important;
-}
-.wap-leaflet-tile-pane .leaflet-tile-pane {
+.wap-maplibre-tile-pane .maplibregl-canvas {
   filter: ${tileConfig.filterCss};
-  will-change: transform;
-}
-.wap-leaflet-tile-pane .leaflet-tile {
-  will-change: transform;
 }
 `}</style>
       <div
         ref={mapRef}
-        className="wap-leaflet-tile-pane"
+        className="wap-maplibre-tile-pane"
         style={{ width: '100%', height: '100%', minHeight: '200px', background: bgColor }}
       />
     </div>
@@ -4296,7 +4277,6 @@ export default function WapApp() {
     return false;
   };
 
-  // プロフィール・アイコン変更時、過去の自分の投稿（匿名投稿以外）へ即時反映
   const syncOwnNonAnonymousSpotsProfile = useCallback(
     (nextUserName: string, nextDisplayName: string, nextAvatar: string, nextBadgeTitle: string) => {
       const updatedSpots: Spot[] = [];
@@ -5068,7 +5048,6 @@ export default function WapApp() {
       setSavedUserName(nameValidation.normalizedName);
       setNickname(trimmedNick);
 
-      // 自分の過去投稿（匿名投稿以外）にも即時反映
       syncOwnNonAnonymousSpotsProfile(
         nameValidation.normalizedName,
         trimmedNick,
@@ -5663,7 +5642,6 @@ export default function WapApp() {
           setUserAvatarOffset(draftAvatarOffset);
           setIsAvatarEditorOpen(false);
 
-          // 自分の過去投稿（匿名投稿以外）へ即時反映
           syncOwnNonAnonymousSpotsProfile(
             (savedUserName || userName).trim(),
             nickname.trim() || (savedUserName || userName).trim() || 'traveler',
@@ -7713,7 +7691,7 @@ export default function WapApp() {
             </div>
 
             <div ref={exportRef} style={{ flex: 1, width: '100%', height: '100%', minHeight: '200px', position: 'relative', background: getMapContainerBgColor(mapTheme), boxSizing: 'border-box' }}>
-              <LeafletMapComponent
+              <MapLibreMapComponent
                 spots={filteredSpots}
                 center={currentMapCenter}
                 zoom={currentMapZoom}
