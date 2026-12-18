@@ -2336,23 +2336,22 @@ const FlickToggleSwitch = ({
   );
 };
 
-function getMapTileConfig(theme: MapThemeType): { url: string; filterCss: string } {
-  const osmUrl = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+function getMapTileConfig(theme: MapThemeType): { styleUrl: string; filterCss: string } {
   if (theme === 'dark') {
     return {
-      url: osmUrl,
-      filterCss: 'invert(0.92) hue-rotate(180deg) brightness(0.92) contrast(1.04) saturate(0.75)',
+      styleUrl: 'https://tiles.openfreemap.org/styles/dark',
+      filterCss: 'brightness(0.98) contrast(1.02)',
     };
   }
   if (theme === 'pastel') {
     return {
-      url: osmUrl,
-      filterCss: 'sepia(0.22) saturate(1.15) brightness(1.01) contrast(0.96)',
+      styleUrl: 'https://tiles.openfreemap.org/styles/positron',
+      filterCss: 'sepia(0.15) saturate(1.1) brightness(1.01)',
     };
   }
   return {
-    url: osmUrl,
-    filterCss: 'saturate(0.95) brightness(1.01) contrast(0.95)',
+    styleUrl: 'https://tiles.openfreemap.org/styles/liberty',
+    filterCss: 'none',
   };
 }
 
@@ -2874,23 +2873,7 @@ const MapLibreMapComponent = ({
           maxZoom: 18,
           attributionControl: false,
           doubleClickZoom: false,
-          style: {
-            version: 8,
-            sources: {
-              wapTiles: {
-                type: 'raster',
-                tiles: [tileConfig.url],
-                tileSize: 256,
-              },
-            },
-            layers: [
-              {
-                id: 'wap-raster-layer',
-                type: 'raster',
-                source: 'wapTiles',
-              },
-            ],
-          },
+         style: tileConfig.styleUrl,
         });
 
         mapInstanceRef.current = map;
@@ -2980,12 +2963,17 @@ const MapLibreMapComponent = ({
     const map = mapInstanceRef.current;
     if (!map) return;
     try {
-      const src = map.getSource('wapTiles');
-      if (src && typeof src.setTiles === 'function') {
-        src.setTiles([tileConfig.url]);
-      }
+      map.setStyle(tileConfig.styleUrl);
+      map.once('style.load', () => {
+        try {
+          if (typeof map.setProjection === 'function') {
+            map.setProjection({ type: 'globe' });
+          }
+        } catch {}
+        setMapTick((v) => v + 1);
+      });
     } catch {}
-  }, [tileConfig.url]);
+  }, [tileConfig.styleUrl]);
 
   useEffect(() => {
     const map = mapInstanceRef.current;
