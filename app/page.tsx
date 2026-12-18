@@ -2874,6 +2874,7 @@ const MapLibreMapComponent = ({
           attributionControl: false,
           doubleClickZoom: false,
          style: tileConfig.styleUrl,
+          projection: { type: 'globe' },
         });
 
         mapInstanceRef.current = map;
