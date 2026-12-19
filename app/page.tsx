@@ -2879,11 +2879,16 @@ const MapLibreMapComponent = ({
 
         mapInstanceRef.current = map;
 
-        map.on('load', () => {
-          try { map.resize(); } catch {}
-          notifyReadyOnce();
-          setMapTick((v) => v + 1);
-        });
+       map.on('load', () => {
+        try {
+          if (typeof (map as any).setProjection === 'function') {
+            (map as any).setProjection({ type: 'globe' });
+          }
+          map.resize();
+        } catch {}
+        notifyReadyOnce();
+        setMapTick((v) => v + 1);
+      });
 
         const syncViewportState = () => {
           if (rafId !== null) return;
