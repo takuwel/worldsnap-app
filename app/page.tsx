@@ -262,7 +262,7 @@ function sanitizeSpotsForLocalStorage(spotList: Spot[]): Spot[] {
     .filter((sp) => hasRealMediaOrValidSpot(sp))
     .slice(0, 400)
     .map((sp) => {
-      const label = sp.title || sp.cityName || 'WAP';
+      const label = formatSpotAddressDisplay(sp) || sp.title || 'WAP';
       const isVid = sp.fileType === 'video';
       const cleanFileUrl = stripBase64FromUrl(sp.fileUrl, label, isVid);
       const cleanThumbUrl = stripBase64FromUrl(sp.thumbUrl, label, isVid);
@@ -303,7 +303,7 @@ function saveSpotsSafelyToLocalStorage(spotList: Spot[]) {
   }
 }
 
-export const IOS_INFO_PLIST_DESCRIPTIONS = {
+const IOS_INFO_PLIST_DESCRIPTIONS = {
   NSLocationWhenInUseUsageDescription:
     '周辺の旅のスポットを検索・表示し、現在地を中心にマップを表示するために位置情報を利用します',
   NSCameraUsageDescription:
@@ -312,7 +312,7 @@ export const IOS_INFO_PLIST_DESCRIPTIONS = {
     '旅のスポット投稿やプロフィール設定、QRコード画像読み取りのために写真・動画ライブラリを利用します',
 } as const;
 
-export const REPORT_REASONS = [
+const REPORT_REASONS = [
   { id: 'spam_scam', label: 'スパム・詐欺・外部誘導' },
   { id: 'harassment', label: '暴言・誹謗中傷・嫌がらせ' },
   { id: 'sexual_inappropriate', label: '性的・露骨・不適切な表現' },
@@ -323,7 +323,7 @@ export const REPORT_REASONS = [
 
 export type ReportReasonId = (typeof REPORT_REASONS)[number]['id'];
 
-export const BLOCK_REASONS = [
+const BLOCK_REASONS = [
   { id: 'spam', label: 'スパム・宣伝・外部誘導が多い' },
   { id: 'harassment', label: '不快なコメント・嫌がらせ・暴言' },
   { id: 'inappropriate_content', label: '不適切な写真・動画・投稿内容' },
@@ -499,23 +499,39 @@ function formatDistanceLabel(km: number): string {
   return `${Math.round(km).toLocaleString()}km`;
 }
 
-function formatSpotAddressDisplay(spot: Spot, langCode = 'ja'): string {
-  const rawAddr = (spot.address || spot.cityName || '').trim();
-  const countryInfo = COUNTRIES[spot.countryCode];
+// すべての投稿・画面で地名が必ず表記されるように統一
+function formatSpotAddressDisplay(
+  spot: Partial<Spot> | null | undefined,
+  langCode = 'ja',
+  fallbackCountryCode = 'JP'
+): string {
+  const code = (spot?.countryCode || fallbackCountryCode || 'JP').trim();
+  const countryInfo = COUNTRIES[code] || COUNTRIES.JP;
   const countryLabel = countryInfo
     ? getLocalizedLabelText(countryInfo.names, langCode)
-    : '';
+    : '日本';
 
-  if (rawAddr && !/^-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?$/.test(rawAddr)) {
-    if (countryLabel && !rawAddr.includes(countryLabel) && spot.countryCode !== 'JP') {
+  const rawAddr = (spot?.address || spot?.cityName || '').trim();
+  const isCoordOnly = /^-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?$/.test(rawAddr);
+  const isGenericPlaceholder =
+    !rawAddr ||
+    rawAddr === '登録された住所' ||
+    rawAddr === '住所未設定' ||
+    rawAddr === '現在地' ||
+    isCoordOnly;
+
+  if (!isGenericPlaceholder) {
+    if (countryLabel && !rawAddr.includes(countryLabel) && code !== 'JP') {
       return `${countryLabel} ${rawAddr}`;
     }
     return rawAddr;
   }
-  if (countryLabel) {
-    return `${countryLabel}の住所`;
-  }
-  return '登録された住所';
+
+  return countryLabel || '日本';
+}
+
+function isSpotAnonymous(spot: Pick<Spot, 'isAnonymous'> | null | undefined): boolean {
+  return Boolean(spot?.isAnonymous);
 }
 
 function getLocationAccuracyLabel(spot: { isExifLocation?: boolean; hasGps?: boolean }): string {
@@ -630,7 +646,7 @@ function resolveSpotThumbnailSrc(spot: Spot): string {
       return cand.trim();
     }
   }
-  return createCustomSpotPlaceholder(spot.title || spot.cityName || 'WAP', spot.fileType === 'video');
+  return createCustomSpotPlaceholder(spot.title || formatSpotAddressDisplay(spot) || 'WAP', spot.fileType === 'video');
 }
 
 function resolveMediaSrc(
@@ -643,6 +659,7 @@ function resolveMediaSrc(
   if (secondary && secondary.trim() !== '') return secondary.trim();
   return createCustomSpotPlaceholder(fallbackLabel, isVideo);
 }
+
 const MYMEMORY_LANG_MAP: Record<string, string> = {
   ja: 'ja-JP',
   en: 'en-US',
@@ -1006,6 +1023,7 @@ export interface Spot {
   userHandle?: string;
   userBadge?: string;
   userAvatar?: string;
+  isAnonymous?: boolean;
   isOfficial?: boolean;
   isFeatured?: boolean;
   isFirstExplorer?: boolean;
@@ -1517,7 +1535,7 @@ function getUserTitle(count: number, lang: string) {
   return { title: '🐣 旅のビギナー', color: '#94a3b8' };
 }
 
-export const LANGUAGES: Record<string, { name: string; nativeName: string; flag: string }> = {
+const LANGUAGES: Record<string, { name: string; nativeName: string; flag: string }> = {
   ja: { name: 'Japanese', nativeName: '日本語', flag: '🇯🇵' },
   en: { name: 'English', nativeName: 'English', flag: '🇬🇧' },
   ko: { name: 'Korean', nativeName: '한국어', flag: '🇰🇷' },
@@ -1543,7 +1561,7 @@ export const LANGUAGES: Record<string, { name: string; nativeName: string; flag:
   uk: { name: 'Ukrainian', nativeName: 'Українська', flag: '🇺🇦' }
 };
 
-function buildDictionaryForLang(langCode: string): Record<string, string> {
+function buildDictionaryForLang(langCode: string): Record<string, string | undefined> {
   const jaDict: Record<string, string> = {
     step1Title: 'Step 1: 表示言語を選択',
     step1Desc: '世界中の人々が使えるよう、お好みの言語を選択してください。',
@@ -1629,15 +1647,19 @@ function buildDictionaryForLang(langCode: string): Record<string, string> {
     myQrCode: '📱 自分のQRコード',
     scanQrCode: '📷 QRコードをスキャン',
     retryBtn: '🔄 再試行する',
+    anonymousPostLabel: '投稿者名を隠す（匿名でピンを立てる）',
+    anonymousPostDesc: 'オンにすると投稿者名・ユーザー名・アイコンが非表示になります',
+    homeSafetyGuide: '自宅やよく行く生活圏の特定を防ぐため、住所がわかる写り込みや自宅すぐそばの投稿はお控えください。',
     eulaFullText: `【wap 利用規約および位置情報ポリシー（Apple審査対応・ゼロトレランス版）】
 
 第1条（目的および同意・ゼロトレランス方針）
 本規約は、マップ共有アプリ「wap」の利用条件を定めるものです。当サービスは暴言、ハラスメント、差別、性的・露骨な表現、自傷・暴力、違法薬物、詐欺、外部URL/SNS誘導スパム、個人情報晒しなどの不適切コンテンツに対してゼロトレランス（一切容認しない）方針を採用しています。違反が確認された場合、事前の通知なく投稿削除、機能制限、またはアカウント停止措置を行います。
 
-第2条（位置情報の取得・利用について・パーミッション目的）
+第2条（位置情報の取得・利用について・パーミッション目的・生活圏保護）
 1. 当サービスは、ユーザーがマップ画面の「現在地ボタン（🎯）」をタップした際、または写真EXIF/地名検索・距離表示を利用する際に、位置情報を一時的に取得します。
 2. 取得した位置情報（iOS: NSLocationWhenInUseUsageDescription）は、「${IOS_INFO_PLIST_DESCRIPTIONS.NSLocationWhenInUseUsageDescription}」にのみ使用されます。
-3. カメラ・写真ライブラリ（iOS: NSCameraUsageDescription / NSPhotoLibraryUsageDescription）は、写真・動画の撮影や選択、QRコード読み取り・フレンド追加のために利用され、ユーザーの明示的な許可なしにバックグラウンドでの位置情報追跡や第三者への販売・提供を行うことはありません。
+3. 自宅やよく行く生活圏の特定を防ぐため、住所がわかる写り込みや自宅すぐそばの投稿はお控えください。
+4. カメラ・写真ライブラリ（iOS: NSCameraUsageDescription / NSPhotoLibraryUsageDescription）は、写真・動画の撮影や選択、QRコード読み取り・フレンド追加のために利用され、ユーザーの明示的な許可なしにバックグラウンドでの位置情報追跡や第三者への販売・提供を行うことはありません。
 
 第3条（コンテンツの安全性・通報・ブロック・アカウント削除）
 1. ユーザー名の一意性およびNGワード・URL/連絡先・連続投稿制限により安全なコミュニティを維持します。
@@ -1666,10 +1688,12 @@ function buildDictionaryForLang(langCode: string): Record<string, string> {
 ・ベースの国が日本のときは、「景色」ジャンル選択時に日本の四季に合わせた自然現象タグでも絞り込み可能です。
 
 ━━━━━━━━━━━━━━━━━━━━
-3. 📷＋ 写真・動画の投稿手順
+3. 📷＋ 写真・動画の投稿手順とプライバシー注意
 ━━━━━━━━━━━━━━━━━━━━
 ・左下の「📷＋ 写真 / 動画を追加」ボタンから写真や動画を選択できます。
 ・プレビュー画面では指での移動や「＋」「－」ボタンで位置・拡大率を調整でき、場所検索または写真の位置情報（EXIF）から住所を設定して投稿します。
+・「投稿者名を隠す（匿名でピンを立てる）」をオンにすると、投稿者名やアイコンを隠してピンを立てられます。
+・自宅やよく行く生活圏の特定を防ぐため、住所がわかる写り込みや自宅すぐそばの投稿はお控えください。
 
 ━━━━━━━━━━━━━━━━━━━━
 4. 🗓️ タイムライン＆🏆 ランキング
@@ -1686,7 +1710,223 @@ function buildDictionaryForLang(langCode: string): Record<string, string> {
   };
 
   if (langCode === 'ja') return jaDict;
-  return { ...jaDict };
+
+  const enBase: Record<string, string> = {
+    ...jaDict,
+    step1Title: 'Step 1: Choose Display Language',
+    step1Desc: 'Select your preferred language for wap.',
+    step2Title: 'Step 2: Choose Base Country (Initial Map)',
+    step2Desc: 'Choose your default country for the initial map (196 countries supported).',
+    step3Title: 'Step 3: Profile Setup',
+    step3TitleEula: 'Step 4: Terms of Use & Location Policy',
+    next: 'Next',
+    back: 'Back',
+    startApp: '🚀 Start wap',
+    eulaAgree: 'I agree to the Terms of Use and Location Policy (Required)',
+    map: 'Map',
+    feed: 'Timeline',
+    ranking: 'Ranking',
+    profile: 'Profile',
+    addMedia: 'Add Photo / Video',
+    addPhoto: 'Add Photo',
+    addVideo: 'Add Video',
+    exportMap: 'Save Map',
+    filterBtn: 'Filter Pins',
+    selectedModesLabel: 'Selected Modes',
+    clearModesBtn: 'Clear',
+    view: 'Scenery',
+    gourmet: 'Food',
+    rain: 'Rainy Day',
+    cafe: 'Cafe',
+    onsen: 'Hot Spring',
+    shopping: 'Shopping',
+    cottage_villa: 'Cottage & Villa',
+    sauna: 'Sauna',
+    inn: 'Stay',
+    petOk: 'Pet Friendly',
+    parkingOk: 'Parking',
+    savedOnlyFilter: 'Saved',
+    myMap: 'My Map',
+    friends: 'Friends',
+    world: 'World',
+    openGoogleMaps: '🧭 Directions in Google Maps',
+    visited: 'Countries',
+    posts: 'Posts',
+    savesLabel: 'Saves',
+    searchPlaceholder: '🔍 Search place, city, or #tag',
+    timelineSearchPlaceholder: '🔍 Search #tag or keyword',
+    countrySearchPlaceholder: '🔍 Search country',
+    settings: '⚙️ Settings',
+    notifSettingLabel: '✉️ Notifications',
+    notifSettingDesc: 'Toggle in-app notifications',
+    deviceBannerLabel: '📲 Device Banner Notifications',
+    deviceBannerDesc: 'Show alerts outside the app',
+    transferMenuBtn: '🔄 Data Transfer (Backup / Restore)',
+    editProfileBtn: '✏️ Edit Profile',
+    userNameLabel: 'Username (A-Z, a-z, ., _, 2-30 chars, up to 2 changes / 14 days)',
+    nicknameLabel: 'Nickname (Display name, 1-20 chars)',
+    bioLabel: 'Bio',
+    saveProfileBtn: 'Save',
+    langSetting: '🌐 Language',
+    mapColorSetting: '🎨 Map Theme',
+    mapColorWhite: '⬜ Light',
+    mapColorDark: '⬛ Dark',
+    mapColorBase: '🌿 Natural',
+    baseCountrySetting: '📍 Base Country',
+    blockListTitle: '🚫 Blocked Users',
+    eulaTitle: '📜 Terms of Use (EULA)',
+    guideTitle: '📖 User Guide',
+    translate: '🌐 Translate',
+    close: 'Close',
+    tabPosts: '📸 Posts',
+    tabTimeline: '📅 Log',
+    tabSaved: '❤️ Saved',
+    tabBadges: '🏅 Badges',
+    tabFriends: '👥 Friends',
+    reportSpot: '🚨 Report',
+    blockUser: '🚫 Block',
+    supportContactBtn: '✉️ Contact Support',
+    scopeWorld: '🌎 World',
+    scopeFriends: '👥 Friends',
+    scopeMy: '📍 My Map',
+    deleteAccountBtn: '⚠️ Delete Account',
+    commentPlaceholder: '💬 Write a comment...',
+    inlineCommentPlaceholder: '💬 Comment from timeline...',
+    modalCommentPlaceholder: '💬 Write a nice comment...',
+    commentSend: 'Send',
+    myQrCode: '📱 My QR Code',
+    scanQrCode: '📷 Scan QR Code',
+    retryBtn: '🔄 Retry',
+    anonymousPostLabel: 'Hide author name (Post pin anonymously)',
+    anonymousPostDesc: 'Hides your display name, username, and avatar on this pin',
+    homeSafetyGuide: '自宅やよく行く生活圏の特定を防ぐため、住所がわかる写り込みや自宅すぐそばの投稿はお控えください。',
+  };
+
+  const localizedMap: Record<string, Partial<Record<string, string>>> = {
+    en: enBase,
+    ko: {
+      step1Title: '1단계: 표시 언어 선택',
+      step2Title: '2단계: 기본 국가(초기 지도) 선택',
+      step3Title: '3단계: 프로필 설정',
+      step3TitleEula: '4단계: 이용약관 및 위치정보 정책',
+      next: '다음',
+      back: '이전',
+      startApp: '🚀 wap 시작하기',
+      map: '지도',
+      feed: '타임라인',
+      ranking: '랭킹',
+      profile: '마이페이지',
+      addMedia: '사진 / 동영상 추가',
+      filterBtn: '핀 필터',
+      clearModesBtn: '초기화',
+      view: '풍경',
+      gourmet: '맛집',
+      rain: '비 오는 날',
+      cafe: '카페',
+      onsen: '온천',
+      shopping: '쇼핑',
+      cottage_villa: '코티지·빌라',
+      sauna: '사우나',
+      inn: '숙소',
+      petOk: '반려동물 동반',
+      parkingOk: '주차 가능',
+      savedOnlyFilter: '저장됨',
+      settings: '⚙️ 설정',
+      editProfileBtn: '✏️ 프로필 수정',
+      saveProfileBtn: '저장',
+      close: '닫기',
+      anonymousPostLabel: '작성자 이름 숨기기 (익명으로 핀 등록)',
+    },
+    zh: {
+      step1Title: '步骤 1：选择显示语言',
+      step2Title: '步骤 2：选择基准国家（初始地图）',
+      step3Title: '步骤 3：个人资料设置',
+      step3TitleEula: '步骤 4：使用条款与位置政策',
+      next: '下一步',
+      back: '返回',
+      startApp: '🚀 开始使用 wap',
+      map: '地图',
+      feed: '时间线',
+      ranking: '排行榜',
+      profile: '我的',
+      addMedia: '添加照片 / 视频',
+      filterBtn: '筛选图钉',
+      clearModesBtn: '清除',
+      view: '风景',
+      gourmet: '美食',
+      rain: '雨天',
+      cafe: '咖啡',
+      onsen: '温泉',
+      shopping: '购物',
+      cottage_villa: '别墅·小屋',
+      sauna: '桑拿',
+      inn: '住宿',
+      petOk: '可带宠物',
+      parkingOk: '有停车场',
+      savedOnlyFilter: '已收藏',
+      settings: '⚙️ 设置',
+      editProfileBtn: '✏️ 编辑资料',
+      saveProfileBtn: '保存',
+      close: '关闭',
+      anonymousPostLabel: '隐藏发布者名称（匿名标记图钉）',
+    },
+    zh_tw: {
+      step1Title: '步驟 1：選擇顯示語言',
+      step2Title: '步驟 2：選擇基準國家（初始地圖）',
+      step3Title: '步驟 3：個人資料設定',
+      step3TitleEula: '步驟 4：使用條款與定位政策',
+      next: '下一步',
+      back: '返回',
+      startApp: '🚀 開始使用 wap',
+      map: '地圖',
+      feed: '動態牆',
+      ranking: '排行榜',
+      profile: '個人主頁',
+      addMedia: '新增照片 / 影片',
+      filterBtn: '篩選地標',
+      clearModesBtn: '清除',
+      view: '風景',
+      gourmet: '美食',
+      rain: '雨天',
+      cafe: '咖啡',
+      onsen: '溫泉',
+      shopping: '購物',
+      cottage_villa: '別墅·小屋',
+      sauna: '三溫暖',
+      inn: '住宿',
+      petOk: '寵物友善',
+      parkingOk: '附停車場',
+      savedOnlyFilter: '已儲存',
+      settings: '⚙️ 設定',
+      editProfileBtn: '✏️ 編輯個人資料',
+      saveProfileBtn: '儲存',
+      close: '關閉',
+      anonymousPostLabel: '隱藏發文者名稱（匿名建立地標）',
+    },
+    es: { map: 'Mapa', feed: 'Cronología', ranking: 'Ranking', profile: 'Perfil', addMedia: 'Añadir foto / vídeo', settings: '⚙️ Ajustes', close: 'Cerrar' },
+    fr: { map: 'Carte', feed: 'Fil', ranking: 'Classement', profile: 'Profil', addMedia: 'Ajouter photo / vidéo', settings: '⚙️ Paramètres', close: 'Fermer' },
+    de: { map: 'Karte', feed: 'Timeline', ranking: 'Ranking', profile: 'Profil', addMedia: 'Foto / Video hinzufügen', settings: '⚙️ Einstellungen', close: 'Schließen' },
+    pt: { map: 'Mapa', feed: 'Linha do tempo', ranking: 'Ranking', profile: 'Perfil', addMedia: 'Adicionar foto / vídeo', settings: '⚙️ Configurações', close: 'Fechar' },
+    it: { map: 'Mappa', feed: 'Cronologia', ranking: 'Classifica', profile: 'Profilo', addMedia: 'Aggiungi foto / video', settings: '⚙️ Impostazioni', close: 'Chiudi' },
+    ru: { map: 'Карта', feed: 'Лента', ranking: 'Рейтинг', profile: 'Профиль', addMedia: 'Добавить фото / видео', settings: '⚙️ Настройки', close: 'Закрыть' },
+    ar: { map: 'الخريطة', feed: 'الخط الزمني', ranking: 'الترتيب', profile: 'الملف الشخصي', addMedia: 'إضافة صورة / فيديو', settings: '⚙️ الإعدادات', close: 'إغلاق' },
+    hi: { map: 'मानचित्र', feed: 'टाइमलाइन', ranking: 'रैंकिंग', profile: 'प्रोफ़ाइल', addMedia: 'फ़ोटो / वीडियो जोड़ें', settings: '⚙️ सेटिंग्स', close: 'बंद करें' },
+    th: { map: 'แผนที่', feed: 'ไทม์ไลน์', ranking: 'อันดับ', profile: 'โปรไฟล์', addMedia: 'เพิ่มรูป / วิดีโอ', settings: '⚙️ ตั้งค่า', close: 'ปิด' },
+    vi: { map: 'Bản đồ', feed: 'Dòng thời gian', ranking: 'Xếp hạng', profile: 'Hồ sơ', addMedia: 'Thêm ảnh / video', settings: '⚙️ Cài đặt', close: 'Đóng' },
+    id: { map: 'Peta', feed: 'Linimasa', ranking: 'Peringkat', profile: 'Profil', addMedia: 'Tambah Foto / Video', settings: '⚙️ Pengaturan', close: 'Tutup' },
+    ms: { map: 'Peta', feed: 'Garis Masa', ranking: 'Kedudukan', profile: 'Profil', addMedia: 'Tambah Foto / Video', settings: '⚙️ Tetapan', close: 'Tutup' },
+    tl: { map: 'Mapa', feed: 'Timeline', ranking: 'Ranking', profile: 'Profile', addMedia: 'Magdagdag ng Foto / Video', settings: '⚙️ Mga Setting', close: 'Isara' },
+    tr: { map: 'Harita', feed: 'Zaman Tüneli', ranking: 'Sıralama', profile: 'Profil', addMedia: 'Fotoğraf / Video Ekle', settings: '⚙️ Ayarlar', close: 'Kapat' },
+    nl: { map: 'Kaart', feed: 'Tijdlijn', ranking: 'Ranglijst', profile: 'Profiel', addMedia: 'Foto / video toevoegen', settings: '⚙️ Instellingen', close: 'Sluiten' },
+    pl: { map: 'Mapa', feed: 'Oś czasu', ranking: 'Ranking', profile: 'Profil', addMedia: 'Dodaj zdjęcie / wideo', settings: '⚙️ Ustawienia', close: 'Zamknij' },
+    sv: { map: 'Karta', feed: 'Tidslinje', ranking: 'Rankning', profile: 'Profil', addMedia: 'Lägg till foto / video', settings: '⚙️ Inställningar', close: 'Stäng' },
+    uk: { map: 'Карта', feed: 'Стрічка', ranking: 'Рейтинг', profile: 'Профіль', addMedia: 'Додати фото / відео', settings: '⚙️ Налаштування', close: 'Закрити' },
+  };
+
+  return {
+    ...enBase,
+    ...(localizedMap[langCode] || {}),
+  };
 }
 
 const RAW_WORLD_COUNTRIES: [string, string, string, string, number, number, number][] = [
@@ -1697,6 +1937,7 @@ const RAW_WORLD_COUNTRIES: [string, string, string, string, number, number, numb
   ['TW', '台湾', 'Taiwan', '🌏 東アジア', 23.6978, 120.9605, 7],
   ['MN', 'モンゴル', 'Mongolia', '🌏 東アジア', 46.8625, 103.8467, 5],
   ['HK', '香港', 'Hong Kong', '🌏 東アジア', 22.3193, 114.1694, 11],
+  ['MO', 'マカオ', 'Macao', '🌏 東アジア', 22.1987, 113.5439, 12],
   ['TH', 'タイ', 'Thailand', '🌴 東南アジア', 15.8700, 100.9925, 6],
   ['VN', 'ベトナム', 'Vietnam', '🌴 東南アジア', 14.0583, 108.2772, 6],
   ['SG', 'シンガポール', 'Singapore', '🌴 東南アジア', 1.3521, 103.8198, 11],
@@ -1733,6 +1974,9 @@ const RAW_WORLD_COUNTRIES: [string, string, string, string, number, number, numb
   ['LB', 'レバノン', 'Lebanon', '🕌 南アジア・中東', 33.8547, 35.8623, 8],
   ['IQ', 'イラク', 'Iraq', '🕌 南アジア・中東', 33.2232, 43.6793, 6],
   ['IR', 'イラン', 'Iran', '🕌 南アジア・中東', 32.4279, 53.6880, 5],
+  ['SY', 'シリア', 'Syria', '🕌 南アジア・中東', 34.8021, 38.9968, 7],
+  ['YE', 'イエメン', 'Yemen', '🕌 南アジア・中東', 15.5527, 48.5164, 6],
+  ['PS', 'パレスチナ', 'Palestine', '🕌 南アジア・中東', 31.9522, 35.2332, 9],
   ['FR', 'フランス', 'France', '🇪🇺 ヨーロッパ', 46.6034, 1.8883, 5],
   ['IT', 'イタリア', 'Italy', '🇪🇺 ヨーロッパ', 41.8719, 12.5674, 6],
   ['GB', 'イギリス', 'United Kingdom', '🇪🇺 ヨーロッパ', 55.3781, -3.4360, 5],
@@ -1777,6 +2021,16 @@ const RAW_WORLD_COUNTRIES: [string, string, string, string, number, number, numb
   ['MT', 'マルタ', 'Malta', '🇪🇺 ヨーロッパ', 35.9375, 14.3754, 10],
   ['CY', 'キプロス', 'Cyprus', '🇪🇺 ヨーロッパ', 35.1264, 33.4299, 8],
   ['RU', 'ロシア', 'Russia', '🇪🇺 ヨーロッパ', 61.5240, 105.3188, 3],
+  ['AM', 'アルメニア', 'Armenia', '🇪🇺 ヨーロッパ', 40.0691, 45.0382, 8],
+  ['AZ', 'アゼルバイジャン', 'Azerbaijan', '🇪🇺 ヨーロッパ', 40.1431, 47.5769, 7],
+  ['GE', 'ジョージア', 'Georgia', '🇪🇺 ヨーロッパ', 42.3154, 43.3569, 7],
+  ['XK', 'コソボ', 'Kosovo', '🇪🇺 ヨーロッパ', 42.6026, 20.9030, 8],
+  ['LI', 'リヒテンシュタイン', 'Liechtenstein', '🇪🇺 ヨーロッパ', 47.1660, 9.5554, 11],
+  ['FO', 'フェロー諸島', 'Faroe Islands', '🇪🇺 ヨーロッパ', 61.8926, -6.9118, 9],
+  ['GI', 'ジブラルタル', 'Gibraltar', '🇪🇺 ヨーロッパ', 36.1408, -5.3536, 13],
+  ['GG', 'ガーンジー', 'Guernsey', '🇪🇺 ヨーロッパ', 49.4657, -2.5853, 11],
+  ['IM', 'マン島', 'Isle of Man', '🇪🇺 ヨーロッパ', 54.2361, -4.5481, 10],
+  ['JE', 'ジャージー', 'Jersey', '🇪🇺 ヨーロッパ', 49.2144, -2.1313, 11],
   ['US', 'アメリカ', 'United States', '🗽 北米・中米', 37.0902, -95.7129, 4],
   ['CA', 'カナダ', 'Canada', '🗽 北米・中米', 56.1304, -106.3468, 3],
   ['MX', 'メキシコ', 'Mexico', '🗽 北米・中米', 23.6345, -102.5528, 5],
@@ -1800,6 +2054,24 @@ const RAW_WORLD_COUNTRIES: [string, string, string, string, number, number, numb
   ['KN', 'セントクリストファー・ネイビス', 'Saint Kitts and Nevis', '🗽 北米・中米', 17.3578, -62.7830, 11],
   ['LC', 'セントルシア', 'Saint Lucia', '🗽 北米・中米', 13.9094, -60.9789, 10],
   ['VC', 'セントビンセント・グレナディーン', 'Saint Vincent and the Grenadines', '🗽 北米・中米', 12.9843, -61.2872, 10],
+  ['AI', 'アンギラ', 'Anguilla', '🗽 北米・中米', 18.2206, -63.0686, 11],
+  ['AW', 'アルバ', 'Aruba', '🗽 北米・中米', 12.5211, -69.9683, 11],
+  ['BM', 'バミューダ', 'Bermuda', '🗽 北米・中米', 32.3078, -64.7505, 11],
+  ['BQ', 'ボネール・シントユースタティウス・サバ', 'Caribbean Netherlands', '🗽 北米・中米', 12.1784, -68.2385, 10],
+  ['CW', 'キュラソー', 'Curacao', '🗽 北米・中米', 12.1696, -68.9900, 11],
+  ['GL', 'グリーンランド', 'Greenland', '🗽 北米・中米', 71.7069, -42.6043, 4],
+  ['GP', 'グアドループ', 'Guadeloupe', '🗽 北米・中米', 16.2650, -61.5510, 10],
+  ['KY', 'ケイマン諸島', 'Cayman Islands', '🗽 北米・中米', 19.3133, -81.2546, 10],
+  ['MQ', 'マルティニーク', 'Martinique', '🗽 北米・中米', 14.6415, -61.0242, 10],
+  ['MS', 'モントセラト', 'Montserrat', '🗽 北米・中米', 16.7425, -62.1874, 11],
+  ['PR', 'プエルトリコ', 'Puerto Rico', '🗽 北米・中米', 18.2208, -66.5901, 9],
+  ['SX', 'シント・マールテン', 'Sint Maarten', '🗽 北米・中米', 18.0425, -63.0548, 11],
+  ['TC', 'タークス・カイコス諸島', 'Turks and Caicos Islands', '🗽 北米・中米', 21.6940, -71.7979, 10],
+  ['VG', 'イギリス領ヴァージン諸島', 'British Virgin Islands', '🗽 北米・中米', 18.4207, -64.6400, 11],
+  ['VI', 'アメリカ領ヴァージン諸島', 'US Virgin Islands', '🗽 北米・中米', 18.3358, -64.8963, 10],
+  ['PM', 'サンピエール島・ミクロン島', 'Saint Pierre and Miquelon', '🗽 北米・中米', 46.8852, -56.3159, 10],
+  ['BL', 'サン・バルテルミー', 'Saint Barthelemy', '🗽 北米・中米', 17.9000, -62.8333, 12],
+  ['MF', 'サン・マルタン', 'Saint Martin', '🗽 北米・中米', 18.0708, -63.0501, 12],
   ['BR', 'ブラジル', 'Brazil', '🌎 南米', -14.2350, -51.9253, 4],
   ['AR', 'アルゼンチン', 'Argentina', '🌎 南米', -38.4161, -63.6167, 4],
   ['CL', 'チリ', 'Chile', '🌎 南米', -35.6751, -71.5430, 4],
@@ -1812,6 +2084,8 @@ const RAW_WORLD_COUNTRIES: [string, string, string, string, number, number, numb
   ['UY', 'ウルグアイ', 'Uruguay', '🌎 南米', -32.5228, -55.7658, 7],
   ['GY', 'ガイアナ', 'Guyana', '🌎 南米', 4.8604, -58.9302, 7],
   ['SR', 'スリナム', 'Suriname', '🌎 南米', 3.9193, -56.0278, 7],
+  ['FK', 'フォークランド諸島', 'Falkland Islands', '🌎 南米', -51.7963, -59.5236, 7],
+  ['GF', 'フランス領ギアナ', 'French Guiana', '🌎 南米', 3.9339, -53.1258, 7],
   ['EG', 'エジプト', 'Egypt', '🌍 アフリカ', 26.8206, 30.8025, 5],
   ['MA', 'モロッコ', 'Morocco', '🌍 アフリカ', 31.7917, -7.0926, 6],
   ['ZA', '南アフリカ', 'South Africa', '🌍 アフリカ', -30.5595, 22.9375, 5],
@@ -1866,6 +2140,10 @@ const RAW_WORLD_COUNTRIES: [string, string, string, string, number, number, numb
   ['SZ', 'エスワティニ', 'Eswatini', '🌍 アフリカ', -26.5225, 31.4659, 8],
   ['LS', 'レソト', 'Lesotho', '🌍 アフリカ', -29.6100, 28.2336, 8],
   ['MW', 'マラウイ', 'Malawi', '🌍 アフリカ', -13.2543, 34.3015, 7],
+  ['YT', 'マヨット', 'Mayotte', '🌍 アフリカ', -12.8275, 45.1662, 11],
+  ['RE', 'レユニオン', 'Reunion', '🌍 アフリカ', -21.1151, 55.5364, 10],
+  ['SH', 'セントヘレナ', 'Saint Helena', '🌍 アフリカ', -15.9650, -5.7089, 10],
+  ['EH', '西サハラ', 'Western Sahara', '🌍 アフリカ', 24.2155, -12.8858, 6],
   ['AU', 'オーストラリア', 'Australia', '🦘 オセアニア', -25.2744, 133.7751, 4],
   ['NZ', 'ニュージーランド', 'New Zealand', '🦘 オセアニア', -40.9006, 174.8860, 5],
   ['FJ', 'フィジー', 'Fiji', '🦘 オセアニア', -17.7134, 178.0650, 7],
@@ -1880,33 +2158,32 @@ const RAW_WORLD_COUNTRIES: [string, string, string, string, number, number, numb
   ['PW', 'パラオ', 'Palau', '🦘 オセアニア', 7.5150, 134.5825, 8],
   ['FM', 'ミクロネシア連邦', 'Micronesia', '🦘 オセアニア', 7.4256, 150.5508, 7],
   ['MH', 'マーシャル諸島', 'Marshall Islands', '🦘 オセアニア', 7.1315, 171.1845, 7],
+  ['AS', 'アメリカ領サモア', 'American Samoa', '🦘 オセアニア', -14.2710, -170.1322, 10],
+  ['CK', 'クック諸島', 'Cook Islands', '🦘 オセアニア', -21.2367, -159.7777, 10],
+  ['GU', 'グアム', 'Guam', '🦘 オセアニア', 13.4443, 144.7937, 11],
+  ['MP', '北マリアナ諸島', 'Northern Mariana Islands', '🦘 オセアニア', 15.0979, 145.6739, 9],
+  ['NC', 'ニューカレドニア', 'New Caledonia', '🦘 オセアニア', -20.9043, 165.6180, 8],
+  ['NU', 'ニウエ', 'Niue', '🦘 オセアニア', -19.0544, -169.8672, 10],
+  ['PF', 'フランス領ポリネシア', 'French Polynesia', '🦘 オセアニア', -17.6797, -149.4068, 7],
+  ['TK', 'トケラウ', 'Tokelau', '🦘 オセアニア', -8.9674, -171.8559, 10],
+  ['WF', 'ウォリス・フツナ', 'Wallis and Futuna', '🦘 オセアニア', -13.7687, -177.1561, 10],
+  ['AQ', '南極地域', 'Antarctica', '🦘 オセアニア', -75.2509, -0.0713, 3],
 ];
 
-export const COUNTRIES: Record<string, { names: Record<string, string>; flag: string; region: string; lat: number; lon: number; zoom: number }> = (() => {
+const COUNTRIES: Record<string, { names: Record<string, string>; flag: string; region: string; lat: number; lon: number; zoom: number }> = (() => {
   const map: Record<string, { names: Record<string, string>; flag: string; region: string; lat: number; lon: number; zoom: number }> = {};
-  RAW_WORLD_COUNTRIES.forEach(([code, ja, en, region, lat, lon, zoom], idx) => {
+  RAW_WORLD_COUNTRIES.forEach(([code, ja, en, region, lat, lon, zoom]) => {
     const flagChar = code.length === 2
       ? String.fromCodePoint(...code.toUpperCase().split('').map((ch) => 127397 + ch.charCodeAt(0)))
       : '🌍';
-    if (!map[code]) {
-      map[code] = {
-        names: { ja, en, ko: en, zh: ja, zh_tw: ja },
-        flag: flagChar || '🌍',
-        region,
-        lat,
-        lon,
-        zoom,
-      };
-    } else if (idx > 10) {
-      map[`${code}_${idx}`] = {
-        names: { ja, en, ko: en, zh: ja, zh_tw: ja },
-        flag: flagChar || '🌍',
-        region,
-        lat,
-        lon,
-        zoom,
-      };
-    }
+    map[code] = {
+      names: { ja, en, ko: en, zh: ja, zh_tw: ja },
+      flag: flagChar || '🌍',
+      region,
+      lat,
+      lon,
+      zoom,
+    };
   });
   return map;
 })();
@@ -1919,6 +2196,7 @@ const INITIAL_SPOTS: Spot[] = [
     userHandle: 'wap_official',
     userBadge: '👑 公式ガイド',
     userAvatar: '',
+    isAnonymous: false,
     isOfficial: true,
     isFeatured: true,
     viewsCount: 1250,
@@ -2058,23 +2336,22 @@ const FlickToggleSwitch = ({
   );
 };
 
-function getLeafletTileConfig(theme: MapThemeType): { url: string; filterCss: string } {
-  const osmUrl = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+function getMapTileConfig(theme: MapThemeType): { styleUrl: string; filterCss: string } {
   if (theme === 'dark') {
     return {
-      url: osmUrl,
-      filterCss: 'invert(0.92) hue-rotate(180deg) brightness(0.92) contrast(1.04) saturate(0.75)',
+      styleUrl: 'https://tiles.openfreemap.org/styles/dark',
+      filterCss: 'brightness(0.98) contrast(1.02)',
     };
   }
   if (theme === 'pastel') {
     return {
-      url: osmUrl,
-      filterCss: 'sepia(0.22) saturate(1.15) brightness(1.01) contrast(0.96)',
+      styleUrl: 'https://tiles.openfreemap.org/styles/positron',
+      filterCss: 'sepia(0.15) saturate(1.1) brightness(1.01)',
     };
   }
   return {
-    url: osmUrl,
-    filterCss: 'saturate(0.95) brightness(1.01) contrast(0.95)',
+    styleUrl: 'https://tiles.openfreemap.org/styles/liberty',
+    filterCss: 'none',
   };
 }
 
@@ -2225,8 +2502,8 @@ function spotToSupabaseRow(spot: Spot) {
   return {
     id: spot.id,
     user_id: spot.userId,
-    user_name: spot.userName,
-    user_avatar: spot.userAvatar || '',
+    user_name: spot.isAnonymous ? '匿名ユーザー' : spot.userName,
+    user_avatar: spot.isAnonymous ? '' : (spot.userAvatar || ''),
     is_official: Boolean(spot.isOfficial),
     is_featured: Boolean(spot.isFeatured),
     is_first_explorer: Boolean(spot.isFirstExplorer),
@@ -2423,7 +2700,7 @@ const TimelineAutoVideo = ({
   );
 };
 
-const LeafletMapComponent = ({
+const MapLibreMapComponent = ({
   spots,
   center,
   zoom,
@@ -2464,10 +2741,9 @@ const LeafletMapComponent = ({
 }) => {
   const mapRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<any>(null);
-  const tileLayerRef = useRef<any>(null);
-  const labelLayerRef = useRef<any>(null);
-  const markerLayerRef = useRef<any>(null);
-  const leafletLibRef = useRef<any>(null);
+  const markersRef = useRef<any[]>([]);
+  const placeLabelsRef = useRef<any[]>([]);
+  const maplibreLibRef = useRef<any>(null);
   const hqThumbCacheRef = useRef<Record<string, string>>({});
   const onMapReadyRef = useRef(onMapReady);
   const onMoveEndRef = useRef(onMoveEnd);
@@ -2489,18 +2765,18 @@ const LeafletMapComponent = ({
   const [mapTick, setMapTick] = useState<number>(0);
   const [currentZoomForCluster, setCurrentZoomForCluster] = useState<number>(zoom);
   const bgColor = getMapContainerBgColor(theme);
-  const tileConfig = useMemo(() => getLeafletTileConfig(theme), [theme]);
+  const tileConfig = useMemo(() => getMapTileConfig(theme), [theme]);
 
   hqThumbCacheRef.current = hqThumbCache;
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
-    const cssId = 'leaflet-css-cdn';
+    const cssId = 'maplibre-gl-css-cdn';
     if (!document.getElementById(cssId)) {
       const link = document.createElement('link');
       link.id = cssId;
       link.rel = 'stylesheet';
-      link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+      link.href = 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css';
       document.head.appendChild(link);
     }
   }, []);
@@ -2583,46 +2859,37 @@ const LeafletMapComponent = ({
 
     const setupMap = async () => {
       try {
-        const LModule = await import('leaflet');
-        const L = LModule.default || LModule;
+        const mlModule: any = await import('maplibre-gl');
+        const maplibregl = mlModule.default || mlModule;
         if (isCancelled || !mapRef.current || mapInstanceRef.current) return;
 
-        leafletLibRef.current = L;
+        maplibreLibRef.current = maplibregl;
 
-        const map = L.map(mapRef.current, {
-          center: [center[0], center[1]],
-          zoom: zoom,
-          minZoom: 3,
+        const map = new maplibregl.Map({
+          container: mapRef.current,
+          center: [center[1], center[0]],
+          zoom: Math.max(2, Math.min(17, zoom - 1)),
+          minZoom: 2,
           maxZoom: 18,
-          zoomControl: false,
           attributionControl: false,
           doubleClickZoom: false,
-          preferCanvas: true,
-          zoomSnap: 1,
-          wheelPxPerZoomLevel: 90,
+         style: tileConfig.styleUrl,
+          projection: { type: 'globe' },
         });
 
         mapInstanceRef.current = map;
+        if (typeof window !== 'undefined') { (window as any).mapInstanceRef = mapInstanceRef; }
 
-        const layer = L.tileLayer(tileConfig.url, {
-          maxZoom: 19,
-          keepBuffer: 4,
-          updateWhenZooming: false,
-          updateWhenIdle: true,
-          updateInterval: 100,
-        }).addTo(map);
-        layer.once('load', () => {
-          notifyReadyOnce();
-        });
-        tileLayerRef.current = layer;
-
-        const labelGroup = L.layerGroup().addTo(map);
-        labelLayerRef.current = labelGroup;
-
-        const markerGroup = L.layerGroup().addTo(map);
-        markerLayerRef.current = markerGroup;
-
+       map.on('load', () => {
+        try {
+          if (typeof (map as any).setProjection === 'function') {
+            (map as any).setProjection({ type: 'globe' });
+          }
+          map.resize();
+        } catch {}
+        notifyReadyOnce();
         setMapTick((v) => v + 1);
+      });
 
         const syncViewportState = () => {
           if (rafId !== null) return;
@@ -2630,7 +2897,7 @@ const LeafletMapComponent = ({
             rafId = null;
             if (!mapInstanceRef.current || isCancelled) return;
             const c = mapInstanceRef.current.getCenter();
-            const z = mapInstanceRef.current.getZoom();
+            const z = mapInstanceRef.current.getZoom() + 1;
             setCurrentZoomForCluster(z);
             setMapTick((v) => v + 1);
             onMoveEndRef.current([c.lat, c.lng], z);
@@ -2647,15 +2914,15 @@ const LeafletMapComponent = ({
         });
 
         map.on('dblclick', (e: any) => {
-          if (e?.latlng) {
-            onDoubleTapRef.current(e.latlng.lat, e.latlng.lng);
+          if (e?.lngLat) {
+            onDoubleTapRef.current(e.lngLat.lat, e.lngLat.lng);
           }
         });
 
         if (typeof ResizeObserver !== 'undefined' && mapRef.current) {
           resizeObserver = new ResizeObserver(() => {
             if (mapInstanceRef.current) {
-              mapInstanceRef.current.invalidateSize({ debounceMoveend: true });
+              try { mapInstanceRef.current.resize(); } catch {}
             }
           });
           resizeObserver.observe(mapRef.current);
@@ -2663,7 +2930,7 @@ const LeafletMapComponent = ({
 
         setTimeout(() => {
           if (!isCancelled && mapInstanceRef.current) {
-            mapInstanceRef.current.invalidateSize();
+            try { mapInstanceRef.current.resize(); } catch {}
             setMapTick((v) => v + 1);
             notifyReadyOnce();
           }
@@ -2684,58 +2951,72 @@ const LeafletMapComponent = ({
       if (resizeObserver) {
         resizeObserver.disconnect();
       }
+      markersRef.current.forEach((m) => {
+        try { m.remove(); } catch {}
+      });
+      markersRef.current = [];
+      placeLabelsRef.current.forEach((m) => {
+        try { m.remove(); } catch {}
+      });
+      placeLabelsRef.current = [];
       if (mapInstanceRef.current) {
-        mapInstanceRef.current.remove();
+        try { mapInstanceRef.current.remove(); } catch {}
         mapInstanceRef.current = null;
-        tileLayerRef.current = null;
-        labelLayerRef.current = null;
-        markerLayerRef.current = null;
       }
     };
   }, []);
 
   useEffect(() => {
-    const L = leafletLibRef.current;
     const map = mapInstanceRef.current;
-    if (!L || !map) return;
-
-    if (tileLayerRef.current) {
-      tileLayerRef.current.setUrl(tileConfig.url);
-    } else {
-      tileLayerRef.current = L.tileLayer(tileConfig.url, {
-        maxZoom: 19,
-        keepBuffer: 4,
-        updateWhenZooming: false,
-        updateWhenIdle: true,
-        updateInterval: 100,
-      }).addTo(map);
-    }
-  }, [tileConfig.url]);
+    if (!map) return;
+    try {
+      map.setStyle(tileConfig.styleUrl, { diff: false });
+      map.once('style.load', () => {
+        try {
+          if (typeof map.setProjection === 'function') {
+            map.setProjection({ type: 'globe' });
+          }
+        } catch {}
+        setMapTick((v) => v + 1);
+      });
+    } catch {}
+  }, [tileConfig.styleUrl]);
 
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map) return;
     setTimeout(() => {
-      map.invalidateSize();
-      setMapTick((v) => v + 1);
+      try {
+        map.resize();
+        setMapTick((v) => v + 1);
+      } catch {}
     }, 60);
   }, [theme, isVisibleTab]);
 
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map || !targetCenter || targetZoom === null) return;
-    map.setView([targetCenter[0], targetCenter[1]], targetZoom, { animate: true, duration: 0.25 });
-    setCurrentZoomForCluster(targetZoom);
+    try {
+      map.flyTo({
+        center: [targetCenter[1], targetCenter[0]],
+        zoom: Math.max(2, Math.min(17, targetZoom - 1)),
+        duration: 280,
+      });
+      setCurrentZoomForCluster(targetZoom);
+    } catch {}
   }, [targetCenter, targetZoom]);
 
   useEffect(() => {
-    const L = leafletLibRef.current;
-    const labelGroup = labelLayerRef.current;
-    if (!L || !labelGroup) return;
+    const maplibregl = maplibreLibRef.current;
+    const map = mapInstanceRef.current;
+    if (!maplibregl || !map) return;
 
-    labelGroup.clearLayers();
+    placeLabelsRef.current.forEach((m) => {
+      try { m.remove(); } catch {}
+    });
+    placeLabelsRef.current = [];
+
     const activeZoom = currentZoomForCluster || 5;
-
     const textColor = theme === 'dark' ? '#f8fafc' : '#0f172a';
     const haloColor = theme === 'dark' ? 'rgba(15,23,42,0.92)' : 'rgba(255,255,255,0.95)';
     const outlineShadow = theme === 'dark'
@@ -2751,15 +3032,18 @@ const LeafletMapComponent = ({
         if (!label || seenLabels.has(label)) return;
         seenLabels.add(label);
 
-        const safeLabel = escapeHtmlAttr(label);
         const fontSizePx = getCountryFontSizePx(code);
-        const icon = L.divIcon({
-          html: `<div style="font-size:${fontSizePx}px;font-weight:900;letter-spacing:0.03em;color:${textColor};text-shadow:${outlineShadow};white-space:nowrap;pointer-events:none;transform:translate(-50%,-50%);">${safeLabel}</div>`,
-          className: 'wap-lang-country-label',
-          iconSize: [0, 0],
-          iconAnchor: [0, 0],
-        });
-        L.marker([c.lat, c.lon], { icon, interactive: false }).addTo(labelGroup);
+        const el = document.createElement('div');
+        el.className = 'wap-lang-country-label';
+        el.style.cssText = `font-size:${fontSizePx}px;font-weight:900;letter-spacing:0.03em;color:${textColor};text-shadow:${outlineShadow};white-space:nowrap;pointer-events:none;`;
+        el.textContent = label;
+
+        try {
+          const marker = new maplibregl.Marker({ element: el, anchor: 'center' })
+            .setLngLat([c.lon, c.lat])
+            .addTo(map);
+          placeLabelsRef.current.push(marker);
+        } catch {}
       });
     }
 
@@ -2770,26 +3054,31 @@ const LeafletMapComponent = ({
         if (!label || seenLabels.has(label)) return;
         seenLabels.add(label);
 
-        const safeLabel = escapeHtmlAttr(label);
         const fontSize = activeZoom >= 9 ? '14px' : '12.5px';
-        const icon = L.divIcon({
-          html: `<div style="font-size:${fontSize};font-weight:900;letter-spacing:0.02em;color:${textColor};background:${haloColor};padding:2px 8px;border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,0.14);white-space:nowrap;pointer-events:none;transform:translate(-50%,-50%);border:1.5px solid rgba(100,116,139,0.35);">${safeLabel}</div>`,
-          className: 'wap-lang-city-label',
-          iconSize: [0, 0],
-          iconAnchor: [0, 0],
-        });
-        L.marker([place.lat, place.lon], { icon, interactive: false }).addTo(labelGroup);
+        const el = document.createElement('div');
+        el.className = 'wap-lang-city-label';
+        el.style.cssText = `font-size:${fontSize};font-weight:900;letter-spacing:0.02em;color:${textColor};background:${haloColor};padding:2px 8px;border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,0.14);white-space:nowrap;pointer-events:none;border:1.5px solid rgba(100,116,139,0.35);`;
+        el.textContent = label;
+
+        try {
+          const marker = new maplibregl.Marker({ element: el, anchor: 'center' })
+            .setLngLat([place.lon, place.lat])
+            .addTo(map);
+          placeLabelsRef.current.push(marker);
+        } catch {}
       });
     }
   }, [userLang, currentZoomForCluster, theme, mapTick]);
 
   useEffect(() => {
-    const L = leafletLibRef.current;
+    const maplibregl = maplibreLibRef.current;
     const map = mapInstanceRef.current;
-    const markerGroup = markerLayerRef.current;
-    if (!L || !markerGroup) return;
+    if (!maplibregl || !map) return;
 
-    markerGroup.clearLayers();
+    markersRef.current.forEach((m) => {
+      try { m.remove(); } catch {}
+    });
+    markersRef.current = [];
 
     const activeZoom = currentZoomForCluster || 5;
     const clusterRadiusDeg =
@@ -2800,23 +3089,26 @@ const LeafletMapComponent = ({
       activeZoom <= 11 ? 0.035 :
       activeZoom <= 13 ? 0.006 : 0.0008;
 
-    let paddedBounds: any = null;
+    let bounds: any = null;
     try {
-      if (map) {
-        const rawBounds = map.getBounds();
-        if (rawBounds && typeof rawBounds.isValid === 'function' && rawBounds.isValid()) {
-          paddedBounds = rawBounds.pad(0.35);
-        }
+      if (typeof map.getBounds === 'function') {
+        bounds = map.getBounds();
       }
     } catch {}
 
-    const candidateSpots = paddedBounds
+    const candidateSpots = bounds
       ? spots.filter((spot) => {
           if (focusedSpotId && spot.id === focusedSpotId) return true;
+          if (!Number.isFinite(spot.lat) || !Number.isFinite(spot.lon)) return false;
+          const sw = bounds.getSouthWest();
+          const ne = bounds.getNorthEast();
+          const latPad = Math.max(0.25, (ne.lat - sw.lat) * 0.35);
+          const lonPad = Math.max(0.25, (ne.lng - sw.lng) * 0.35);
           return (
-            Number.isFinite(spot.lat) &&
-            Number.isFinite(spot.lon) &&
-            paddedBounds.contains([spot.lat, spot.lon])
+            spot.lat >= sw.lat - latPad &&
+            spot.lat <= ne.lat + latPad &&
+            spot.lon >= sw.lng - lonPad &&
+            spot.lon <= ne.lng + lonPad
           );
         })
       : spots;
@@ -2852,7 +3144,8 @@ const LeafletMapComponent = ({
       return b.score - a.score;
     });
 
-    const top20Clusters = new Set(sortedClusters.slice(0, 20));
+    const MAX_THUMBNAIL_PINS = 16;
+    const top20Clusters = new Set(sortedClusters.slice(0, MAX_THUMBNAIL_PINS));
 
     clusters.forEach((cl) => {
       const groupSpots = [...cl.spots].sort(
@@ -2872,83 +3165,55 @@ const LeafletMapComponent = ({
         ? 'transform: scale(0.82); opacity: 0.42;'
         : 'transform: scale(1); opacity: 1;';
 
-      const zIndexOffset = isFocused ? 1700 : isTopThumbnail ? 500 : 250;
+      const placeNameForTip = formatSpotAddressDisplay(spot, userLang, baseCountryCode);
+      const tipLabel = count > 1 ? `${placeNameForTip}（他${count - 1}件）` : `${placeNameForTip}・${spot.title || ''}`;
+
+      const el = document.createElement('div');
+      el.style.cursor = 'pointer';
+      el.style.zIndex = isFocused ? '1700' : isTopThumbnail ? '500' : '250';
+      el.title = tipLabel;
 
       if (!isTopThumbnail) {
-        const dotHtml = `
-<div title="${escapeHtmlAttr(spot.title || '')}" style="width:18px;height:18px;display:flex;align-items:center;justify-content:center;cursor:pointer;transition:transform 0.2s ease, opacity 0.2s ease;${scaleStyle}">
+        el.innerHTML = `
+<div style="width:18px;height:18px;display:flex;align-items:center;justify-content:center;transition:transform 0.2s ease, opacity 0.2s ease;${scaleStyle}">
   <div style="width:12px;height:12px;border-radius:50%;background:${PIN_BLUE_COLOR};border:2px solid #ffffff;box-shadow:0 2px 6px rgba(0,0,0,0.32);"></div>
 </div>
 `;
-        const dotIcon = L.divIcon({
-          html: dotHtml,
-          className: 'wap-leaflet-dot-icon',
-          iconSize: [18, 18],
-          iconAnchor: [9, 9],
-        });
-        const dotMarker = L.marker([cl.lat, cl.lon], { icon: dotIcon, zIndexOffset });
-        dotMarker.on('click', (e: any) => {
-          if (e?.originalEvent) L.DomEvent.stopPropagation(e.originalEvent);
-          if (!isFocused) {
-            onFocusSpotRef.current(spot.id);
-            return;
-          }
-          if (count > 1) {
-            onSelectClusterRef.current(groupSpots);
-          } else {
-            onSelectSpotRef.current(spot);
-          }
-        });
-        dotMarker.addTo(markerGroup);
-        return;
-      }
+      } else {
+        const rawUrl = resolveSpotThumbnailSrc(spot);
+        const fallbackSvg = escapeHtmlAttr(createCustomSpotPlaceholder(placeNameForTip || 'WAP', spot.fileType === 'video'));
+        const resolvedSrc = isFocused ? (hqThumbCache[spot.id] || rawUrl) : rawUrl;
+        const imgUrl = escapeHtmlAttr(resolvedSrc);
+        const isViewSeasonMatch = Boolean(
+          currentSeason &&
+          spot.category === 'view' &&
+          spot.season === currentSeason &&
+          isViewModeActive
+        );
 
-      const rawUrl = resolveSpotThumbnailSrc(spot);
-      const fallbackSvg = escapeHtmlAttr(createCustomSpotPlaceholder(spot.title || 'WAP', spot.fileType === 'video'));
-      const resolvedSrc = isFocused
-        ? (hqThumbCache[spot.id] || rawUrl)
-        : rawUrl;
-      const imgUrl = escapeHtmlAttr(resolvedSrc);
-      const safeTitle = escapeHtmlAttr(
-        count > 1 ? `${spot.title}（他${count - 1}件）` : (spot.title || '')
-      );
-      const isViewSeasonMatch = Boolean(
-        currentSeason &&
-        spot.category === 'view' &&
-        spot.season === currentSeason &&
-        isViewModeActive
-      );
+        const badgeHtml =
+          count > 1
+            ? `<div style="position:absolute;top:-2px;right:-2px;min-width:20px;height:20px;padding:0 4px;border-radius:999px;background:#ef4444;color:#ffffff;border:2px solid #ffffff;font-size:10px;font-weight:900;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,0.3);z-index:3;">+${Math.min(99, count - 1)}</div>`
+            : isViewSeasonMatch
+            ? `<div style="position:absolute;top:-2px;right:-2px;width:18px;height:18px;border-radius:999px;background:#0ea5e9;color:#ffffff;border:1.5px solid #ffffff;font-size:10px;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 5px rgba(0,0,0,0.28);z-index:3;">${SEASON_META[currentSeason!].emoji}</div>`
+            : '';
 
-      const badgeHtml =
-        count > 1
-          ? `<div style="position:absolute;top:-2px;right:-2px;min-width:20px;height:20px;padding:0 4px;border-radius:999px;background:#ef4444;color:#ffffff;border:2px solid #ffffff;font-size:10px;font-weight:900;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,0.3);z-index:3;">+${Math.min(99, count - 1)}</div>`
-          : isViewSeasonMatch
-          ? `<div style="position:absolute;top:-2px;right:-2px;width:18px;height:18px;border-radius:999px;background:#0ea5e9;color:#ffffff;border:1.5px solid #ffffff;font-size:10px;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 5px rgba(0,0,0,0.28);z-index:3;">${SEASON_META[currentSeason!].emoji}</div>`
-          : '';
+        const borderHighlight = isFocused
+          ? 'border:3px solid #f59e0b;box-shadow:0 8px 22px rgba(245,158,11,0.65);'
+          : 'border:2.5px solid #ffffff;box-shadow:0 3px 10px rgba(0,0,0,0.32);';
 
-      const borderHighlight = isFocused
-        ? 'border:3px solid #f59e0b;box-shadow:0 8px 22px rgba(245,158,11,0.65);'
-        : 'border:2.5px solid #ffffff;box-shadow:0 3px 10px rgba(0,0,0,0.32);';
-
-      const html = `
-<div title="${safeTitle}" style="width:46px;height:52px;position:relative;cursor:pointer;transition:transform 0.2s ease, opacity 0.2s ease;transform-origin:bottom center;${scaleStyle}">
+        el.innerHTML = `
+<div style="width:46px;height:52px;position:relative;transition:transform 0.2s ease, opacity 0.2s ease;transform-origin:bottom center;${scaleStyle}">
   <div style="width:38px;height:38px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:#0f172a;${borderHighlight}position:absolute;top:2px;left:4px;overflow:hidden;">
-    <img src="${imgUrl}" alt="" decoding="async" onerror="this.onerror=null;this.src='${fallbackSvg}'" style="width:100%;height:100%;object-fit:cover;transform:rotate(45deg) scale(1.42);display:block;image-rendering:${isFocused ? 'auto' : 'optimizeSpeed'};" />
+    <img src="${imgUrl}" alt="" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='${fallbackSvg}'" style="width:100%;height:100%;object-fit:cover;transform:rotate(45deg) scale(1.42);display:block;" />
   </div>
   ${badgeHtml}
 </div>
 `;
+      }
 
-      const icon = L.divIcon({
-        html,
-        className: 'wap-leaflet-pin-icon',
-        iconSize: [46, 52],
-        iconAnchor: [23, 50],
-      });
-
-      const marker = L.marker([cl.lat, cl.lon], { icon, zIndexOffset });
-      marker.on('click', (e: any) => {
-        if (e?.originalEvent) L.DomEvent.stopPropagation(e.originalEvent);
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
         if (!isFocused) {
           onFocusSpotRef.current(spot.id);
           return;
@@ -2959,40 +3224,35 @@ const LeafletMapComponent = ({
           onSelectSpotRef.current(spot);
         }
       });
-      marker.addTo(markerGroup);
+
+      try {
+        const marker = new maplibregl.Marker({
+          element: el,
+          anchor: isTopThumbnail ? 'bottom' : 'center',
+        })
+          .setLngLat([cl.lon, cl.lat])
+          .addTo(map);
+        markersRef.current.push(marker);
+      } catch {}
     });
-  }, [spots, hqThumbCache, currentZoomForCluster, mapTick, focusedSpotId, currentSeason, baseCountryCode, isViewModeActive]);
+  }, [spots, hqThumbCache, currentZoomForCluster, mapTick, focusedSpotId, currentSeason, baseCountryCode, isViewModeActive, userLang]);
 
   return (
-    <div style={{ width: '100%', height: '100%', position: 'absolute', inset: 0, background: bgColor, touchAction: 'auto' }}>
+    <div style={{ width: '100%', height: '100%', minHeight: 'calc(100dvh - 120px)', position: 'absolute', inset: 0, background: bgColor, touchAction: 'auto' }}>
       <style>{`
-.wap-leaflet-pin-icon,
-.wap-leaflet-dot-icon {
-  background: transparent !important;
-  border: none !important;
-}
-.wap-lang-country-label,
-.wap-lang-city-label {
-  background: transparent !important;
-  border: none !important;
-  z-index: 420 !important;
-}
-.wap-leaflet-tile-pane .leaflet-tile-pane {
+.wap-maplibre-tile-pane .maplibregl-canvas {
   filter: ${tileConfig.filterCss};
-  will-change: transform;
-}
-.wap-leaflet-tile-pane .leaflet-tile {
-  will-change: transform;
 }
 `}</style>
       <div
         ref={mapRef}
-        className="wap-leaflet-tile-pane"
-        style={{ width: '100%', height: '100%', minHeight: '200px', background: bgColor }}
+        className="wap-maplibre-tile-pane"
+        style={{ width: '100%', height: '100%', minHeight: 'calc(100dvh - 120px)', background: bgColor }}
       />
     </div>
   );
-};export default function WapApp() {
+};
+export default function WapApp() {
   const [isClient, setIsClient] = useState<boolean>(false);
   const [isMapReady, setIsMapReady] = useState<boolean>(false);
   const [isOnboarding, setIsOnboarding] = useState<boolean>(true);
@@ -3033,9 +3293,8 @@ const LeafletMapComponent = ({
   const avatarDragRef = useRef<{ active: boolean; startX: number; startY: number }>({ active: false, startX: 0, startY: 0 });
   const avatarPinchDistRef = useRef<number | null>(null);
   const avatarPinchScaleRef = useRef<number>(1);
-  const avatarPointersRef = useRef>(new Map());
-
-  const [notificationsEnabled, setNotificationsEnabled] = useState<boolean>(() => {
+  const avatarPointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+const [notificationsEnabled, setNotificationsEnabled] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
       try {
         const saved = localStorage.getItem('wap_notifications_enabled_v1');
@@ -3118,6 +3377,7 @@ const LeafletMapComponent = ({
   const [postSeasonKey, setPostSeasonKey] = useState<SeasonKey>('spring');
   const [postShowAllSeasons, setPostShowAllSeasons] = useState<boolean>(false);
   const [selectedPostSeasonalTags, setSelectedPostSeasonalTags] = useState<string[]>([]);
+  const [isPostAnonymous, setIsPostAnonymous] = useState<boolean>(false);
 
   const [isTransferModalOpen, setIsTransferModalOpen] = useState<boolean>(false);
   const [backupCodeText, setBackupCodeText] = useState<string>('');
@@ -3556,7 +3816,7 @@ const LeafletMapComponent = ({
       return (
         s.title.toLowerCase().includes(kw) ||
         s.description.toLowerCase().includes(kw) ||
-        formatSpotAddressDisplay(s, userLangCode).toLowerCase().includes(kw)
+        formatSpotAddressDisplay(s, userLangCode, userCountry).toLowerCase().includes(kw)
       );
     });
   }, [spots, deletedSpotIds, deletedUserIds, blockedUsers, reportedSpotIds, timelineSearchKeyword, userCountry, currentCountrySeason, isViewModePrioritized, userLangCode]);
@@ -3690,8 +3950,8 @@ const LeafletMapComponent = ({
     const isMatch = (s: Spot) => {
       const titleHit = (s.title || '').toLowerCase().includes(kw);
       const descHit = (s.description || '').toLowerCase().includes(kw);
-      const userHit = (s.userName || '').toLowerCase().includes(kw);
-      const addrHit = formatSpotAddressDisplay(s, userLangCode).toLowerCase().includes(kw);
+      const userHit = !isSpotAnonymous(s) && (s.userName || '').toLowerCase().includes(kw);
+      const addrHit = formatSpotAddressDisplay(s, userLangCode, userCountry).toLowerCase().includes(kw);
       const tagHit = (s.tags || []).some((tag) => tag.toLowerCase().includes(kw.replace(/^#/, '')));
       const seasonalHit = inferSpotSeasonalTags(s).some((st) => st.toLowerCase().includes(kw));
       return titleHit || descHit || userHit || addrHit || tagHit || seasonalHit;
@@ -3740,6 +4000,7 @@ const LeafletMapComponent = ({
   );
 
   const getSpotAvatarSrc = (spot: Spot): string => {
+    if (isSpotAnonymous(spot)) return '';
     if (isMyOwnedSpot(spot)) {
       return userAvatar || spot.userAvatar || '';
     }
@@ -3758,6 +4019,7 @@ const LeafletMapComponent = ({
   };
 
   const getSpotAuthorHandleLabel = (spot: Spot): string => {
+    if (isSpotAnonymous(spot)) return '匿名ユーザー';
     if (isMyOwnedSpot(spot) && (savedUserName || userName).trim()) return `@${(savedUserName || userName).trim()}`;
     const rawHandle = (spot.userHandle || '').trim();
     if (rawHandle) return `@${rawHandle}`;
@@ -3765,6 +4027,7 @@ const LeafletMapComponent = ({
   };
 
   const getSpotAuthorBadgeLabel = (spot: Spot): string => {
+    if (isSpotAnonymous(spot)) return '🕵️ 匿名投稿';
     if (spot.isOfficial) return '👑 公式ガイド';
     if (isMyOwnedSpot(spot)) return userRank.title;
     if (spot.userBadge) return spot.userBadge;
@@ -3778,11 +4041,12 @@ const LeafletMapComponent = ({
       (Boolean(nickname) && c.userName === nickname);
     if (isSelf) return displayName;
     if (c.nickname && c.nickname.trim()) return c.nickname.trim();
-    if (c.userId && c.userId === spot.userId && spot.userName) return spot.userName;
+    if (c.userId && c.userId === spot.userId && spot.userName && !isSpotAnonymous(spot)) return spot.userName;
     return c.userName || 'traveler';
   };
 
   const isAuthorOfSpot = (c: CommentItem, spot: Spot): boolean => {
+    if (isSpotAnonymous(spot)) return false;
     if (c.userId && spot.userId && c.userId === spot.userId) return true;
     if (
       isMyOwnedSpot(spot) &&
@@ -4009,6 +4273,45 @@ const LeafletMapComponent = ({
     }
     return false;
   };
+
+  const syncOwnNonAnonymousSpotsProfile = useCallback(
+    (nextUserName: string, nextDisplayName: string, nextAvatar: string, nextBadgeTitle: string) => {
+      const updatedSpots: Spot[] = [];
+      const safeAvatar = isBase64DataUrl(nextAvatar) ? '' : (nextAvatar || '');
+      setSpots((prev) => {
+        const next = prev.map((s) => {
+          if (!isMyOwnedSpot(s) || isSpotAnonymous(s)) return s;
+          const patched: Spot = {
+            ...s,
+            userName: nextDisplayName,
+            userHandle: nextUserName || s.userHandle,
+            userAvatar: safeAvatar,
+            userBadge: nextBadgeTitle,
+          };
+          updatedSpots.push(patched);
+          return patched;
+        });
+        saveSpotsSafelyToLocalStorage(next);
+        return next;
+      });
+
+      setSelectedSpot((prev) => {
+        if (!prev || !isMyOwnedSpot(prev) || isSpotAnonymous(prev)) return prev;
+        return {
+          ...prev,
+          userName: nextDisplayName,
+          userHandle: nextUserName || prev.userHandle,
+          userAvatar: safeAvatar,
+          userBadge: nextBadgeTitle,
+        };
+      });
+
+      updatedSpots.forEach((sp) => {
+        void syncSpotToSupabase(sp);
+      });
+    },
+    [isMyOwnedSpot]
+  );
 
   const registerSelfFriendDirectory = async (
     uid: string,
@@ -4742,6 +5045,13 @@ const LeafletMapComponent = ({
       setSavedUserName(nameValidation.normalizedName);
       setNickname(trimmedNick);
 
+      syncOwnNonAnonymousSpotsProfile(
+        nameValidation.normalizedName,
+        trimmedNick,
+        userAvatar,
+        userRank.title
+      );
+
       Promise.race([
         (async () => {
           await registerSelfFriendDirectory(
@@ -4791,11 +5101,13 @@ const LeafletMapComponent = ({
   const mapSupabaseRowToSpot = (d: any): Spot => {
     const firstM = Array.isArray(d.media_list) && d.media_list.length > 0 ? d.media_list[0] : undefined;
     const inferredExif = Boolean(firstM?.isExifLocation);
+    const inferredAnon = Boolean(d.is_anonymous || d.user_name === '匿名ユーザー');
     return {
       id: d.id,
       userId: d.user_id,
       userName: d.user_name,
-      userAvatar: d.user_avatar,
+      userAvatar: inferredAnon ? '' : d.user_avatar,
+      isAnonymous: inferredAnon,
       isOfficial: d.is_official,
       isFeatured: d.is_featured,
       isFirstExplorer: d.is_first_explorer,
@@ -4927,6 +5239,7 @@ const LeafletMapComponent = ({
               ...s,
               address: existing?.address || s.address || s.cityName,
               isExifLocation: existing?.isExifLocation ?? s.isExifLocation,
+              isAnonymous: existing?.isAnonymous ?? s.isAnonymous,
             });
           });
           const merged = Array.from(map.values());
@@ -4994,6 +5307,7 @@ const LeafletMapComponent = ({
                 ...s,
                 address: existing?.address || s.address || s.cityName,
                 isExifLocation: existing?.isExifLocation ?? s.isExifLocation,
+                isAnonymous: existing?.isAnonymous ?? s.isAnonymous,
               });
             });
             const merged = Array.from(map.values());
@@ -5325,6 +5639,13 @@ const LeafletMapComponent = ({
           setUserAvatarOffset(draftAvatarOffset);
           setIsAvatarEditorOpen(false);
 
+          syncOwnNonAnonymousSpotsProfile(
+            (savedUserName || userName).trim(),
+            nickname.trim() || (savedUserName || userName).trim() || 'traveler',
+            croppedUrl,
+            userRank.title
+          );
+
           if ((savedUserName || userName).trim() || nickname.trim()) {
             registerSelfFriendDirectory(
               currentUserId,
@@ -5341,6 +5662,12 @@ const LeafletMapComponent = ({
         }
       } catch {}
       setUserAvatar(draftAvatarDataUrl);
+      syncOwnNonAnonymousSpotsProfile(
+        (savedUserName || userName).trim(),
+        nickname.trim() || (savedUserName || userName).trim() || 'traveler',
+        draftAvatarDataUrl,
+        userRank.title
+      );
       setIsAvatarEditorOpen(false);
       showToast('🖼️ プロフィールアイコンを更新しました');
     };
@@ -5613,7 +5940,7 @@ const LeafletMapComponent = ({
     setReportTargetInfo({
       spotId: spot.id,
       targetTitle: spot.title,
-      targetUserName: spot.userName,
+      targetUserName: isSpotAnonymous(spot) ? '匿名ユーザー' : spot.userName,
     });
     setSelectedReportReason('spam_scam');
     setReportDetailNote('');
@@ -5984,6 +6311,7 @@ const LeafletMapComponent = ({
       setPendingUploads(pendingList);
       setCurrentUploadIndex(0);
       setSeparateCaptionsMode(false);
+      setIsPostAnonymous(false);
       const first = pendingList[0];
       const detectedSeason = getSeasonFromMonth(first.photoMonth || currentActualMonth, userCountry);
       setPostSeasonKey(detectedSeason);
@@ -6190,10 +6518,11 @@ const LeafletMapComponent = ({
       const newSpot: Spot = {
         id: `${current.id}-${Date.now()}`,
         userId: currentUserId,
-        userName: displayName,
-        userHandle: (savedUserName || userName).trim() || undefined,
-        userBadge: userRank.title,
-        userAvatar: isBase64DataUrl(userAvatar) ? '' : userAvatar,
+        userName: isPostAnonymous ? '匿名ユーザー' : displayName,
+        userHandle: isPostAnonymous ? undefined : ((savedUserName || userName).trim() || undefined),
+        userBadge: isPostAnonymous ? '🕵️ 匿名投稿' : userRank.title,
+        userAvatar: isPostAnonymous ? '' : (isBase64DataUrl(userAvatar) ? '' : userAvatar),
+        isAnonymous: isPostAnonymous,
         isFirstExplorer,
         viewsCount: 0,
         savedCount: 0,
@@ -6289,6 +6618,7 @@ const LeafletMapComponent = ({
       setPendingUploads([]);
       setCurrentUploadIndex(0);
       setSelectedPostSeasonalTags([]);
+      setIsPostAnonymous(false);
       showToast(`📍 「${placeLabel}」にスポットを投稿しました！`);
     }
   };
@@ -6942,7 +7272,7 @@ const LeafletMapComponent = ({
         onCopy={(e) => e.preventDefault()}
         onCut={(e) => e.preventDefault()}
         onContextMenu={(e) => e.preventDefault()}
-        onSelectStart={(e) => e.preventDefault()}
+        
         style={{
           background: '#ffffff',
           width: '100vw',
@@ -7106,7 +7436,7 @@ const LeafletMapComponent = ({
             onCopy={(e) => e.preventDefault()}
             onCut={(e) => e.preventDefault()}
             onContextMenu={(e) => e.preventDefault()}
-            onSelectStart={(e) => e.preventDefault()}
+            
             style={{
               position: 'fixed',
               inset: 0,
@@ -7358,7 +7688,7 @@ const LeafletMapComponent = ({
             </div>
 
             <div ref={exportRef} style={{ flex: 1, width: '100%', height: '100%', minHeight: '200px', position: 'relative', background: getMapContainerBgColor(mapTheme), boxSizing: 'border-box' }}>
-              <LeafletMapComponent
+              <MapLibreMapComponent
                 spots={filteredSpots}
                 center={currentMapCenter}
                 zoom={currentMapZoom}
@@ -7502,9 +7832,10 @@ const LeafletMapComponent = ({
                   const authorHandleText = getSpotAuthorHandleLabel(spot);
                   const rankBadgeText = getSpotRankBadgeText(spot);
                   const spotAvSrc = getSpotAvatarSrc(spot);
-                  const formattedAddress = formatSpotAddressDisplay(spot, userLangCode);
+                  const formattedAddress = formatSpotAddressDisplay(spot, userLangCode, userCountry);
                   const isLiked = likedSpotIds.includes(spot.id);
                   const isPopping = animatingLikeSpotId === spot.id;
+                  const anon = isSpotAnonymous(spot);
 
                   return (
                     <div
@@ -7589,7 +7920,7 @@ const LeafletMapComponent = ({
                               width: '30px',
                               height: '30px',
                               borderRadius: '50%',
-                              background: spotAvSrc ? `url(${spotAvSrc}) center/cover` : PIN_BLUE_COLOR,
+                              background: anon ? '#475569' : (spotAvSrc ? `url(${spotAvSrc}) center/cover` : PIN_BLUE_COLOR),
                               color: '#fff',
                               display: 'flex',
                               alignItems: 'center',
@@ -7601,7 +7932,7 @@ const LeafletMapComponent = ({
                               overflow: 'hidden',
                             }}
                           >
-                            {!spotAvSrc && (spot.userName || 'T').charAt(0)}
+                            {anon ? '🕵️' : (!spotAvSrc && (spot.userName || 'T').charAt(0))}
                           </div>
                           <div style={{ minWidth: 0 }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '5px', minWidth: 0 }}>
@@ -7650,7 +7981,7 @@ const LeafletMapComponent = ({
                               >
                                 🚨 通報
                               </button>
-                              {spot.userId !== 'user-official' && (
+                              {spot.userId !== 'user-official' && !anon && (
                                 <button
                                   type="button"
                                   onClick={() => startTwoStageBlockUser(spot.userId, spot.userName)}
@@ -7737,7 +8068,7 @@ const LeafletMapComponent = ({
               {rankingSpots.map((s, i) => {
                 const rank = i + 1;
                 const distBadge = getSpotDistanceBadgeText(s);
-                const formattedAddress = formatSpotAddressDisplay(s, userLangCode);
+                const formattedAddress = formatSpotAddressDisplay(s, userLangCode, userCountry);
                 const rowStyle =
                   rank === 1
                     ? { background: 'linear-gradient(135deg, #fef9c3 0%, #fef08a 100%)', border: '2px solid #eab308', borderRadius: '14px', marginBottom: '8px' }
@@ -7773,7 +8104,7 @@ const LeafletMapComponent = ({
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ fontSize: '14px', fontWeight: 'bold', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{s.title}</div>
                       <div style={{ fontSize: '11px', color: '#334155', fontWeight: 'bold', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', marginTop: '2px' }}>
-                        📍 住所: {formattedAddress}
+                        📍 {formattedAddress}
                         {distBadge ? ` (${distBadge})` : ''}
                       </div>
                       <div style={{ fontSize: '10.5px', color: '#64748b', marginTop: '2px' }}>
@@ -7854,7 +8185,7 @@ const LeafletMapComponent = ({
                   </div>
                 </div>
 
-                <div style={{ display: 'flex', gap: '8px', justifyContent: 'center', marginBottom: '8px' }}>
+                <div style={{ display: 'flex', gap: '8px', justifyContent: 'center' }}>
                   <button
                     onClick={() => setIsMyQrOpen(true)}
                     style={{ flex: 1, padding: '10px 12px', background: PIN_BLUE_COLOR, color: '#fff', border: 'none', borderRadius: '10px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}
@@ -7868,14 +8199,6 @@ const LeafletMapComponent = ({
                     <span>{t('scanQrCode')}</span>
                   </button>
                 </div>
-
-                <button
-                  type="button"
-                  onClick={handleOpenDataTransferModal}
-                  style={{ width: '100%', padding: '9px 12px', background: '#ffffff', color: PIN_BLUE_COLOR, border: `1px solid ${PIN_BLUE_COLOR}`, borderRadius: '10px', fontWeight: 'bold', fontSize: '11px', cursor: 'pointer' }}
-                >
-                  {t('transferMenuBtn')}
-                </button>
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '4px', marginBottom: '12px' }}>
@@ -7915,19 +8238,21 @@ const LeafletMapComponent = ({
                           src={resolveSpotThumbnailSrc(s)}
                           alt={s.title}
                           onError={(e) => {
-                            (e.currentTarget as HTMLImageElement).src = createCustomSpotPlaceholder(s.title || s.cityName || 'WAP', s.fileType === 'video');
+                            (e.currentTarget as HTMLImageElement).src = createCustomSpotPlaceholder(s.title || formatSpotAddressDisplay(s, userLangCode, userCountry) || 'WAP', s.fileType === 'video');
                           }}
                           style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
                           loading="lazy"
                         />
                       </div>
                       <div style={{ padding: '6px 8px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '4px' }}>
-                        <span
-                          onClick={() => handleOpenSpot(s)}
-                          style={{ fontSize: '11px', fontWeight: 'bold', color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', cursor: 'pointer', flex: 1 }}
-                        >
-                          {s.title}
-                        </span>
+                        <div onClick={() => handleOpenSpot(s)} style={{ minWidth: 0, flex: 1, cursor: 'pointer' }}>
+                          <div style={{ fontSize: '11px', fontWeight: 'bold', color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                            {s.title}
+                          </div>
+                          <div style={{ fontSize: '9.5px', color: '#64748b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                            📍 {formatSpotAddressDisplay(s, userLangCode, userCountry)}
+                          </div>
+                        </div>
                         <button
                           type="button"
                           onClick={(e) => {
@@ -8209,7 +8534,6 @@ const LeafletMapComponent = ({
             </button>
           </nav>
         )}
-
         {/* タイムラインのインラインコメントシート */}
         {currentTab === 'timeline' && timelineSpots.map((spot) => {
           const isCommentsOpen = openCommentsForSpot[spot.id] || false;
@@ -8713,7 +9037,8 @@ const LeafletMapComponent = ({
               {sortedAndFilteredMultiPosts.map(spot => {
                 const thumbSrc = resolveSpotThumbnailSrc(spot);
                 const spotAvSrc = getSpotAvatarSrc(spot);
-                const formattedAddr = formatSpotAddressDisplay(spot, userLangCode);
+                const formattedAddr = formatSpotAddressDisplay(spot, userLangCode, userCountry);
+                const anon = isSpotAnonymous(spot);
                 return (
                   <div
                     key={spot.id}
@@ -8736,10 +9061,10 @@ const LeafletMapComponent = ({
                     </div>
                     <div style={{ padding: '6px 10px', flexShrink: 0, background: '#ffffff' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '5px', marginBottom: '2px' }}>
-                        <div style={{ width: '16px', height: '16px', borderRadius: '50%', background: spotAvSrc ? `url(${spotAvSrc}) center/cover` : PIN_BLUE_COLOR, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '9px', fontWeight: 'bold', flexShrink: 0, overflow: 'hidden' }}>
-                          {!spotAvSrc && spot.userName.charAt(0)}
+                        <div style={{ width: '16px', height: '16px', borderRadius: '50%', background: anon ? '#475569' : (spotAvSrc ? `url(${spotAvSrc}) center/cover` : PIN_BLUE_COLOR), color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '9px', fontWeight: 'bold', flexShrink: 0, overflow: 'hidden' }}>
+                          {anon ? '🕵️' : (!spotAvSrc && spot.userName.charAt(0))}
                         </div>
-                        <span style={{ fontSize: '10px', fontWeight: 'bold', color: '#475569', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{spot.userName}</span>
+                        <span style={{ fontSize: '10px', fontWeight: 'bold', color: '#475569', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{anon ? '匿名ユーザー' : spot.userName}</span>
                       </div>
                       <div style={{ fontSize: '12px', fontWeight: 'bold', color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{spot.title}</div>
                       <div style={{ fontSize: '10px', color: '#64748b', marginTop: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -8976,14 +9301,14 @@ const LeafletMapComponent = ({
                           src={resolveSpotThumbnailSrc(s)}
                           alt={s.title}
                           onError={(e) => {
-                            (e.currentTarget as HTMLImageElement).src = createCustomSpotPlaceholder(s.title || s.cityName || 'WAP', s.fileType === 'video');
+                            (e.currentTarget as HTMLImageElement).src = createCustomSpotPlaceholder(s.title || formatSpotAddressDisplay(s, userLangCode, userCountry) || 'WAP', s.fileType === 'video');
                           }}
                           style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                         />
                       </div>
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontSize: '13px', fontWeight: 'bold', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{s.title}</div>
-                        <div style={{ fontSize: '11px', color: '#64748b' }}>📍 {formatSpotAddressDisplay(s, userLangCode)} ・ {getSpotPhotoDateKey(s)}</div>
+                        <div style={{ fontSize: '11px', color: '#64748b' }}>📍 {formatSpotAddressDisplay(s, userLangCode, userCountry)} ・ {getSpotPhotoDateKey(s)}</div>
                       </div>
                     </div>
                   ));
@@ -9328,7 +9653,7 @@ const LeafletMapComponent = ({
                 onClick={() => setIsModeSelectScreenOpen(false)}
                 style={{ background: '#f1f5f9', color: '#0f172a', border: 'none', borderRadius: '10px', padding: '8px 14px', fontSize: '15px', fontWeight: '900', cursor: 'pointer', flexShrink: 0, touchAction: 'manipulation' }}
               >
-                ← 戻る
+                ← {t('back')}
               </button>
 
               <div style={{ fontSize: '15px', fontWeight: '900', color: PIN_BLUE_COLOR, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -10551,11 +10876,12 @@ const LeafletMapComponent = ({
             (currentMedia?.description || selectedSpot.description || selectedSpot.title || '').trim();
           const displayedCaptionText =
             translatedDescriptions[selectedSpot.id] || captionSourceText;
-          const formattedAddress = formatSpotAddressDisplay(selectedSpot, userLangCode);
+          const formattedAddress = formatSpotAddressDisplay(selectedSpot, userLangCode, userCountry);
           const accuracyText = getLocationAccuracyLabel({
             isExifLocation: currentMedia?.isExifLocation ?? selectedSpot.isExifLocation,
           });
           const isDetailLiked = likedSpotIds.includes(selectedSpot.id);
+          const anon = isSpotAnonymous(selectedSpot);
 
           return (
             <div style={{ position: 'fixed', inset: 0, background: '#ffffff', color: '#0f172a', zIndex: 2000, display: 'flex', flexDirection: 'column', overflow: 'hidden', boxSizing: 'border-box', paddingBottom: 'calc(16px + env(safe-area-inset-bottom, 0px))' }}>
@@ -10589,7 +10915,7 @@ const LeafletMapComponent = ({
                       >
                         {t('reportSpot')}
                       </button>
-                      {selectedSpot.userId !== 'user-official' && (
+                      {selectedSpot.userId !== 'user-official' && !anon && (
                         <button
                           onClick={() => startTwoStageBlockUser(selectedSpot.userId, selectedSpot.userName)}
                           style={{ background: '#f1f5f9', color: '#64748b', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '5px 8px', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}
@@ -10620,7 +10946,7 @@ const LeafletMapComponent = ({
                       width: '30px',
                       height: '30px',
                       borderRadius: '50%',
-                      background: spotAvSrc ? `url(${spotAvSrc}) center/cover` : PIN_BLUE_COLOR,
+                      background: anon ? '#475569' : (spotAvSrc ? `url(${spotAvSrc}) center/cover` : PIN_BLUE_COLOR),
                       color: '#fff',
                       display: 'flex',
                       alignItems: 'center',
@@ -10631,7 +10957,7 @@ const LeafletMapComponent = ({
                       overflow: 'hidden',
                     }}
                   >
-                    {!spotAvSrc && (selectedSpot.userName || 'T').charAt(0)}
+                    {anon ? '🕵️' : (!spotAvSrc && (selectedSpot.userName || 'T').charAt(0))}
                   </div>
                   <div style={{ minWidth: 0, flex: 1 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
@@ -10740,7 +11066,7 @@ const LeafletMapComponent = ({
 
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px', background: '#f8fafc', padding: '8px 12px', borderRadius: '12px', border: '1px solid #e2e8f0', marginBottom: '10px', fontSize: '12px' }}>
                   <span style={{ fontWeight: 'bold', color: '#0f172a' }}>
-                    📍 住所: {formattedAddress} ・ {getSpotPhotoDateKey(selectedSpot)}
+                    📍 {formattedAddress} ・ {getSpotPhotoDateKey(selectedSpot)}
                   </span>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                     <span
@@ -10966,6 +11292,10 @@ const LeafletMapComponent = ({
                 <button type="button" onClick={() => setPendingUploads([])} style={bigCloseBtnStyle}>✕</button>
               </div>
 
+              <div style={{ background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '10px', padding: '9px 11px', marginBottom: '12px', fontSize: '11px', color: '#92400e', lineHeight: '1.5', fontWeight: 'bold' }}>
+                🏠 {t('homeSafetyGuide')}
+              </div>
+
               <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '10px', touchAction: 'manipulation' }}>
                 <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                   <label
@@ -11155,6 +11485,18 @@ const LeafletMapComponent = ({
                             </button>
                           );
                         })}
+                      </div>
+
+                      <div style={{ background: '#f8fafc', padding: '10px 12px', borderRadius: '12px', border: '1px solid #e2e8f0', marginBottom: '12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontSize: '12px', fontWeight: '900', color: '#0f172a' }}>🕵️ {t('anonymousPostLabel')}</div>
+                          <div style={{ fontSize: '10px', color: '#64748b' }}>{t('anonymousPostDesc')}</div>
+                        </div>
+                        <FlickToggleSwitch
+                          checked={isPostAnonymous}
+                          onChange={(next) => setIsPostAnonymous(next)}
+                          activeColor={PIN_BLUE_COLOR}
+                        />
                       </div>
 
                       <div style={{ background: '#f8fafc', padding: '10px 12px', borderRadius: '12px', border: '1px solid #e2e8f0', marginBottom: '12px', touchAction: 'manipulation' }}>
