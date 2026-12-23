@@ -303,7 +303,7 @@ function saveSpotsSafelyToLocalStorage(spotList: Spot[]) {
   }
 }
 
-export const IOS_INFO_PLIST_DESCRIPTIONS = {
+const IOS_INFO_PLIST_DESCRIPTIONS = {
   NSLocationWhenInUseUsageDescription:
     '周辺の旅のスポットを検索・表示し、現在地を中心にマップを表示するために位置情報を利用します',
   NSCameraUsageDescription:
@@ -312,7 +312,7 @@ export const IOS_INFO_PLIST_DESCRIPTIONS = {
     '旅のスポット投稿やプロフィール設定、QRコード画像読み取りのために写真・動画ライブラリを利用します',
 } as const;
 
-export const REPORT_REASONS = [
+const REPORT_REASONS = [
   { id: 'spam_scam', label: 'スパム・詐欺・外部誘導' },
   { id: 'harassment', label: '暴言・誹謗中傷・嫌がらせ' },
   { id: 'sexual_inappropriate', label: '性的・露骨・不適切な表現' },
@@ -323,7 +323,7 @@ export const REPORT_REASONS = [
 
 export type ReportReasonId = (typeof REPORT_REASONS)[number]['id'];
 
-export const BLOCK_REASONS = [
+const BLOCK_REASONS = [
   { id: 'spam', label: 'スパム・宣伝・外部誘導が多い' },
   { id: 'harassment', label: '不快なコメント・嫌がらせ・暴言' },
   { id: 'inappropriate_content', label: '不適切な写真・動画・投稿内容' },
@@ -1534,7 +1534,7 @@ function getUserTitle(count: number, lang: string) {
   return { title: '🐣 旅のビギナー', color: '#94a3b8' };
 }
 
-export const LANGUAGES: Record<string, { name: string; nativeName: string; flag: string }> = {
+const LANGUAGES: Record<string, { name: string; nativeName: string; flag: string }> = {
   ja: { name: 'Japanese', nativeName: '日本語', flag: '🇯🇵' },
   en: { name: 'English', nativeName: 'English', flag: '🇬🇧' },
   ko: { name: 'Korean', nativeName: '한국어', flag: '🇰🇷' },
@@ -1922,10 +1922,10 @@ function buildDictionaryForLang(langCode: string): Record<string, string> {
     uk: { map: 'Карта', feed: 'Стрічка', ranking: 'Рейтинг', profile: 'Профіль', addMedia: 'Додати фото / відео', settings: '⚙️ Налаштування', close: 'Закрити' },
   };
 
-  return {
+  return ({
     ...enBase,
     ...(localizedMap[langCode] || {}),
-  };
+  }) as Record<string, string>;
 }
 
 const RAW_WORLD_COUNTRIES: [string, string, string, string, number, number, number][] = [
@@ -2169,7 +2169,7 @@ const RAW_WORLD_COUNTRIES: [string, string, string, string, number, number, numb
   ['AQ', '南極地域', 'Antarctica', '🦘 オセアニア', -75.2509, -0.0713, 3],
 ];
 
-export const COUNTRIES: Record<string, { names: Record<string, string>; flag: string; region: string; lat: number; lon: number; zoom: number }> = (() => {
+const COUNTRIES: Record<string, { names: Record<string, string>; flag: string; region: string; lat: number; lon: number; zoom: number }> = (() => {
   const map: Record<string, { names: Record<string, string>; flag: string; region: string; lat: number; lon: number; zoom: number }> = {};
   RAW_WORLD_COUNTRIES.forEach(([code, ja, en, region, lat, lon, zoom]) => {
     const flagChar = code.length === 2
@@ -3295,7 +3295,7 @@ export default function WapApp() {
   const avatarDragRef = useRef<{ active: boolean; startX: number; startY: number }>({ active: false, startX: 0, startY: 0 });
   const avatarPinchDistRef = useRef<number | null>(null);
   const avatarPinchScaleRef = useRef<number>(1);
-  const avatarPointersRef = useRef>(new Map());
+  const avatarPointersRef = useRef<Map<number,  { x: number; y: number }>>(new Map());
 
   const [notificationsEnabled, setNotificationsEnabled] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
@@ -7275,7 +7275,6 @@ export default function WapApp() {
         onCopy={(e) => e.preventDefault()}
         onCut={(e) => e.preventDefault()}
         onContextMenu={(e) => e.preventDefault()}
-        onSelectStart={(e) => e.preventDefault()}
         style={{
           background: '#ffffff',
           width: '100vw',
@@ -7439,7 +7438,6 @@ export default function WapApp() {
             onCopy={(e) => e.preventDefault()}
             onCut={(e) => e.preventDefault()}
             onContextMenu={(e) => e.preventDefault()}
-            onSelectStart={(e) => e.preventDefault()}
             style={{
               position: 'fixed',
               inset: 0,
