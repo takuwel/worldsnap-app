@@ -2864,6 +2864,9 @@ const MapLibreMapComponent = ({
       if (typeof window !== 'undefined' && maplibregl) {
       }
       maplibreLibRef.current = maplibregl;
+      try {
+        (maplibregl as any).workerUrl = "https://unpkg.com/maplibre-gl@6.23.1/dist/maplibre-gl-worker.js";
+      } catch {}
 
         const map = new maplibregl.Map({
           container: mapRef.current,
