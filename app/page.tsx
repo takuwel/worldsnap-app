@@ -2862,18 +2862,8 @@ const MapLibreMapComponent = ({
         const mlModule: any = await import('maplibre-gl');
         const maplibregl = mlModule.default || mlModule;
       if (typeof window !== 'undefined' && maplibregl) {
-        delete (maplibregl as any).workerClass;
-        (maplibregl as any).workerUrl = '/maplibre-gl-worker.mjs';
-        if (!(window as any).__wapWorkerBlobPatched && typeof fetch === 'function' && typeof URL !== 'undefined') {
-          (window as any).__wapWorkerBlobPatched = true;
-          fetch('/maplibre-gl-worker.mjs')
-            .then((r) => (r.ok ? r.text() : Promise.reject(new Error(String(r.status)))))
-            .then((code) => {
-              const blob = new Blob([code], { type: 'application/javascript' });
-              (maplibregl as any).workerUrl = URL.createObjectURL(blob);
-            })
-            .catch(() => {});
-        }
+        try { delete (maplibregl as any).workerClass; } catch {}
+        (maplibregl as any).workerUrl = new URL('/maplibre-gl-worker.mjs', window.location.origin).href;
       }
       maplibreLibRef.current = maplibregl;
 
