@@ -2878,6 +2878,20 @@ const MapLibreMapComponent = ({
          style: tileConfig.styleUrl,
           projection: { type: 'globe' },
         });
+      map.on('style.load', () => {
+        try {
+          map.setProjection({ type: 'globe' });
+        } catch {}
+        try {
+          map.setFog({
+            color: 'rgba(248, 250, 252, 0.92)',
+            'high-color': 'rgba(219, 234, 254, 0.65)',
+            'horizon-blend': 0.08,
+            'space-color': 'rgba(241, 245, 249, 1)',
+            'star-intensity': 0,
+          });
+        } catch {}
+      });
 
         mapInstanceRef.current = map;
         if (typeof window !== 'undefined') { (window as any).mapInstanceRef = mapInstanceRef; }
