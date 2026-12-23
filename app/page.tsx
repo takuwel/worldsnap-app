@@ -2864,15 +2864,9 @@ const MapLibreMapComponent = ({
       if (typeof window !== 'undefined' && maplibregl) {
       }
       maplibreLibRef.current = maplibregl;
-      if (typeof window !== "undefined" && !(window as any).__wapModuleWorkerBlobReady) {
-        (window as any).__wapModuleWorkerBlobReady = true;
-        fetch("/maplibre-gl-worker.mjs", { cache: "no-store" })
-          .then((res) => (res.ok ? res.text() : Promise.reject(new Error(String(res.status)))))
-          .then((code) => {
-            const blob = new Blob([code], { type: "application/javascript" });
-            (maplibregl as any).workerUrl = URL.createObjectURL(blob);
-          })
-          .catch(() => {});
+      if (typeof window !== 'undefined' && maplibregl) {
+        (maplibregl as any).workerUrl = '/maplibre-gl-worker.mjs';
+      }
       }
       
 
