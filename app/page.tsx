@@ -2864,9 +2864,17 @@ const MapLibreMapComponent = ({
       if (typeof window !== 'undefined' && maplibregl) {
       }
       maplibreLibRef.current = maplibregl;
-      try {
-        (maplibregl as any).workerUrl = "https://unpkg.com/maplibre-gl@6.23.1/dist/maplibre-gl-worker.js";
-      } catch {}
+      if (typeof window !== "undefined" && !(window as any).__wapModuleWorkerBlobReady) {
+        (window as any).__wapModuleWorkerBlobReady = true;
+        fetch("/maplibre-gl-worker.mjs", { cache: "no-store" })
+          .then((res) => (res.ok ? res.text() : Promise.reject(new Error(String(res.status)))))
+          .then((code) => {
+            const blob = new Blob([code], { type: "application/javascript" });
+            (maplibregl as any).workerUrl = URL.createObjectURL(blob);
+          })
+          .catch(() => {});
+      }
+      
 
         const map = new maplibregl.Map({
           container: mapRef.current,
