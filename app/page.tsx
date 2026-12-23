@@ -2862,8 +2862,6 @@ const MapLibreMapComponent = ({
         const mlModule: any = await import('maplibre-gl');
         const maplibregl = mlModule.default || mlModule;
       if (typeof window !== 'undefined' && maplibregl) {
-        try { delete (maplibregl as any).workerClass; } catch {}
-        // (maplibregl as any).workerUrl = new URL('/maplibre-gl-worker.mjs', window.location.origin).href;
       }
       maplibreLibRef.current = maplibregl;
 
