@@ -2871,7 +2871,7 @@ const MapLibreMapComponent = ({
           container: mapRef.current,
           center: [center[1], center[0]],
           zoom: Math.max(2, Math.min(17, zoom - 1)),
-          minZoom: 2,
+          minZoom: 0,
           maxZoom: 18,
           attributionControl: false,
           doubleClickZoom: false,
@@ -2881,15 +2881,9 @@ const MapLibreMapComponent = ({
       map.on('style.load', () => {
         try {
           map.setProjection({ type: 'globe' });
-        } catch {}
-        try {
-          map.setFog({
-            color: 'rgba(248, 250, 252, 0.92)',
-            'high-color': 'rgba(219, 234, 254, 0.65)',
-            'horizon-blend': 0.08,
-            'space-color': 'rgba(241, 245, 249, 1)',
-            'star-intensity': 0,
-          });
+      map.once('load', () => {
+        try { map.setProjection({ type: 'globe' }); } catch {}
+      });
         } catch {}
       });
 
