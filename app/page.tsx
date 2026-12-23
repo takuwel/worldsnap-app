@@ -2861,7 +2861,24 @@ const MapLibreMapComponent = ({
       try {
         const mlModule: any = await import('maplibre-gl');
         const maplibregl = mlModule.default || mlModule;
-      if (typeof window !== 'undefined' && maplibregl) { (maplibregl as any).workerUrl = '/maplibre-gl-worker.mjs'; }
+      if (typeof window !== 'undefined' && maplibregl) {
+        class LocalMapLibreWorker implements Worker {
+          private worker: Worker;
+          constructor() {
+            this.worker = new Worker('/maplibre-gl-worker.mjs', { type: 'module' });
+          }
+          get onmessage() { return this.worker.onmessage; }
+          set onmessage(v) { this.worker.onmessage = v; }
+          get onerror() { return this.worker.onerror; }
+          set onerror(v) { this.worker.onerror = v; }
+          postMessage(msg: any, transfer?: any) { return this.worker.postMessage(msg, transfer); }
+          terminate() { return this.worker.terminate(); }
+          addEventListener(type: any, listener: any, options?: any) { return this.worker.addEventListener(type, listener, options); }
+          removeEventListener(type: any, listener: any, options?: any) { return this.worker.removeEventListener(type, listener, options); }
+          dispatchEvent(event: Event) { return this.worker.dispatchEvent(event); }
+        }
+        (maplibregl as any).workerClass = LocalMapLibreWorker;
+      }
         if (isCancelled || !mapRef.current || mapInstanceRef.current) return;
 
         maplibreLibRef.current = maplibregl;
