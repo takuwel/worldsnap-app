@@ -2861,7 +2861,7 @@ const MapLibreMapComponent = ({
       try {
         const mlModule: any = await import('maplibre-gl');
         const maplibregl = mlModule.default || mlModule;
-      if (typeof window !== 'undefined' && maplibregl) { (maplibregl as any).workerUrl = 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl-csp-worker.js'; }
+      if (typeof window !== 'undefined' && maplibregl) { (maplibregl as any).workerUrl = '/maplibre-gl-worker.mjs'; }
         if (isCancelled || !mapRef.current || mapInstanceRef.current) return;
 
         maplibreLibRef.current = maplibregl;
