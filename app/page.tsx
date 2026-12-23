@@ -2863,7 +2863,7 @@ const MapLibreMapComponent = ({
         const maplibregl = mlModule.default || mlModule;
       if (typeof window !== 'undefined' && maplibregl) {
         try { delete (maplibregl as any).workerClass; } catch {}
-        (maplibregl as any).workerUrl = new URL('/maplibre-gl-worker.mjs', window.location.origin).href;
+        // (maplibregl as any).workerUrl = new URL('/maplibre-gl-worker.mjs', window.location.origin).href;
       }
       maplibreLibRef.current = maplibregl;
 
