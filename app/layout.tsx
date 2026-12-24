@@ -2900,6 +2900,16 @@ const MapLibreMapComponent = ({
         });
 
         mapInstanceRef.current = map;
+      const applyGlobe = () => {
+        try {
+          const m = map as unknown as { setProjection?: (p: { type: string }) => void };
+          if (typeof m.setProjection === "function") m.setProjection({ type: "globe" });
+        } catch {}
+      };
+      applyGlobe();
+      map.on("style.load", applyGlobe);
+      map.once("load", applyGlobe);
+
       try {
         const m = map as unknown as { setProjection?: (p: { type: string }) => void };
         if (typeof m.setProjection === "function") m.setProjection({ type: "globe" });
