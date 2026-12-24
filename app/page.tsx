@@ -2861,38 +2861,51 @@ const MapLibreMapComponent = ({
       try {
         const mlModule: any = await import('maplibre-gl');
         const maplibregl = mlModule.default || mlModule;
-      if (typeof window !== 'undefined' && !(window as any).__wapModuleWorkerBlobReady) {
-       (window as any).__wapModuleWorkerBlobReady = true;
-       try {
-         const res = await fetch("/maplibre-gl-worker.mjs", { cache: "no-store" });
-         if (res.ok) {
-           const code = await res.text();
-           const blob = new Blob([code], { type: "application/javascript" });
-           (maplibregl as any).workerUrl = URL.createObjectURL(blob);
-         }
-       } catch {}
-     }
-      
-
-        if (typeof window !== "undefined" && maplibregl && !(maplibregl as any).workerUrl) {
-          (maplibregl as any).workerUrl = "/maplibre-gl-worker.mjs";
+      if (typeof window !== 'undefined') {
+        const w = window as any;
+        if (!w.__wapWorkerPatched) {
+          w.__wapWorkerPatched = true;
+          const OrigWorker = window.Worker;
+          let workerBlobPromise: Promise<string> | null = null;
+          const getWorkerBlobUrl = () => {
+            if (!workerBlobPromise) {
+              workerBlobPromise = fetch("/maplibre-gl-worker.mjs", { cache: "no-store" })
+                .then((r) => (r.ok ? r.text() : Promise.reject(new Error(String(r.status)))))
+                .then((code) => URL.createObjectURL(new Blob([code], { type: "application/javascript" })))
+                .catch(() => "/maplibre-gl-worker.mjs");
+            }
+            return workerBlobPromise;
+          };
+          const PatchedWorker = new Proxy(OrigWorker, {
+            construct(target, args: any[], newTarget) {
+              const url = String(args[0] ?? "");
+              if (url.includes("ca4dcb09") || url.includes("maplibre-gl-worker") || url === window.location.origin + "/") {
+                const ProxyCtor = function (this: any, _u: any, opts: any) {
+                  const holder: any = new EventTarget();
+                  getWorkerBlobUrl().then((blobUrl) => {
+                    const real = new target(blobUrl, { ...(opts || {}), type: "module" });
+                    holder.postMessage = (msg: any, tr?: any) => real.postMessage(msg, tr);
+                    holder.terminate = () => real.terminate();
+                    Object.defineProperty(holder, "onmessage", {
+                      set(fn) { real.onmessage = fn; },
+                      get() { return real.onmessage; },
+                    });
+                    Object.defineProperty(holder, "onerror", {
+                      set(fn) { real.onerror = fn; },
+                      get() { return real.onerror; },
+                    });
+                    real.addEventListener("message", (e) => holder.dispatchEvent(new MessageEvent("message", { data: e.data })));
+                    real.addEventListener("error", (e) => holder.dispatchEvent(new ErrorEvent("error", e)));
+                  });
+                  return holder;
+                } as any;
+                return Reflect.construct(ProxyCtor, args, ProxyCtor);
+              }
+              return Reflect.construct(target, args, newTarget);
+            },
+          });
+          window.Worker = PatchedWorker as any;
         }
-        const map = new maplibregl.Map({
-          container: mapRef.current,
-          center: [center[1], center[0]],
-          zoom: Math.max(2, Math.min(17, zoom - 1)),
-          minZoom: 0,
-          maxZoom: 18,
-          attributionControl: false,
-          doubleClickZoom: false,
-         style: tileConfig.styleUrl,
-          projection: { type: 'globe' },
-        });
-      map.on('style.load', () => {
-        try {
-          map.setProjection({ type: 'globe' });
-      map.once('load', () => {
-        try { map.setProjection({ type: 'globe' }); } catch {}
       });
         } catch {}
       });
