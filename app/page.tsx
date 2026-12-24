@@ -2906,8 +2906,6 @@ const MapLibreMapComponent = ({
           });
           window.Worker = PatchedWorker as any;
         }
-        } catch {}
-      });
 
         mapInstanceRef.current = map;
         if (typeof window !== 'undefined') { (window as any).mapInstanceRef = mapInstanceRef; }
