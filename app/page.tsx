@@ -2874,6 +2874,9 @@ const MapLibreMapComponent = ({
      }
       
 
+        if (typeof window !== "undefined" && maplibregl && !(maplibregl as any).workerUrl) {
+          (maplibregl as any).workerUrl = "/maplibre-gl-worker.mjs";
+        }
         const map = new maplibregl.Map({
           container: mapRef.current,
           center: [center[1], center[0]],
