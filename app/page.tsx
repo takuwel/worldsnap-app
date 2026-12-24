@@ -2861,19 +2861,17 @@ const MapLibreMapComponent = ({
       try {
         const mlModule: any = await import('maplibre-gl');
         const maplibregl = mlModule.default || mlModule;
-      if (typeof window !== 'undefined' && maplibregl) {
-      }
-      maplibreLibRef.current = maplibregl;
-      if (typeof window !== "undefined" && !(window as any).__wapModuleWorkerBlobReady) {
-        (window as any).__wapModuleWorkerBlobReady = true;
-        fetch("/maplibre-gl-worker.mjs", { cache: "no-store" })
-          .then((res) => (res.ok ? res.text() : Promise.reject(new Error(String(res.status)))))
-          .then((code) => {
-            const blob = new Blob([code], { type: "application/javascript" });
-            (maplibregl as any).workerUrl = URL.createObjectURL(blob);
-          })
-          .catch(() => {});
-      }
+      if (typeof window !== 'undefined' && !(window as any).__wapModuleWorkerBlobReady) {
+       (window as any).__wapModuleWorkerBlobReady = true;
+       try {
+         const res = await fetch("/maplibre-gl-worker.mjs", { cache: "no-store" });
+         if (res.ok) {
+           const code = await res.text();
+           const blob = new Blob([code], { type: "application/javascript" });
+           (maplibregl as any).workerUrl = URL.createObjectURL(blob);
+         }
+       } catch {}
+     }
       
 
         const map = new maplibregl.Map({
