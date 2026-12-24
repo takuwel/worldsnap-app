@@ -2965,10 +2965,6 @@ const MapLibreMapComponent = ({
             notifyReadyOnce();
           }
         }, 80);
-      } catch {
-        notifyReadyOnce();
-      }
-    };
 
     setupMap();
 
