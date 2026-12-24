@@ -2880,23 +2880,7 @@ const MapLibreMapComponent = ({
           maxZoom: 18,
           attributionControl: false,
           doubleClickZoom: false,
-          style: {
-            version: 8,
-            sources: {
-              wapTiles: {
-                type: 'raster',
-                tiles: [tileConfig.url],
-                tileSize: 256,
-              },
-            },
-            layers: [
-              {
-                id: 'wap-raster-layer',
-                type: 'raster',
-                source: 'wapTiles',
-              },
-            ],
-          },
+          style: "https://tiles.openfreemap.org/styles/liberty",
         });
 
         mapInstanceRef.current = map;
