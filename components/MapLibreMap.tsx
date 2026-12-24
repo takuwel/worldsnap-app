@@ -77,6 +77,12 @@ export default function MapLibreMap<T extends MapSpot = MapSpot>({
     const container = containerRef.current;
     if (!container || mapRef.current) return;
 
+    const ml = maplibregl as unknown as { workerUrl?: string; setWorkerUrl?: (url: string) => void };
+    if (typeof ml.setWorkerUrl === "function") {
+      ml.setWorkerUrl("/maplibre-gl-worker.mjs");
+    } else {
+      ml.workerUrl = "/maplibre-gl-worker.mjs";
+    }
     const map = new maplibregl.Map({
       container,
       style: styleUrl,
