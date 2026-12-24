@@ -2989,6 +2989,7 @@ const MapLibreMapComponent = ({
         try { mapInstanceRef.current.remove(); } catch {}
         mapInstanceRef.current = null;
       }
+      }
   }, []);
 
   useEffect(() => {
