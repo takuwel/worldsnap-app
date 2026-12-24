@@ -2908,11 +2908,16 @@ const MapLibreMapComponent = ({
                 ? ["coalesce", ["get", "name:ja"], ["get", "name:latin"], ["get", "name"]]
                 : ["coalesce", ["get", "name:" + lang], ["get", "name:en"], ["get", "name:latin"], ["get", "name"]];
 
+            const symbolInfo = [];
             for (const layer of layers) {
               if (layer.type !== "symbol") continue;
+              symbolInfo.push({ id: layer.id, sourceLayer: (layer as { "source-layer"?: string })["source-layer"] || "" });
               try {
                 map.setLayoutProperty(layer.id, "text-field", nameExpr as unknown as string);
               } catch {}
+            }
+            if (typeof window !== "undefined") {
+              (window as unknown as { __WAP_MAP_SYMBOL_LAYERS__?: unknown }).__WAP_MAP_SYMBOL_LAYERS__ = symbolInfo;
             }
           } catch {}
         };
