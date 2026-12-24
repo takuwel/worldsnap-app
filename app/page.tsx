@@ -2990,7 +2990,6 @@ const MapLibreMapComponent = ({
         mapInstanceRef.current = null;
       }
       }
-  }, []);
 
   useEffect(() => {
     const map = mapInstanceRef.current;
