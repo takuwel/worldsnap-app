@@ -2864,6 +2864,13 @@ const MapLibreMapComponent = ({
         if (isCancelled || !mapRef.current || mapInstanceRef.current) return;
 
         maplibreLibRef.current = maplibregl;
+      const ml = maplibregl as unknown as { workerUrl?: string; setWorkerUrl?: (url: string) => void };
+      if (typeof ml.setWorkerUrl === "function") {
+        ml.setWorkerUrl("/maplibre-gl-worker.mjs");
+      } else {
+        ml.workerUrl = "/maplibre-gl-worker.mjs";
+      }
+
 
         const map = new maplibregl.Map({
           container: mapRef.current,
