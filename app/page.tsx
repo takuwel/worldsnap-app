@@ -2906,7 +2906,6 @@ const MapLibreMapComponent = ({
           });
           window.Worker = PatchedWorker as any;
         }
-      });
         } catch {}
       });
 
