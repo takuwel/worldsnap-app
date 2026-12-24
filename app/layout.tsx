@@ -2900,6 +2900,11 @@ const MapLibreMapComponent = ({
         });
 
         mapInstanceRef.current = map;
+      try {
+        const m = map as unknown as { setProjection?: (p: { type: string }) => void };
+        if (typeof m.setProjection === "function") m.setProjection({ type: "globe" });
+      } catch {}
+
 
         map.on('load', () => {
           notifyReadyOnce();
