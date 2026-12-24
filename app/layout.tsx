@@ -2893,6 +2893,32 @@ const MapLibreMapComponent = ({
       applyGlobe();
       map.on("style.load", applyGlobe);
       map.once("load", applyGlobe);
+        const applyMapLocaleAndLabels = () => {
+          try {
+            const rawLang =
+              (typeof window !== "undefined" &&
+                (window as unknown as { __WAP_LANG__?: string }).__WAP_LANG__) ||
+              (typeof navigator !== "undefined" ? navigator.language : "en") ||
+              "en";
+            const lang = String(rawLang).toLowerCase().split("-")[0] || "en";
+            const styleObj = map.getStyle();
+            const layers = styleObj?.layers || [];
+            const nameExpr =
+              lang === "ja"
+                ? ["coalesce", ["get", "name:ja"], ["get", "name:latin"], ["get", "name"]]
+                : ["coalesce", ["get", "name:" + lang], ["get", "name:en"], ["get", "name:latin"], ["get", "name"]];
+
+            for (const layer of layers) {
+              if (layer.type !== "symbol") continue;
+              try {
+                map.setLayoutProperty(layer.id, "text-field", nameExpr as unknown as string);
+              } catch {}
+            }
+          } catch {}
+        };
+        map.on("style.load", applyMapLocaleAndLabels);
+        map.once("load", applyMapLocaleAndLabels);
+
 
       try {
         const m = map as unknown as { setProjection?: (p: { type: string }) => void };
