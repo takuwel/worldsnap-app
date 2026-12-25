@@ -2883,7 +2883,7 @@ const MapLibreMapComponent = ({
           style: "https://tiles.openfreemap.org/styles/liberty",
         });
 
-        mapInstanceRef.current = map;
+        mapInstanceRef.current = map; (globalThis as { __wapMapInstance?: unknown }).__wapMapInstance = mapInstanceRef.current;
       const applyGlobe = () => {
         try {
           const m = map as unknown as { setProjection?: (p: { type: string }) => void };
@@ -3318,7 +3318,7 @@ const applySpaceBackdrop = () => {
       placeLabelsRef.current = [];
       if (mapInstanceRef.current) {
         try { mapInstanceRef.current.remove(); } catch {}
-        mapInstanceRef.current = null;
+        mapInstanceRef.current = null; (globalThis as { __wapMapInstance?: unknown }).__wapMapInstance = mapInstanceRef.current;
       }
     };
   }, []);
@@ -3706,7 +3706,7 @@ export default function WapApp() {
   const [focusedSpotId, setFocusedSpotId] = useState<string | null>(null);
   const [isModeSelectScreenOpen, setIsModeSelectScreenOpen] = useState<boolean>(false);
   const [mapTheme, setMapTheme] = useState<MapThemeType>('light');
-  const [displayScope, setDisplayScope] = useState<DisplayScope>('world');
+  const [displayScope, setDisplayScope] = useState<DisplayScope>('world'); (globalThis as { __wapMapScope?: unknown }).__wapMapScope = displayScope;
   const [mapSearchKeyword, setMapSearchKeyword] = useState<string>('');
   const [activeSearchFilter, setActiveSearchFilter] = useState<string>('');
   const [timelineSearchKeyword, setTimelineSearchKeyword] = useState<string>('');
@@ -3790,7 +3790,7 @@ export default function WapApp() {
   const [userGpsCoords, setUserGpsCoords] = useState<[number, number] | null>(null);
 
   const [currentMapCenter, setCurrentMapCenter] = useState<[number, number]>([36.2048, 138.2529]);
-  const [currentMapZoom, setCurrentMapZoom] = useState<number>(5);
+  const [currentMapZoom, setCurrentMapZoom] = useState<number>(5); (globalThis as { __wapCurrentZoom?: number }).__wapCurrentZoom = currentMapZoom;
 
   const [targetCenter, setTargetCenter] = useState<[number, number] | null>(null);
   const [targetZoom, setTargetZoom] = useState<number | null>(null);
