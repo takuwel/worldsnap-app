@@ -4281,8 +4281,10 @@ export default function WapApp() {
   useEffect(() => {
     const rawMap = (globalThis as { __wapMapInstance?: any }).__wapMapInstance;
     const map = rawMap && typeof rawMap.getStyle === "function" ? rawMap : null;
-    if (!map || !isMapReady) return;
-    const isGlobeZoom = currentMapZoom < 4.2;
+    (globalThis as { __wapFlightEffectDebug?: unknown }).__wapFlightEffectDebug = { hasMap: Boolean(map), isMapReady, currentMapZoom, scopeVal: (globalThis as { __wapMapScope?: unknown }).__wapMapScope };
+    if (!map) return;
+    const liveZoom = typeof map?.getZoom === "function" ? map.getZoom() : currentMapZoom;
+    const isGlobeZoom = (typeof liveZoom === "number" && Number.isFinite(liveZoom) ? liveZoom : currentMapZoom) < 4.2;
     const scopeVal = (globalThis as { __wapMapScope?: unknown }).__wapMapScope;
     const isMyMapView = scopeVal === "myMap" || scopeVal === "my" || scopeVal === "mine";
     const syncFn = (globalThis as { wapSyncGlobeFlightOverlay?: (m: unknown, o: Record<string, unknown>) => (() => void) }).wapSyncGlobeFlightOverlay;
