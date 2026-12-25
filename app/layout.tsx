@@ -3041,7 +3041,7 @@ const wapSyncGlobeFlightOverlay = (
   }
   wapEnsurePlaneIcon(map); // wapFlightStyleWait
 
-  (globalThis as { __wapFlightTrace?: unknown }).__wapFlightTrace = { enabled: opts.enabled, spotsLen: (opts.spots || []).length, ownerSize: opts.myOwnerIds?.size ?? 0, hasIsOwned: typeof opts.isMyOwnedSpot === "function" };
+  (globalThis as { __wapFlightTrace?: unknown }).__wapFlightTrace = { enabled: opts.enabled, spotsLen: (opts.spots || []).length, candidates: ["filteredSpots"], ownerSize: opts.myOwnerIds?.size ?? 0, hasIsOwned: typeof opts.isMyOwnedSpot === "function" };
   const mine = (opts.spots || []).filter((s) => {
     if (!s) return false;
     if (typeof opts.isMyOwnedSpot === "function") return Boolean(opts.isMyOwnedSpot(s));
