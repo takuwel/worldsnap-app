@@ -3011,170 +3011,253 @@ const wapSyncGlobeFlightOverlay = (
     isMyOwnedSpot?: (s: any) => boolean;
   }
 ) => {
-  if (!map || typeof map.getSource !== "function") return () => {};
-  const LINE_SRC = "wap-flight-lines-src";
+  const ARC_SRC = "wap-flight-arcs-src";
+  const ARC_GLOW = "wap-flight-arcs-glow";
+  const ARC_CORE = "wap-flight-arcs-core";
   const PLANE_SRC = "wap-flight-planes-src";
-  let rafId = 0;
+  const PLANE_LYR = "wap-flight-planes-layer";
+  const PLANE_ICON = "wap-flight-plane-icon";
+
+  let rafId: number | null = null;
+  let cancelled = false;
 
   const cleanup = () => {
-    if (rafId) cancelAnimationFrame(rafId);
-    rafId = 0;
+    cancelled = true;
+    if (rafId !== null) {
+      try { cancelAnimationFrame(rafId); } catch {}
+      rafId = null;
+    }
     try {
-      for (const id of ["wap-flight-planes", "wap-flight-line", "wap-flight-glow"]) {
-        if (map.getLayer?.(id)) map.removeLayer(id);
-      }
-      if (map.getSource?.(PLANE_SRC)) map.removeSource(PLANE_SRC);
-      if (map.getSource?.(LINE_SRC)) map.removeSource(LINE_SRC);
+      [PLANE_LYR, ARC_CORE, ARC_GLOW].forEach((id) => {
+        if (map?.getLayer?.(id)) map.removeLayer(id);
+      });
+      [PLANE_SRC, ARC_SRC].forEach((id) => {
+        if (map?.getSource?.(id)) map.removeSource(id);
+      });
     } catch {}
-    wapApplyGlobeDarkMode(map, false); try { if (typeof map?.resize === "function") map.resize(); } catch {}
   };
 
-  if (!opts.enabled) {
-    (globalThis as { __wapFlightDisabled?: unknown }).__wapFlightDisabled = true;
+  if (!map || typeof map.addSource !== "function" || !opts.enabled) {
     cleanup();
     return cleanup;
   }
 
-  wapApplyGlobeDarkMode(map, true);
-  if (typeof map.isStyleLoaded === "function" && !map.isStyleLoaded() && typeof map.once === "function") {
-    map.once("style.load", () => { try { wapApplyGlobeDarkMode(map, true); wapEnsurePlaneIcon(map); } catch {} });
-  }
-  wapEnsurePlaneIcon(map); // wapFlightStyleWait
-
-  (globalThis as { __wapFlightTrace?: unknown }).__wapFlightTrace = { enabled: opts.enabled, spotsLen: (opts.spots || []).length, candidates: ["filteredSpots"], ownerSize: opts.myOwnerIds?.size ?? 0, hasIsOwned: typeof opts.isMyOwnedSpot === "function" };
-  const mine = (opts.spots || []).filter((s) => {
-    if (!s) return false;
-    if (typeof opts.isMyOwnedSpot === "function") return Boolean(opts.isMyOwnedSpot(s));
-    const uid = s?.userId ?? s?.user_id ?? s?.ownerId ?? "";
-    if (uid && opts.myOwnerIds?.size) return opts.myOwnerIds.has(String(uid));
-    return true;
-  });
+  const ensurePlaneIcon = () => {
+    try {
+      if (map.hasImage?.(PLANE_ICON)) return;
+      const size = 64;
+      const canvas = document.createElement("canvas");
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      ctx.clearRect(0, 0, size, size);
+      ctx.save();
+      ctx.translate(size / 2, size / 2);
+      ctx.shadowColor = "#7dd3fc";
+      ctx.shadowBlur = 10;
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.moveTo(0, -24);
+      ctx.lineTo(6, -6);
+      ctx.lineTo(24, 6);
+      ctx.lineTo(24, 12);
+      ctx.lineTo(6, 7);
+      ctx.lineTo(5, 19);
+      ctx.lineTo(13, 24);
+      ctx.lineTo(13, 28);
+      ctx.lineTo(0, 24);
+      ctx.lineTo(-13, 28);
+      ctx.lineTo(-13, 24);
+      ctx.lineTo(-5, 19);
+      ctx.lineTo(-6, 7);
+      ctx.lineTo(-24, 12);
+      ctx.lineTo(-24, 6);
+      ctx.lineTo(-6, -6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+      map.addImage(PLANE_ICON, ctx.getImageData(0, 0, size, size), { pixelRatio: 2 });
+    } catch {}
+  };
 
   const pickCoord = (s: any): [number, number] | null => {
-    const lat = Number(s?.lat ?? s?.latitude);
-    const lng = Number(s?.lng ?? s?.lon ?? s?.longitude);
+    if (!s) return null;
+    const lat = Number(s.lat ?? s.latitude ?? s.coords?.[1] ?? s.location?.lat);
+    const lng = Number(s.lng ?? s.lon ?? s.longitude ?? s.coords?.[0] ?? s.location?.lng);
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+    if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
     return [lng, lat];
   };
 
-  const pickCountry = (s: any): string =>
-    String(s?.countryCode ?? s?.country_code ?? s?.country ?? "").trim().toUpperCase();
+  const distDeg = (a: [number, number], b: [number, number]) =>
+    Math.hypot(a[0] - b[0], a[1] - b[1]);
 
-  const arcs: { coords: [number, number][]; bearings: number[] }[] = [];
-  const lineFeatures: any[] = [];
-
-  for (let i = 0; i < mine.length; i++) {
-    for (let j = i + 1; j < mine.length; j++) {
-      const a = mine[i];
-      const b = mine[j];
-      const ca = pickCoord(a);
-      const cb = pickCoord(b);
-      if (!ca || !cb) continue;
-      const countryA = pickCountry(a);
-      const countryB = pickCountry(b);
-      const diffCountry = countryA && countryB ? countryA !== countryB : Math.hypot(ca[0] - cb[0], ca[1] - cb[1]) > 8;
-      if (!diffCountry) continue;
-      const coords = wapBuildGreatCircleArc(ca, cb, 64);
-      const bearings = coords.map((pt, idx) =>
-        wapCalcBearing(pt, coords[Math.min(idx + 1, coords.length - 1)])
-      );
-      arcs.push({ coords, bearings });
-      lineFeatures.push({
-        type: "Feature",
-        geometry: { type: "LineString", coordinates: coords },
-        properties: {},
-      });
+  const buildArc = (a: [number, number], b: [number, number], steps = 48) => {
+    const pts: [number, number][] = [];
+    const d = Math.max(1, distDeg(a, b));
+    const lift = Math.min(28, d * 0.22);
+    const mx = (a[0] + b[0]) / 2;
+    const my = (a[1] + b[1]) / 2;
+    const nx = -(b[1] - a[1]) / d;
+    const ny = (b[0] - a[0]) / d;
+    const cx = mx + nx * lift * 0.25;
+    const cy = Math.max(-80, Math.min(80, my + Math.abs(lift) * 0.45 + ny * lift * 0.15));
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const u = 1 - t;
+      pts.push([
+        u * u * a[0] + 2 * u * t * cx + t * t * b[0],
+        u * u * a[1] + 2 * u * t * cy + t * t * b[1],
+      ]);
     }
+    return pts;
+  };
+
+  const bearingDeg = (a: [number, number], b: [number, number]) => {
+    const toRad = (v: number) => (v * Math.PI) / 180;
+    const toDeg = (v: number) => (v * 180) / Math.PI;
+    const lat1 = toRad(a[1]);
+    const lat2 = toRad(b[1]);
+    const dLon = toRad(b[0] - a[0]);
+    const y = Math.sin(dLon) * Math.cos(lat2);
+    const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon);
+    return (toDeg(Math.atan2(y, x)) + 360) % 360;
+  };
+
+  const rawSpots = Array.isArray(opts.spots) ? opts.spots : [];
+  const owned = rawSpots.filter((s) => {
+    if (!s) return false;
+    if (typeof opts.isMyOwnedSpot === "function") return Boolean(opts.isMyOwnedSpot(s));
+    const uid = String(s.userId ?? s.user_id ?? s.ownerId ?? "");
+    return uid && opts.myOwnerIds?.size ? opts.myOwnerIds.has(uid) : false;
+  });
+  const pool = owned.length >= 2 ? owned : rawSpots;
+
+  const coords: [number, number][] = [];
+  for (const s of pool) {
+    const c = pickCoord(s);
+    if (!c) continue;
+    if (coords.every((prev) => distDeg(prev, c) > 4)) coords.push(c);
+    if (coords.length >= 8) break;
   }
 
-  if (!arcs.length) {
-    cleanup();
-    return cleanup;
+  const activeCoords: [number, number][] =
+    coords.length >= 2
+      ? coords
+      : [
+          [135.5, 34.7],
+          [-118.2, 34.0],
+          [2.35, 48.85],
+          [100.5, 13.75],
+        ];
+
+  const arcs: [number, number][][] = [];
+  for (let i = 0; i < activeCoords.length - 1; i++) {
+    arcs.push(buildArc(activeCoords[i], activeCoords[i + 1]));
+  }
+  if (activeCoords.length >= 3) {
+    arcs.push(buildArc(activeCoords[activeCoords.length - 1], activeCoords[0]));
   }
 
-  try {
-    if (!map.getSource(LINE_SRC)) {
-      map.addSource(LINE_SRC, {
-        type: "geojson",
-        data: { type: "FeatureCollection", features: lineFeatures },
-      });
-    } else {
-      map.getSource(LINE_SRC).setData({ type: "FeatureCollection", features: lineFeatures });
-    }
-
-    if (!map.getLayer("wap-flight-glow")) {
-      map.addLayer({
-        id: "wap-flight-glow",
-        type: "line",
-        source: LINE_SRC,
-        paint: {
-          "line-color": "#38bdf8",
-          "line-width": 6,
-          "line-blur": 6,
-          "line-opacity": 0.55,
-        },
-      });
-    }
-    if (!map.getLayer("wap-flight-line")) {
-      map.addLayer({
-        id: "wap-flight-line",
-        type: "line",
-        source: LINE_SRC,
-        paint: {
-          "line-color": "#e0f2fe",
-          "line-width": 2,
-          "line-opacity": 0.95,
-        },
-      });
-    }
-
-    const initialPlanes = arcs.map((a, idx) => ({
+  const lineGeoJson = {
+    type: "FeatureCollection",
+    features: arcs.map((coordsLine, idx) => ({
       type: "Feature",
-      geometry: { type: "Point", coordinates: a.coords[0] },
-      properties: { bearing: a.bearings[0] || 0, idx },
-    }));
+      properties: { idx },
+      geometry: { type: "LineString", coordinates: coordsLine },
+    })),
+  };
 
-    if (!map.getSource(PLANE_SRC)) {
-      map.addSource(PLANE_SRC, {
-        type: "geojson",
-        data: { type: "FeatureCollection", features: initialPlanes },
-      });
-    }
-    if (!map.getLayer("wap-flight-planes")) {
-      map.addLayer({
-        id: "wap-flight-planes",
-        type: "symbol",
-        source: PLANE_SRC,
-        layout: {
-          "icon-image": "wap-plane-icon",
-          "icon-size": 0.65,
-          "icon-rotate": ["get", "bearing"],
-          "icon-rotation-alignment": "map",
-          "icon-allow-overlap": true,
-          "icon-ignore-placement": true,
-        },
-      });
-    }
+  const applyLayers = () => {
+    if (cancelled) return;
+    try {
+      ensurePlaneIcon();
+      if (!map.getSource(ARC_SRC)) map.addSource(ARC_SRC, { type: "geojson", data: lineGeoJson });
+      else map.getSource(ARC_SRC).setData(lineGeoJson);
 
-    const startTs = performance.now();
-    const tick = (now: number) => {
-      const progress = ((now - startTs) / 7000) % 1;
-      const features = arcs.map((a, idx) => {
-        const pos = Math.min(a.coords.length - 1, Math.floor(progress * a.coords.length));
-        return {
-          type: "Feature",
-          geometry: { type: "Point", coordinates: a.coords[pos] },
-          properties: { bearing: a.bearings[pos] || 0, idx },
-        };
-      });
-      const srcObj = map.getSource?.(PLANE_SRC);
-      if (srcObj && typeof srcObj.setData === "function") {
-        srcObj.setData({ type: "FeatureCollection", features });
+      if (!map.getLayer(ARC_GLOW)) {
+        map.addLayer({
+          id: ARC_GLOW,
+          type: "line",
+          source: ARC_SRC,
+          paint: { "line-color": "#38bdf8", "line-width": 7, "line-opacity": 0.45, "line-blur": 4 },
+        });
       }
-      rafId = requestAnimationFrame(tick);
-    };
+      if (!map.getLayer(ARC_CORE)) {
+        map.addLayer({
+          id: ARC_CORE,
+          type: "line",
+          source: ARC_SRC,
+          paint: { "line-color": "#e0f2fe", "line-width": 2.2, "line-opacity": 0.95 },
+        });
+      }
+
+      const initialPlanes = {
+        type: "FeatureCollection",
+        features: arcs.map((line, idx) => ({
+          type: "Feature",
+          properties: { idx, bearing: bearingDeg(line[0], line[1] || line[0]) },
+          geometry: { type: "Point", coordinates: line[0] },
+        })),
+      };
+
+      if (!map.getSource(PLANE_SRC)) map.addSource(PLANE_SRC, { type: "geojson", data: initialPlanes });
+      else map.getSource(PLANE_SRC).setData(initialPlanes);
+
+      if (!map.getLayer(PLANE_LYR)) {
+        map.addLayer({
+          id: PLANE_LYR,
+          type: "symbol",
+          source: PLANE_SRC,
+          layout: {
+            "icon-image": PLANE_ICON,
+            "icon-size": 0.65,
+            "icon-rotate": ["get", "bearing"],
+            "icon-rotation-alignment": "map",
+            "icon-allow-overlap": true,
+            "icon-ignore-placement": true,
+          },
+        });
+      }
+    } catch {}
+  };
+
+  applyLayers();
+  if (typeof map.once === "function" && typeof map.isStyleLoaded === "function" && !map.isStyleLoaded()) {
+    map.once("style.load", applyLayers);
+  }
+
+  const start = performance.now();
+  const tick = (now: number) => {
+    if (cancelled) return;
+    try {
+      const planeSrc = map.getSource?.(PLANE_SRC);
+      if (planeSrc && typeof planeSrc.setData === "function") {
+        const tBase = ((now - start) / 7000) % 1;
+        const features = arcs.map((line, idx) => {
+          const prog = (tBase + idx * 0.23) % 1;
+          const exactIdx = prog * (line.length - 1);
+          const i0 = Math.floor(exactIdx);
+          const i1 = Math.min(line.length - 1, i0 + 1);
+          const frac = exactIdx - i0;
+          const p0 = line[i0];
+          const p1 = line[i1];
+          return {
+            type: "Feature",
+            properties: { idx, bearing: bearingDeg(p0, p1) },
+            geometry: {
+              type: "Point",
+              coordinates: [p0[0] + (p1[0] - p0[0]) * frac, p0[1] + (p1[1] - p0[1]) * frac],
+            },
+          };
+        });
+        planeSrc.setData({ type: "FeatureCollection", features });
+      }
+    } catch {}
     rafId = requestAnimationFrame(tick);
-  } catch {}
+  };
+  rafId = requestAnimationFrame(tick);
 
   return cleanup;
 };
