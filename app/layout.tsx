@@ -3174,6 +3174,7 @@ const wapSyncGlobeFlightOverlay = (
 };
 
 
+(globalThis as { wapSyncGlobeFlightOverlay?: unknown }).wapSyncGlobeFlightOverlay = wapSyncGlobeFlightOverlay;
 const applySpaceBackdrop = () => {
           try {
             const container = map.getContainer?.();
@@ -4268,6 +4269,24 @@ export default function WapApp() {
     };
   }, [mySpots, calendarYear, calendarMonth]);
 
+
+  useEffect(() => {
+    const map = (globalThis as { __wapMapInstance?: any; __wapMapRef?: { current?: any } }).__wapMapInstance ?? (globalThis as { __wapMapRef?: { current?: any } }).__wapMapRef?.current;
+    if (!map || !isMapReady) return;
+    const isGlobeZoom = currentMapZoom < 4.2;
+    const scopeVal = (globalThis as { __wapMapScope?: unknown }).__wapMapScope;
+    const isMyMapView =
+      typeof scopeVal === "string"
+        ? scopeVal.includes("my") || scopeVal === "mine"
+        : Array.isArray(mySpots) && mySpots.length > 0;
+    const syncFn = (globalThis as { wapSyncGlobeFlightOverlay?: (m: unknown, o: Record<string, unknown>) => (() => void) }).wapSyncGlobeFlightOverlay;
+    if (typeof syncFn !== "function") return;
+    return syncFn(map, {
+      enabled: isGlobeZoom && isMyMapView,
+      spots: mySpots,
+      myOwnerIds,
+    });
+  }, [isMapReady, currentMapZoom, mySpots, myOwnerIds]);
   const sortedAndFilteredMultiPosts = useMemo(() => {
     const kw = multiPostSearchKeyword.trim().toLowerCase();
 
