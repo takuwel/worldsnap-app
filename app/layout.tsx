@@ -3706,7 +3706,11 @@ export default function WapApp() {
   const [focusedSpotId, setFocusedSpotId] = useState<string | null>(null);
   const [isModeSelectScreenOpen, setIsModeSelectScreenOpen] = useState<boolean>(false);
   const [mapTheme, setMapTheme] = useState<MapThemeType>('light');
-  const [displayScope, setDisplayScope] = useState<DisplayScope>('world'); (globalThis as { __wapMapScope?: unknown }).__wapMapScope = displayScope;
+  const [displayScope, setDisplayScope] = useState<DisplayScope>('world');
+  useEffect(() => {
+    (globalThis as { __wapMapScope?: unknown }).__wapMapScope = displayScope;
+  }, [displayScope]);
+ (globalThis as { __wapMapScope?: unknown }).__wapMapScope = displayScope;
   const [mapSearchKeyword, setMapSearchKeyword] = useState<string>('');
   const [activeSearchFilter, setActiveSearchFilter] = useState<string>('');
   const [timelineSearchKeyword, setTimelineSearchKeyword] = useState<string>('');
@@ -4271,14 +4275,12 @@ export default function WapApp() {
 
 
   useEffect(() => {
-    const map = (globalThis as { __wapMapInstance?: any; __wapMapRef?: { current?: any } }).__wapMapInstance ?? (globalThis as { __wapMapRef?: { current?: any } }).__wapMapRef?.current;
+    const rawMap = (globalThis as { __wapMapInstance?: any }).__wapMapInstance;
+    const map = rawMap && typeof rawMap.getStyle === "function" ? rawMap : null;
     if (!map || !isMapReady) return;
     const isGlobeZoom = currentMapZoom < 4.2;
     const scopeVal = (globalThis as { __wapMapScope?: unknown }).__wapMapScope;
-    const isMyMapView =
-      typeof scopeVal === "string"
-        ? scopeVal.includes("my") || scopeVal === "mine"
-        : Array.isArray(mySpots) && mySpots.length > 0;
+    const isMyMapView = scopeVal === "myMap" || scopeVal === "my" || scopeVal === "mine";
     const syncFn = (globalThis as { wapSyncGlobeFlightOverlay?: (m: unknown, o: Record<string, unknown>) => (() => void) }).wapSyncGlobeFlightOverlay;
     if (typeof syncFn !== "function") return;
     return syncFn(map, {
