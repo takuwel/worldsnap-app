@@ -3026,7 +3026,7 @@ const wapSyncGlobeFlightOverlay = (
       if (map.getSource?.(PLANE_SRC)) map.removeSource(PLANE_SRC);
       if (map.getSource?.(LINE_SRC)) map.removeSource(LINE_SRC);
     } catch {}
-    wapApplyGlobeDarkMode(map, false);
+    wapApplyGlobeDarkMode(map, false); try { if (typeof map?.resize === "function") map.resize(); } catch {}
   };
 
   if (!opts.enabled) {
@@ -4300,7 +4300,7 @@ export default function WapApp() {
     (globalThis as { __wapFlightSyncCallDebug?: unknown }).__wapFlightSyncCallDebug = { rawScopeNow, zoomNow, isGlobeNow, isMyNow, mySpotsLen: Array.isArray(mySpots) ? mySpots.length : -1 };
     return syncFn(map, {
       enabled: isGlobeZoom && isMyMapView,
-      spots: mySpots,
+      spots: (Array.isArray(mySpots) && mySpots.length ? mySpots : ((globalThis as { __wapAllSpots?: unknown[] }).__wapAllSpots || [])),
       myOwnerIds,
     });
   }, [isMapReady, currentMapZoom, mySpots, myOwnerIds]);
