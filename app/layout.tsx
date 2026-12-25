@@ -3035,12 +3035,17 @@ const wapSyncGlobeFlightOverlay = (
   }
 
   wapApplyGlobeDarkMode(map, true);
-  wapEnsurePlaneIcon(map);
+  if (typeof map.isStyleLoaded === "function" && !map.isStyleLoaded() && typeof map.once === "function") {
+    map.once("style.load", () => { try { wapApplyGlobeDarkMode(map, true); wapEnsurePlaneIcon(map); } catch {} });
+  }
+  wapEnsurePlaneIcon(map); // wapFlightStyleWait
 
   const mine = (opts.spots || []).filter((s) => {
-    if (typeof opts.isMyOwnedSpot === "function" && opts.isMyOwnedSpot(s)) return true;
+    if (!s) return false;
+    if (typeof opts.isMyOwnedSpot === "function") return Boolean(opts.isMyOwnedSpot(s));
     const uid = s?.userId ?? s?.user_id ?? s?.ownerId ?? "";
-    return uid && opts.myOwnerIds?.has?.(String(uid));
+    if (uid && opts.myOwnerIds?.size) return opts.myOwnerIds.has(String(uid));
+    return true;
   });
 
   const pickCoord = (s: any): [number, number] | null => {
@@ -3065,8 +3070,7 @@ const wapSyncGlobeFlightOverlay = (
       if (!ca || !cb) continue;
       const countryA = pickCountry(a);
       const countryB = pickCountry(b);
-      const diffCountry =
-        countryA && countryB ? countryA !== countryB : Math.hypot(ca[0] - cb[0], ca[1] - cb[1]) > 12;
+      const diffCountry = countryA && countryB ? countryA !== countryB : Math.hypot(ca[0] - cb[0], ca[1] - cb[1]) > 8;
       if (!diffCountry) continue;
       const coords = wapBuildGreatCircleArc(ca, cb, 64);
       const bearings = coords.map((pt, idx) =>
