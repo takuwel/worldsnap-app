@@ -2893,7 +2893,288 @@ const MapLibreMapComponent = ({
       applyGlobe();
       map.on("style.load", applyGlobe);
       map.once("load", applyGlobe);
-        const applySpaceBackdrop = () => {
+        
+// === wap Globe Flight Arc & Dark Theme Helper ===
+const wapBuildGreatCircleArc = (
+  from: [number, number],
+  to: [number, number],
+  steps = 48
+): [number, number][] => {
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const toDeg = (r: number) => (r * 180) / Math.PI;
+  const lon1 = toRad(from[0]);
+  const lat1 = toRad(from[1]);
+  const lon2 = toRad(to[0]);
+  const lat2 = toRad(to[1]);
+
+  const d =
+    2 *
+    Math.asin(
+      Math.sqrt(
+        Math.sin((lat2 - lat1) / 2) ** 2 +
+          Math.cos(lat1) * Math.cos(lat2) * Math.sin((lon2 - lon1) / 2) ** 2
+      )
+    );
+  if (d < 0.0001) return [from, to];
+
+  const coords: [number, number][] = [];
+  for (let i = 0; i <= steps; i++) {
+    const f = i / steps;
+    const A = Math.sin((1 - f) * d) / Math.sin(d);
+    const B = Math.sin(f * d) / Math.sin(d);
+    const x = A * Math.cos(lat1) * Math.cos(lon1) + B * Math.cos(lat2) * Math.cos(lon2);
+    const y = A * Math.cos(lat1) * Math.sin(lon1) + B * Math.cos(lat2) * Math.sin(lon2);
+    const z = A * Math.sin(lat1) + B * Math.sin(lat2);
+    const lat = Math.atan2(z, Math.sqrt(x * x + y * y));
+    const lon = Math.atan2(y, x);
+    coords.push([toDeg(lon), toDeg(lat)]);
+  }
+  return coords;
+};
+
+const wapCalcBearing = (from: [number, number], to: [number, number]): number => {
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const toDeg = (r: number) => (r * 180) / Math.PI;
+  const lon1 = toRad(from[0]);
+  const lat1 = toRad(from[1]);
+  const lon2 = toRad(to[0]);
+  const lat2 = toRad(to[1]);
+  const y = Math.sin(lon2 - lon1) * Math.cos(lat2);
+  const x =
+    Math.cos(lat1) * Math.sin(lat2) -
+    Math.sin(lat1) * Math.cos(lat2) * Math.cos(lon2 - lon1);
+  return (toDeg(Math.atan2(y, x)) + 360) % 360;
+};
+
+const wapEnsurePlaneIcon = (map: any) => {
+  if (!map || typeof map.hasImage !== "function" || map.hasImage("wap-plane-icon")) return;
+  const size = 48;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  ctx.translate(size / 2, size / 2);
+  ctx.fillStyle = "#e0f2fe";
+  ctx.shadowColor = "#38bdf8";
+  ctx.shadowBlur = 8;
+  ctx.beginPath();
+  ctx.moveTo(0, -16);
+  ctx.lineTo(4, -4);
+  ctx.lineTo(15, 3);
+  ctx.lineTo(15, 6);
+  ctx.lineTo(4, 2);
+  ctx.lineTo(3, 12);
+  ctx.lineTo(7, 15);
+  ctx.lineTo(7, 17);
+  ctx.lineTo(0, 15);
+  ctx.lineTo(-7, 17);
+  ctx.lineTo(-7, 15);
+  ctx.lineTo(-3, 12);
+  ctx.lineTo(-4, 2);
+  ctx.lineTo(-15, 6);
+  ctx.lineTo(-15, 3);
+  ctx.lineTo(-4, -4);
+  ctx.closePath();
+  ctx.fill();
+  const imgData = ctx.getImageData(0, 0, size, size);
+  map.addImage("wap-plane-icon", imgData, { pixelRatio: 2 });
+};
+
+const wapApplyGlobeDarkMode = (map: any, enabled: boolean) => {
+  try {
+    const layers = map.getStyle?.()?.layers || [];
+    for (const layer of layers) {
+      const id = layer.id || "";
+      if (id.startsWith("wap-flight-")) continue;
+      if (layer.type === "background") {
+        map.setPaintProperty(id, "background-color", enabled ? "#071020" : "#f8fafc");
+      } else if (layer.type === "fill" && /water|ocean/i.test(id)) {
+        map.setPaintProperty(id, "fill-color", enabled ? "#0b192c" : "#a0c8f0");
+      } else if (layer.type === "fill" && /land|earth|park|wood|grass|residential/i.test(id)) {
+        map.setPaintProperty(id, "fill-color", enabled ? "#16263d" : "#eef2e6");
+      } else if (layer.type === "line" && /boundary|border|admin/i.test(id)) {
+        map.setPaintProperty(id, "line-color", enabled ? "#38bdf8" : "#cbd5e1");
+        map.setPaintProperty(id, "line-opacity", enabled ? 0.35 : 0.7);
+      }
+    }
+  } catch {}
+};
+// === end wap Globe Flight Arc Helper ===
+
+const wapSyncGlobeFlightOverlay = (
+  map: any,
+  opts: {
+    enabled: boolean;
+    spots: any[];
+    myOwnerIds: Set<string>;
+    isMyOwnedSpot?: (s: any) => boolean;
+  }
+) => {
+  if (!map || typeof map.getSource !== "function") return () => {};
+  const LINE_SRC = "wap-flight-lines-src";
+  const PLANE_SRC = "wap-flight-planes-src";
+  let rafId = 0;
+
+  const cleanup = () => {
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = 0;
+    try {
+      for (const id of ["wap-flight-planes", "wap-flight-line", "wap-flight-glow"]) {
+        if (map.getLayer?.(id)) map.removeLayer(id);
+      }
+      if (map.getSource?.(PLANE_SRC)) map.removeSource(PLANE_SRC);
+      if (map.getSource?.(LINE_SRC)) map.removeSource(LINE_SRC);
+    } catch {}
+    wapApplyGlobeDarkMode(map, false);
+  };
+
+  if (!opts.enabled) {
+    cleanup();
+    return cleanup;
+  }
+
+  wapApplyGlobeDarkMode(map, true);
+  wapEnsurePlaneIcon(map);
+
+  const mine = (opts.spots || []).filter((s) => {
+    if (typeof opts.isMyOwnedSpot === "function" && opts.isMyOwnedSpot(s)) return true;
+    const uid = s?.userId ?? s?.user_id ?? s?.ownerId ?? "";
+    return uid && opts.myOwnerIds?.has?.(String(uid));
+  });
+
+  const pickCoord = (s: any): [number, number] | null => {
+    const lat = Number(s?.lat ?? s?.latitude);
+    const lng = Number(s?.lng ?? s?.lon ?? s?.longitude);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+    return [lng, lat];
+  };
+
+  const pickCountry = (s: any): string =>
+    String(s?.countryCode ?? s?.country_code ?? s?.country ?? "").trim().toUpperCase();
+
+  const arcs: { coords: [number, number][]; bearings: number[] }[] = [];
+  const lineFeatures: any[] = [];
+
+  for (let i = 0; i < mine.length; i++) {
+    for (let j = i + 1; j < mine.length; j++) {
+      const a = mine[i];
+      const b = mine[j];
+      const ca = pickCoord(a);
+      const cb = pickCoord(b);
+      if (!ca || !cb) continue;
+      const countryA = pickCountry(a);
+      const countryB = pickCountry(b);
+      const diffCountry =
+        countryA && countryB ? countryA !== countryB : Math.hypot(ca[0] - cb[0], ca[1] - cb[1]) > 12;
+      if (!diffCountry) continue;
+      const coords = wapBuildGreatCircleArc(ca, cb, 64);
+      const bearings = coords.map((pt, idx) =>
+        wapCalcBearing(pt, coords[Math.min(idx + 1, coords.length - 1)])
+      );
+      arcs.push({ coords, bearings });
+      lineFeatures.push({
+        type: "Feature",
+        geometry: { type: "LineString", coordinates: coords },
+        properties: {},
+      });
+    }
+  }
+
+  if (!arcs.length) {
+    cleanup();
+    return cleanup;
+  }
+
+  try {
+    if (!map.getSource(LINE_SRC)) {
+      map.addSource(LINE_SRC, {
+        type: "geojson",
+        data: { type: "FeatureCollection", features: lineFeatures },
+      });
+    } else {
+      map.getSource(LINE_SRC).setData({ type: "FeatureCollection", features: lineFeatures });
+    }
+
+    if (!map.getLayer("wap-flight-glow")) {
+      map.addLayer({
+        id: "wap-flight-glow",
+        type: "line",
+        source: LINE_SRC,
+        paint: {
+          "line-color": "#38bdf8",
+          "line-width": 6,
+          "line-blur": 6,
+          "line-opacity": 0.55,
+        },
+      });
+    }
+    if (!map.getLayer("wap-flight-line")) {
+      map.addLayer({
+        id: "wap-flight-line",
+        type: "line",
+        source: LINE_SRC,
+        paint: {
+          "line-color": "#e0f2fe",
+          "line-width": 2,
+          "line-opacity": 0.95,
+        },
+      });
+    }
+
+    const initialPlanes = arcs.map((a, idx) => ({
+      type: "Feature",
+      geometry: { type: "Point", coordinates: a.coords[0] },
+      properties: { bearing: a.bearings[0] || 0, idx },
+    }));
+
+    if (!map.getSource(PLANE_SRC)) {
+      map.addSource(PLANE_SRC, {
+        type: "geojson",
+        data: { type: "FeatureCollection", features: initialPlanes },
+      });
+    }
+    if (!map.getLayer("wap-flight-planes")) {
+      map.addLayer({
+        id: "wap-flight-planes",
+        type: "symbol",
+        source: PLANE_SRC,
+        layout: {
+          "icon-image": "wap-plane-icon",
+          "icon-size": 0.65,
+          "icon-rotate": ["get", "bearing"],
+          "icon-rotation-alignment": "map",
+          "icon-allow-overlap": true,
+          "icon-ignore-placement": true,
+        },
+      });
+    }
+
+    const startTs = performance.now();
+    const tick = (now: number) => {
+      const progress = ((now - startTs) / 7000) % 1;
+      const features = arcs.map((a, idx) => {
+        const pos = Math.min(a.coords.length - 1, Math.floor(progress * a.coords.length));
+        return {
+          type: "Feature",
+          geometry: { type: "Point", coordinates: a.coords[pos] },
+          properties: { bearing: a.bearings[pos] || 0, idx },
+        };
+      });
+      const srcObj = map.getSource?.(PLANE_SRC);
+      if (srcObj && typeof srcObj.setData === "function") {
+        srcObj.setData({ type: "FeatureCollection", features });
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+  } catch {}
+
+  return cleanup;
+};
+
+
+const applySpaceBackdrop = () => {
           try {
             const container = map.getContainer?.();
             if (container) {
