@@ -4289,6 +4289,13 @@ export default function WapApp() {
     const isMyMapView = scopeVal === "myMap" || scopeVal === "my" || scopeVal === "mine";
     const syncFn = (globalThis as { wapSyncGlobeFlightOverlay?: (m: unknown, o: Record<string, unknown>) => (() => void) }).wapSyncGlobeFlightOverlay;
     if (typeof syncFn !== "function") return;
+    const rawScopeNow = String((globalThis as { __wapMapScope?: unknown }).__wapMapScope ?? displayScope ?? "");
+    const zoomNow = typeof (map as { getZoom?: () => number }).getZoom === "function"
+      ? (map as { getZoom: () => number }).getZoom()
+      : currentMapZoom;
+    const isGlobeNow = (typeof zoomNow === "number" && Number.isFinite(zoomNow) ? zoomNow : currentMapZoom) < 4.2;
+    const isMyNow = /my/i.test(rawScopeNow) || rawScopeNow === "mine";
+    (globalThis as { __wapFlightSyncCallDebug?: unknown }).__wapFlightSyncCallDebug = { rawScopeNow, zoomNow, isGlobeNow, isMyNow, mySpotsLen: Array.isArray(mySpots) ? mySpots.length : -1 };
     return syncFn(map, {
       enabled: isGlobeZoom && isMyMapView,
       spots: mySpots,
