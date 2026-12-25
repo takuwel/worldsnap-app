@@ -3016,16 +3016,21 @@ const wapSyncGlobeFlightOverlay = (
   const ARC_CORE = "wap-flight-arcs-core";
   const PLANE_SRC = "wap-flight-planes-src";
   const PLANE_LYR = "wap-flight-planes-layer";
-  const PLANE_ICON = "wap-flight-plane-icon";
+  const PLANE_ICON = "wap-flight-plane-icon-yellow";
 
   let rafId: number | null = null;
   let cancelled = false;
+  let onStyleData: (() => void) | null = null;
 
   const cleanup = () => {
     cancelled = true;
     if (rafId !== null) {
       try { cancelAnimationFrame(rafId); } catch {}
       rafId = null;
+    }
+    if (onStyleData && typeof map?.off === "function") {
+      try { map.off("styledata", onStyleData); } catch {}
+      onStyleData = null;
     }
     try {
       [PLANE_LYR, ARC_CORE, ARC_GLOW].forEach((id) => {
@@ -3042,45 +3047,6 @@ const wapSyncGlobeFlightOverlay = (
     return cleanup;
   }
 
-  const ensurePlaneIcon = () => {
-    try {
-      if (map.hasImage?.(PLANE_ICON)) return;
-      const size = 64;
-      const canvas = document.createElement("canvas");
-      canvas.width = size;
-      canvas.height = size;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) return;
-      ctx.clearRect(0, 0, size, size);
-      ctx.save();
-      ctx.translate(size / 2, size / 2);
-      ctx.shadowColor = "#7dd3fc";
-      ctx.shadowBlur = 10;
-      ctx.fillStyle = "#ffffff";
-      ctx.beginPath();
-      ctx.moveTo(0, -24);
-      ctx.lineTo(6, -6);
-      ctx.lineTo(24, 6);
-      ctx.lineTo(24, 12);
-      ctx.lineTo(6, 7);
-      ctx.lineTo(5, 19);
-      ctx.lineTo(13, 24);
-      ctx.lineTo(13, 28);
-      ctx.lineTo(0, 24);
-      ctx.lineTo(-13, 28);
-      ctx.lineTo(-13, 24);
-      ctx.lineTo(-5, 19);
-      ctx.lineTo(-6, 7);
-      ctx.lineTo(-24, 12);
-      ctx.lineTo(-24, 6);
-      ctx.lineTo(-6, -6);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
-      map.addImage(PLANE_ICON, ctx.getImageData(0, 0, size, size), { pixelRatio: 2 });
-    } catch {}
-  };
-
   const pickCoord = (s: any): [number, number] | null => {
     if (!s) return null;
     const lat = Number(s.lat ?? s.latitude ?? s.coords?.[1] ?? s.location?.lat);
@@ -3092,6 +3058,28 @@ const wapSyncGlobeFlightOverlay = (
 
   const distDeg = (a: [number, number], b: [number, number]) =>
     Math.hypot(a[0] - b[0], a[1] - b[1]);
+
+  // マイマップ（自分の投稿ピン）のみを対象にする。0〜1件なら線も飛行機も出さない
+  const rawSpots = Array.isArray(opts.spots) ? opts.spots : [];
+  const owned = rawSpots.filter((s) => {
+    if (!s) return false;
+    if (typeof opts.isMyOwnedSpot === "function") return Boolean(opts.isMyOwnedSpot(s));
+    const uid = String(s.userId ?? s.user_id ?? s.ownerId ?? "");
+    return uid && opts.myOwnerIds?.size ? opts.myOwnerIds.has(uid) : false;
+  });
+
+  const coords: [number, number][] = [];
+  for (const s of owned) {
+    const c = pickCoord(s);
+    if (!c) continue;
+    if (coords.every((prev) => distDeg(prev, c) > 1.5)) coords.push(c);
+    if (coords.length >= 10) break;
+  }
+
+  if (coords.length < 2) {
+    cleanup();
+    return cleanup;
+  }
 
   const buildArc = (a: [number, number], b: [number, number], steps = 48) => {
     const pts: [number, number][] = [];
@@ -3125,39 +3113,12 @@ const wapSyncGlobeFlightOverlay = (
     return (toDeg(Math.atan2(y, x)) + 360) % 360;
   };
 
-  const rawSpots = Array.isArray(opts.spots) ? opts.spots : [];
-  const owned = rawSpots.filter((s) => {
-    if (!s) return false;
-    if (typeof opts.isMyOwnedSpot === "function") return Boolean(opts.isMyOwnedSpot(s));
-    const uid = String(s.userId ?? s.user_id ?? s.ownerId ?? "");
-    return uid && opts.myOwnerIds?.size ? opts.myOwnerIds.has(uid) : false;
-  });
-  const pool = owned.length >= 2 ? owned : rawSpots;
-
-  const coords: [number, number][] = [];
-  for (const s of pool) {
-    const c = pickCoord(s);
-    if (!c) continue;
-    if (coords.every((prev) => distDeg(prev, c) > 4)) coords.push(c);
-    if (coords.length >= 8) break;
-  }
-
-  const activeCoords: [number, number][] =
-    coords.length >= 2
-      ? coords
-      : [
-          [135.5, 34.7],
-          [-118.2, 34.0],
-          [2.35, 48.85],
-          [100.5, 13.75],
-        ];
-
   const arcs: [number, number][][] = [];
-  for (let i = 0; i < activeCoords.length - 1; i++) {
-    arcs.push(buildArc(activeCoords[i], activeCoords[i + 1]));
+  for (let i = 0; i < coords.length - 1; i++) {
+    arcs.push(buildArc(coords[i], coords[i + 1]));
   }
-  if (activeCoords.length >= 3) {
-    arcs.push(buildArc(activeCoords[activeCoords.length - 1], activeCoords[0]));
+  if (coords.length >= 3) {
+    arcs.push(buildArc(coords[coords.length - 1], coords[0]));
   }
 
   const lineGeoJson = {
@@ -3166,6 +3127,54 @@ const wapSyncGlobeFlightOverlay = (
       type: "Feature",
       properties: { idx },
       geometry: { type: "LineString", coordinates: coordsLine },
+    })),
+  };
+
+  const ensurePlaneIcon = () => {
+    try {
+      if (map.hasImage?.(PLANE_ICON)) return;
+      const size = 64;
+      const canvas = document.createElement("canvas");
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      ctx.clearRect(0, 0, size, size);
+      ctx.save();
+      ctx.translate(size / 2, size / 2);
+      ctx.shadowColor = "#facc15";
+      ctx.shadowBlur = 10;
+      ctx.fillStyle = "#fef9c3";
+      ctx.beginPath();
+      ctx.moveTo(0, -24);
+      ctx.lineTo(6, -6);
+      ctx.lineTo(24, 6);
+      ctx.lineTo(24, 12);
+      ctx.lineTo(6, 7);
+      ctx.lineTo(5, 19);
+      ctx.lineTo(13, 24);
+      ctx.lineTo(13, 28);
+      ctx.lineTo(0, 24);
+      ctx.lineTo(-13, 28);
+      ctx.lineTo(-13, 24);
+      ctx.lineTo(-5, 19);
+      ctx.lineTo(-6, 7);
+      ctx.lineTo(-24, 12);
+      ctx.lineTo(-24, 6);
+      ctx.lineTo(-6, -6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+      map.addImage(PLANE_ICON, ctx.getImageData(0, 0, size, size), { pixelRatio: 2 });
+    } catch {}
+  };
+
+  const initialPlanes = {
+    type: "FeatureCollection",
+    features: arcs.map((line, idx) => ({
+      type: "Feature",
+      properties: { idx, bearing: bearingDeg(line[0], line[1] || line[0]) },
+      geometry: { type: "Point", coordinates: line[0] },
     })),
   };
 
@@ -3181,26 +3190,24 @@ const wapSyncGlobeFlightOverlay = (
           id: ARC_GLOW,
           type: "line",
           source: ARC_SRC,
-          paint: { "line-color": "#38bdf8", "line-width": 7, "line-opacity": 0.45, "line-blur": 4 },
+          paint: { "line-color": "#facc15", "line-width": 7.5, "line-opacity": 0.5, "line-blur": 4 },
         });
+      } else {
+        map.setPaintProperty(ARC_GLOW, "line-color", "#facc15");
+        map.setPaintProperty(ARC_GLOW, "line-opacity", 0.5);
       }
+
       if (!map.getLayer(ARC_CORE)) {
         map.addLayer({
           id: ARC_CORE,
           type: "line",
           source: ARC_SRC,
-          paint: { "line-color": "#e0f2fe", "line-width": 2.2, "line-opacity": 0.95 },
+          paint: { "line-color": "#fef08a", "line-width": 2.4, "line-opacity": 0.98 },
         });
+      } else {
+        map.setPaintProperty(ARC_CORE, "line-color", "#fef08a");
+        map.setPaintProperty(ARC_CORE, "line-opacity", 0.98);
       }
-
-      const initialPlanes = {
-        type: "FeatureCollection",
-        features: arcs.map((line, idx) => ({
-          type: "Feature",
-          properties: { idx, bearing: bearingDeg(line[0], line[1] || line[0]) },
-          geometry: { type: "Point", coordinates: line[0] },
-        })),
-      };
 
       if (!map.getSource(PLANE_SRC)) map.addSource(PLANE_SRC, { type: "geojson", data: initialPlanes });
       else map.getSource(PLANE_SRC).setData(initialPlanes);
@@ -3224,8 +3231,9 @@ const wapSyncGlobeFlightOverlay = (
   };
 
   applyLayers();
-  if (typeof map.once === "function" && typeof map.isStyleLoaded === "function" && !map.isStyleLoaded()) {
-    map.once("style.load", applyLayers);
+  onStyleData = () => applyLayers();
+  if (typeof map.on === "function") {
+    map.on("styledata", onStyleData);
   }
 
   const start = performance.now();
