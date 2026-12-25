@@ -8225,14 +8225,8 @@ export default function WapApp() {
 
                 <div style={{ display: 'flex', gap: '8px', justifyContent: 'center' }}>
                   <button
-                    onClick={() => setIsMyQrOpen(true)}
+                    onClick={() => { setIsMyQrOpen(false); setIsScanQrOpen(true); }}
                     style={{ flex: 1, padding: '10px 12px', background: PIN_BLUE_COLOR, color: '#fff', border: 'none', borderRadius: '10px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}
-                  >
-                    <span>{t('myQrCode')}</span>
-                  </button>
-                  <button
-                    onClick={() => setIsScanQrOpen(true)}
-                    style={{ flex: 1, padding: '10px 12px', background: '#10b981', color: '#fff', border: 'none', borderRadius: '10px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}
                   >
                     <span>{t('scanQrCode')}</span>
                   </button>
@@ -9206,6 +9200,13 @@ export default function WapApp() {
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
                 <h3 style={{ margin: 0, fontSize: '17px', fontWeight: '900', color: '#38bdf8' }}>{t('scanQrCode')}</h3>
                 <button type="button" onClick={() => setIsScanQrOpen(false)} style={{ ...bigCloseBtnStyle, background: '#1e293b', color: '#fff', border: '1px solid #475569' }}>✕</button>
+                    <button
+                      type="button"
+                      onClick={() => { setIsScanQrOpen(false); setIsMyQrOpen(true); }}
+                      style={{ background: '#f1f5f9', color: '#0f172a', border: '1px solid #cbd5e1', borderRadius: '999px', padding: '6px 10px', fontSize: '11px', fontWeight: 700, cursor: 'pointer', marginRight: '6px' }}
+                    >
+                      {t('myQrCode')}
+                    </button>
               </div>
 
               {scannerError && (
@@ -10208,7 +10209,18 @@ export default function WapApp() {
                       spellCheck={false}
                       placeholder="wap_travel.01"
                       value={userName}
-                      onChange={(e) => setUserName(sanitizeUsernameInput(e.target.value))}
+                      onChange={(e) => {
+  const raw = e.target.value;
+  const cleaned = sanitizeUsernameInput(raw);
+  setUserName(cleaned);
+  const el = document.getElementById("wap-username-warn");
+  if (el) {
+    el.textContent =
+      raw !== cleaned
+        ? "半角英数字・._以外はユーザーネームから除外されます（ニックネームとは別です）"
+        : "";
+  }
+}}
                       style={{
                         width: '100%',
                         padding: '9px 12px',
@@ -10391,7 +10403,18 @@ export default function WapApp() {
                 autoCorrect="off"
                 spellCheck={false}
                 value={userName}
-                onChange={(e) => setUserName(sanitizeUsernameInput(e.target.value))}
+                onChange={(e) => {
+  const raw = e.target.value;
+  const cleaned = sanitizeUsernameInput(raw);
+  setUserName(cleaned);
+  const el = document.getElementById("wap-username-warn");
+  if (el) {
+    el.textContent =
+      raw !== cleaned
+        ? "半角英数字・._以外はユーザーネームから除外されます（ニックネームとは別です）"
+        : "";
+  }
+}}
                 style={{
                   width: '100%',
                   padding: '10px',
