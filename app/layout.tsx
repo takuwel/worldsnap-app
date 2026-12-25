@@ -4257,7 +4257,34 @@ export default function WapApp() {
     ];
   };
 
-  const openFullscreenMedia = (items: MediaItem[], startIndex: number, title: string) => {
+  
+
+const pickWapMediaUrl = (item: unknown): string => {
+  if (!item || typeof item !== "object") return "";
+  const rec = item as Record<string, unknown>;
+  for (const k of ["url", "src", "imageUrl", "mediaUrl", "previewUrl", "thumbUrl"]) {
+    if (typeof rec[k] === "string" && rec[k]) return rec[k];
+  }
+  return "";
+};
+
+const preloadWapMediaUrls = (urls: string[]) => {
+  if (typeof window === "undefined") return;
+  for (const raw of urls) {
+    if (!raw || typeof raw !== "string") continue;
+    if (/\.(mp4|mov|webm|m3u8)(\?|$)/i.test(raw)) continue;
+    try {
+      const img = new Image();
+      img.decoding = "async";
+      img.src = raw;
+      if (typeof img.decode === "function") {
+        img.decode().catch(() => {});
+      }
+    } catch {}
+  }
+};
+
+const openFullscreenMedia = (items: MediaItem[], startIndex: number, title: string) => {
     if (!items || items.length === 0) return;
     const clampedIdx = Math.max(0, Math.min(items.length - 1, startIndex));
     setFullscreenZoom(1);
@@ -8245,7 +8272,7 @@ export default function WapApp() {
                     <div style={{ fontSize: '10px', color: '#64748b' }}>Views</div>
                   </div>
                   <div
-                    onClick={() => setProfileSubTab('saved')}
+                    onClick={(e) => { e.stopPropagation(); setProfileSubTab('saved'); }}
                     style={{ background: '#fff', padding: '8px', borderRadius: '8px', border: '1px solid #e2e8f0', cursor: 'pointer' }}
                   >
                     <div style={{ fontSize: '14px', fontWeight: 'bold', color: '#f43f5e' }}>{totalMySavedCount}</div>
@@ -10960,6 +10987,11 @@ export default function WapApp() {
         {selectedSpot && (() => {
           const detailMediaItems = getSpotMediaItems(selectedSpot);
           const safeIdx = activeMediaIndex % detailMediaItems.length;
+  if (typeof window !== "undefined" && detailMediaItems.length > 1) {
+    const nextUrl = pickWapMediaUrl(detailMediaItems[(safeIdx + 1) % detailMediaItems.length]);
+    const prevUrl = pickWapMediaUrl(detailMediaItems[(safeIdx - 1 + detailMediaItems.length) % detailMediaItems.length]);
+    preloadWapMediaUrls([nextUrl, prevUrl].filter(Boolean));
+  }
           const currentMedia = detailMediaItems[safeIdx] || detailMediaItems[0];
           const spotAvSrc = getSpotAvatarSrc(selectedSpot);
           const rankBadgeText = getSpotRankBadgeText(selectedSpot);
