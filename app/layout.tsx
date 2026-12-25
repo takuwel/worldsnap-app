@@ -2893,6 +2893,36 @@ const MapLibreMapComponent = ({
       applyGlobe();
       map.on("style.load", applyGlobe);
       map.once("load", applyGlobe);
+        const applySpaceBackdrop = () => {
+          try {
+            const container = map.getContainer?.();
+            if (container) {
+              container.style.background =
+                "radial-gradient(circle at 50% 45%, #111b3a 0%, #070b18 58%, #020308 100%)";
+              if (container.parentElement instanceof HTMLElement) {
+                container.parentElement.style.background = "#03050c";
+              }
+            }
+            const m = map as unknown as {
+              setSky?: (sky: Record<string, unknown>) => void;
+            };
+            if (typeof m.setSky === "function") {
+              m.setSky({
+                "sky-color": "#050914",
+                "horizon-color": "#1d3557",
+                "fog-color": "#070b18",
+                "sky-horizon-blend": 0.65,
+                "horizon-fog-blend": 0.5,
+                "fog-ground-blend": 0.6,
+                "atmosphere-blend": ["interpolate", ["linear"], ["zoom"], 0, 0.9, 5, 0.4, 8, 0]
+              });
+            }
+          } catch {}
+        };
+        applySpaceBackdrop();
+        map.on("style.load", applySpaceBackdrop);
+        map.once("load", applySpaceBackdrop);
+
         const applyMapLocaleAndLabels = () => {
           try {
             const rawLang =
