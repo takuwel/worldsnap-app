@@ -1485,13 +1485,13 @@ function validateUniqueUserName(
 
   const takenNames = new Set<string>();
   existingSpots.forEach((s) => {
-    if (!myOwnerIds.has(s.userId) && s.userName) {
+    if (!(typeof myOwnerIds?.has === 'function' && myOwnerIds.has(s.userId)) && s.userName) {
       takenNames.add(s.userName.trim().normalize('NFKC').toLowerCase());
     }
   });
   existingFriends.forEach((f) => {
     const isSelfRow =
-      (f.userId && myOwnerIds.has(f.userId)) ||
+      (f.userId && Boolean(typeof myOwnerIds?.has === 'function' && myOwnerIds.has(f.userId))) ||
       (myFriendCode && normalizeFriendCode(f.friendCode) === normalizeFriendCode(myFriendCode));
     if (!isSelfRow) {
       if (f.userName) {
@@ -2340,7 +2340,7 @@ function getMapTileConfig(theme: MapThemeType): { url: string; filterCss: string
   if (theme === 'dark') {
     return {
       url: osmUrl,
-      filterCss: 'none',
+      filterCss: 'invert(0.92) hue-rotate(180deg) brightness(0.92) contrast(1.04) saturate(0.75)',
     };
   }
   if (theme === 'pastel') {
@@ -3063,7 +3063,7 @@ const wapSyncGlobeFlightOverlay = (
     if (!s) return false;
     if (typeof opts.isMyOwnedSpot === "function") return Boolean(opts.isMyOwnedSpot(s));
     const uid = String(s.userId ?? s.user_id ?? s.ownerId ?? "");
-    return uid && opts.myOwnerIds?.size ? opts.myOwnerIds.has(uid) : false;
+    return Boolean(uid && ((Array.isArray(opts?.myOwnerIds) && opts.myOwnerIds.includes(uid)) || (typeof opts?.myOwnerIds?.has === 'function' && opts.myOwnerIds.has(uid))));
   });
 
   const coords: [number, number][] = [];
@@ -3721,9 +3721,10 @@ const applySpaceBackdrop = () => {
   return (
     <div style={{ width: '100%', height: '100%', position: 'absolute', inset: 0, background: bgColor, touchAction: 'auto' }}>
       <style>{`
-.wap-maplibre-tile-pane .maplibregl-canvas {
-  filter: ${tileConfig.filterCss};
-}
+      .wap-maplibre-tile-pane .maplibregl-canvas,
+      .wap-maplibre-tile-pane canvas {
+        filter: ${tileConfig.filterCss} !important;
+      }
 `}</style>
       <div
         ref={mapRef}
