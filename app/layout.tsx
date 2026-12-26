@@ -2340,7 +2340,7 @@ function getMapTileConfig(theme: MapThemeType): { url: string; filterCss: string
   if (theme === 'dark') {
     return {
       url: osmUrl,
-      filterCss: 'invert(0.92) hue-rotate(180deg) brightness(0.92) contrast(1.04) saturate(0.75)',
+      filterCss: 'none',
     };
   }
   if (theme === 'pastel') {
@@ -3263,6 +3263,10 @@ const wapSyncGlobeFlightOverlay = (
   };
   if (typeof map.on === "function") {
     map.on("styledata", onStyleData);
+        if (typeof map.once === "function") {
+          map.once("idle", () => wapLockFlightArcColors(map));
+        }
+        wapLockFlightArcColors(map);
   }
 
   const start = performance.now();
@@ -11582,21 +11586,10 @@ const openFullscreenMedia = (items: MediaItem[], startIndex: number, title: stri
                 </div>
 
                 <div
-                  onTouchStart={(e) => {
-                    if (e.touches.length === 1) {
-                      detailSwipeStartXRef.current = e.touches[0].clientX;
-                    }
-                  }}
-                  onTouchEnd={(e) => {
-                    if (detailSwipeStartXRef.current === null || detailMediaItems.length <= 1) return;
-                    const endX = e.changedTouches[0]?.clientX ?? detailSwipeStartXRef.current;
-                    const deltaX = endX - detailSwipeStartXRef.current;
-                    detailSwipeStartXRef.current = null;
-                    if (deltaX < -40) {
-                      setActiveMediaIndex((prev) => (prev + 1) % detailMediaItems.length);
-                    } else if (deltaX > 40) {
-                      setActiveMediaIndex((prev) => (prev - 1 + detailMediaItems.length) % detailMediaItems.length);
-                    }
+                  onClick={(e) => {
+                    if (detailMediaItems.length <= 1) return;
+                    e.stopPropagation();
+                    setActiveMediaIndex((prev) => (prev + 1) % detailMediaItems.length);
                   }}
                   style={{ width: '100%', height: '360px', minHeight: '320px', background: '#0f172a', borderRadius: '18px', overflow: 'hidden', marginBottom: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative' }}
                 >
