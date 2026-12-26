@@ -2988,14 +2988,14 @@ const wapApplyGlobeDarkMode = (map: any, enabled: boolean) => {
       const id = layer.id || "";
       if (id.startsWith("wap-flight-")) continue;
       if (layer.type === "background") {
-        map.setPaintProperty(id, "background-color", enabled ? "#071020" : "#f8fafc");
+        map.setPaintProperty(id, "background-color", "#050914");
       } else if (layer.type === "fill" && /water|ocean/i.test(id)) {
-        map.setPaintProperty(id, "fill-color", enabled ? "#0b192c" : "#a0c8f0");
+        map.setPaintProperty(id, "fill-color", "#0b192c");
       } else if (layer.type === "fill" && /land|earth|park|wood|grass|residential/i.test(id)) {
-        map.setPaintProperty(id, "fill-color", enabled ? "#16263d" : "#eef2e6");
+        map.setPaintProperty(id, "fill-color", "#16263d");
       } else if (layer.type === "line" && /boundary|border|admin/i.test(id)) {
-        map.setPaintProperty(id, "line-color", enabled ? "#38bdf8" : "#cbd5e1");
-        map.setPaintProperty(id, "line-opacity", enabled ? 0.35 : 0.7);
+        map.setPaintProperty(id, "line-color", "#38bdf8");
+        map.setPaintProperty(id, "line-opacity", 0.45);
       }
     }
   } catch {}
@@ -3231,7 +3231,38 @@ const wapSyncGlobeFlightOverlay = (
   };
 
   applyLayers();
-  onStyleData = () => applyLayers();
+  let lastLockAt = 0;
+  onStyleData = () => {
+    const now = performance.now();
+    if (now - lastLockAt < 250) return;
+    lastLockAt = now;
+    try {
+      const m = map as unknown as {
+        setSky?: (s: Record<string, unknown>) => void;
+        getLayer?: (id: string) => unknown;
+        setPaintProperty?: (id: string, prop: string, val: unknown) => void;
+      };
+      if (typeof m.setSky === "function") {
+        m.setSky({
+          "sky-color": "#050914",
+          "horizon-color": "#1d3557",
+          "fog-color": "#070b18",
+          "sky-horizon-blend": 0.65,
+          "horizon-fog-blend": 0.5,
+          "fog-ground-blend": 0.6,
+          "atmosphere-blend": ["interpolate", ["linear"], ["zoom"], 0, 0.9, 5, 0.4, 8, 0],
+      });
+      }
+      if (m.getLayer?.("wap-flight-arcs-glow")) {
+        m.setPaintProperty?.("wap-flight-arcs-glow", "line-color", "#facc15");
+        m.setPaintProperty?.("wap-flight-arcs-glow", "line-opacity", 0.5);
+      }
+      if (m.getLayer?.("wap-flight-arcs-core")) {
+        m.setPaintProperty?.("wap-flight-arcs-core", "line-color", "#fef08a");
+        m.setPaintProperty?.("wap-flight-arcs-core", "line-opacity", 0.98);
+      }
+    } catch {}
+  };
   if (typeof map.on === "function") {
     map.on("styledata", onStyleData);
   }
@@ -3807,6 +3838,36 @@ export default function WapApp() {
   useEffect(() => {
     (globalThis as { __wapMapScope?: unknown }).__wapMapScope = displayScope;
   }, [displayScope]);
+  useEffect(() => {
+    const m = (globalThis as { __wapMapInstance?: unknown }).__wapMapInstance
+      ?? (typeof mapRef !== "undefined" ? mapRef?.current : null);
+    if (!m) return;
+    try {
+      if (typeof (m as { setSky?: unknown }).setSky === "function") {
+        (m as { setSky: (s: Record<string, unknown>) => void }).setSky({
+          "sky-color": "#050914",
+          "horizon-color": "#1d3557",
+          "fog-color": "#070b18",
+          "sky-horizon-blend": 0.65,
+          "horizon-fog-blend": 0.5,
+          "fog-ground-blend": 0.6,
+          "atmosphere-blend": ["interpolate", ["linear"], ["zoom"], 0, 0.9, 5, 0.4, 8, 0],
+        });
+      }
+      const mapTyped = m as {
+        getLayer?: (id: string) => unknown;
+        setPaintProperty?: (id: string, prop: string, val: unknown) => void;
+      };
+      if (mapTyped.getLayer?.("wap-flight-arcs-glow")) {
+        mapTyped.setPaintProperty?.("wap-flight-arcs-glow", "line-color", "#facc15");
+        mapTyped.setPaintProperty?.("wap-flight-arcs-glow", "line-opacity", 0.5);
+      }
+      if (mapTyped.getLayer?.("wap-flight-arcs-core")) {
+        mapTyped.setPaintProperty?.("wap-flight-arcs-core", "line-color", "#fef08a");
+        mapTyped.setPaintProperty?.("wap-flight-arcs-core", "line-opacity", 0.98);
+      }
+    } catch {}
+  }, [mapTheme, displayScope]);
  (globalThis as { __wapMapScope?: unknown }).__wapMapScope = displayScope;
   const [mapSearchKeyword, setMapSearchKeyword] = useState<string>('');
   const [activeSearchFilter, setActiveSearchFilter] = useState<string>('');
@@ -4766,6 +4827,10 @@ const openFullscreenMedia = (items: MediaItem[], startIndex: number, title: stri
   const syncSpotToSupabase = async (spot: Spot): Promise<boolean> => {
     if (!supabase) return false;
     try {
+      const spotRecord = spot as unknown as Record<string, unknown>;
+      if (spotRecord.isMyMapOnly === true || spotRecord.visibility === 'private' || spotRecord.scope === 'my-map') {
+        return true;
+      }
       const { error } = await supabase
         .from('spots')
         .upsert(spotToSupabaseRow(spot), { onConflict: 'id' });
