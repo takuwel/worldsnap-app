@@ -4203,38 +4203,16 @@ export default function WapApp() {
     return new Set<string>(['me', currentUserId]);
   }, [currentUserId]);
 
-  const isMyOwnedSpot = useCallback(
-    (s: Spot) => {
-      return (
-        myOwnerIds.has(s.userId) ||
-        (Boolean(savedUserName) && (s.userHandle === savedUserName || s.userName === savedUserName)) ||
-        (Boolean(userName) && (s.userHandle === userName || s.userName === userName)) ||
-        (Boolean(nickname) && s.userName === nickname)
-      );
-    },
-    [myOwnerIds, savedUserName, userName, nickname]
-  );
-
-  const filteredCountries = useMemo(() => {
-    const groups: Record<string, [string, typeof COUNTRIES[string]][]> = {};
-    const q = countrySearchQuery.toLowerCase();
-
-    Object.entries(COUNTRIES).forEach(([code, c]) => {
-      const nameJa = c.names.ja?.toLowerCase() || '';
-      const nameEn = c.names.en?.toLowerCase() || '';
-      const nameKo = c.names.ko?.toLowerCase() || '';
-      const nameZh = c.names.zh?.toLowerCase() || '';
-
-      const matches = code.toLowerCase().includes(q) || nameJa.includes(q) || nameEn.includes(q) || nameKo.includes(q) || nameZh.includes(q);
-      if (matches) {
-        if (!groups[c.region]) {
-          groups[c.region] = [];
-        }
-        groups[c.region].push([code, c]);
-      }
-    });
-    return groups;
-  }, [countrySearchQuery]);
+  const isMyOwnedSpot = useCallback((s: Spot) => {
+    const uid = String(
+      (s as { userId?: unknown; user_id?: unknown; ownerId?: unknown }).userId
+      ?? (s as { user_id?: unknown }).user_id
+      ?? (s as { ownerId?: unknown }).ownerId
+      ?? ""
+    ).trim();
+    if (!uid) return false;
+    return myOwnerIds.has(uid);
+  }, [myOwnerIds]);
 
   const filteredSpots = useMemo(() => {
     return spots
