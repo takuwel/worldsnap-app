@@ -3266,7 +3266,24 @@ const wapSyncGlobeFlightOverlay = (
       }
     } catch {}
   };
-  if (typeof map.on === "function") {
+  const wapLockFlightArcColors = (targetMap: unknown) => {
+  try {
+    const m = targetMap as {
+      getLayer?: (id: string) => unknown;
+      setPaintProperty?: (id: string, prop: string, val: unknown) => void;
+    };
+    if (!m || typeof m.getLayer !== "function" || typeof m.setPaintProperty !== "function") return;
+    if (m.getLayer("wap-flight-arcs-glow")) {
+      m.setPaintProperty("wap-flight-arcs-glow", "line-color", "#facc15");
+      m.setPaintProperty("wap-flight-arcs-glow", "line-opacity", 0.5);
+    }
+    if (m.getLayer("wap-flight-arcs-core")) {
+      m.setPaintProperty("wap-flight-arcs-core", "line-color", "#fef08a");
+      m.setPaintProperty("wap-flight-arcs-core", "line-opacity", 0.98);
+    }
+  } catch {}
+};
+if (typeof map.on === "function") {
     map.on("styledata", onStyleData);
         if (typeof map.once === "function") {
           map.once("idle", () => wapLockFlightArcColors(map));
@@ -3848,7 +3865,7 @@ export default function WapApp() {
   }, [displayScope]);
   useEffect(() => {
     const m = (globalThis as { __wapMapInstance?: unknown }).__wapMapInstance
-      ?? (typeof mapRef !== "undefined" ? mapRef?.current : null);
+      ?? ((globalThis as { __wapMapRef?: { current?: unknown } }).__wapMapRef?.current ?? null);
     if (!m) return;
     try {
       if (typeof (m as { setSky?: unknown }).setSky === "function") {
