@@ -3060,11 +3060,16 @@ const wapSyncGlobeFlightOverlay = (
   // マイマップ（自分の投稿ピン）のみを対象にする。0〜1件なら線も飛行機も出さない
   const rawSpots = Array.isArray(opts.spots) ? opts.spots : [];
   const owned = rawSpots.filter((s) => {
-    if (!s) return false;
-    if (typeof opts.isMyOwnedSpot === "function") return Boolean(opts.isMyOwnedSpot(s));
-    const uid = String(s.userId ?? s.user_id ?? s.ownerId ?? "");
-    return Boolean(uid && ((Array.isArray(opts?.myOwnerIds) && opts.myOwnerIds.includes(uid)) || (typeof opts?.myOwnerIds?.has === 'function' && opts.myOwnerIds.has(uid))));
-  });
+  if (!s) return false;
+  if (typeof opts.isMyOwnedSpot === "function") return Boolean(opts.isMyOwnedSpot(s));
+  const uid = String(s.userId ?? s.user_id ?? s.ownerId ?? "").trim();
+  if (!uid) return false;
+  const ids = opts?.myOwnerIds;
+  if (!ids) return false;
+  if (Array.isArray(ids)) return ids.map(String).includes(uid);
+  if (typeof ids.has === "function") return ids.has(uid);
+  return false;
+});
 
   const coords: [number, number][] = [];
   for (const s of owned) {
