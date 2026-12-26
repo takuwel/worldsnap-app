@@ -2359,10 +2359,8 @@ function getLocalizedLabelText(names: Record<string, string>, langCode: string):
   return names[langCode] || names.en || names.ja || Object.values(names)[0] || '';
 }
 
-function getMapContainerBgColor(theme: MapThemeType): string {
-  if (theme === 'dark') return '#0f172a';
-  if (theme === 'pastel') return '#fef9c3';
-  return '#ffffff';
+function getMapContainerBgColor(_theme?: MapThemeType): string {
+  return "#050914";
 }
 
 function extractHashtags(text: string): string[] {
@@ -2764,7 +2762,7 @@ const MapLibreMapComponent = ({
   const [hqThumbCache, setHqThumbCache] = useState<Record<string, string>>({});
   const [mapTick, setMapTick] = useState<number>(0);
   const [currentZoomForCluster, setCurrentZoomForCluster] = useState<number>(zoom);
-  const bgColor = getMapContainerBgColor(theme);
+  const bgColor = "#050914";
   const tileConfig = useMemo(() => getMapTileConfig(theme), [theme]);
 
   hqThumbCacheRef.current = hqThumbCache;
@@ -8170,7 +8168,7 @@ const openFullscreenMedia = (items: MediaItem[], startIndex: number, title: stri
 
         <div style={{ flex: 1, minHeight: 0, height: 'calc(100dvh - 48px - env(safe-area-inset-top, 0px))', position: 'relative', overflow: 'hidden', display: 'flex', flexDirection: 'column', background: '#ffffff', padding: 0, margin: 0, boxSizing: 'border-box' }}>
 
-          <div style={{ display: currentTab === 'map' ? 'flex' : 'none', flexDirection: 'column', height: '100%', width: '100%', flex: 1, minHeight: 0, position: 'relative', background: getMapContainerBgColor(mapTheme), border: 'none', boxSizing: 'border-box' }}>
+          <div style={{ display: currentTab === 'map' ? 'flex' : 'none', flexDirection: 'column', height: '100%', width: '100%', flex: 1, minHeight: 0, position: 'relative', background: "#050914", border: 'none', boxSizing: 'border-box' }}>
             <div style={{ position: 'absolute', top: '10px', left: '12px', right: '12px', zIndex: 600, display: 'flex', flexDirection: 'column', gap: '6px', pointerEvents: 'none', boxSizing: 'border-box' }}>
               <div style={{ position: 'relative', pointerEvents: 'auto', boxSizing: 'border-box', touchAction: 'auto' }}>
                 <form onSubmit={handleJumpLocationSearch} style={{ display: 'flex', gap: '8px', background: 'rgba(255,255,255,0.95)', color: '#000', backdropFilter: 'blur(10px)', padding: '5px 12px', borderRadius: '30px', boxShadow: '0 4px 18px rgba(0,0,0,0.1)', border: '1px solid #e2e8f0', boxSizing: 'border-box' }}>
@@ -8255,7 +8253,7 @@ const openFullscreenMedia = (items: MediaItem[], startIndex: number, title: stri
               )}
             </div>
 
-            <div ref={exportRef} style={{ flex: 1, width: '100%', height: '100%', minHeight: '200px', position: 'relative', background: getMapContainerBgColor(mapTheme), boxSizing: 'border-box' }}>
+            <div ref={exportRef} style={{ flex: 1, width: '100%', height: '100%', minHeight: '200px', position: 'relative', background: "#050914", boxSizing: 'border-box' }}>
               <MapLibreMapComponent
                 spots={filteredSpots}
                 center={currentMapCenter}
