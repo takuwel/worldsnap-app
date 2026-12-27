@@ -2340,7 +2340,7 @@ function getMapTileConfig(theme: MapThemeType): { url: string; filterCss: string
   if (theme === 'dark') {
     return {
       url: osmUrl,
-      filterCss: 'invert(0.92) hue-rotate(180deg) brightness(0.92) contrast(1.04) saturate(0.75)',
+      filterCss: 'none',
     };
   }
   if (theme === 'pastel') {
@@ -3756,8 +3756,7 @@ const applySpaceBackdrop = () => {
     </div>
   );
 };
-type CountryEntry = { flag?: string; names?: Record<string, string> };
-const filteredCountries: Record<string, Array<[string, CountryEntry | undefined]>> = {};
+type CountryEntry = (typeof COUNTRIES)[string];
 
 export default function WapApp() {
   const [isClient, setIsClient] = useState<boolean>(false);
@@ -3772,6 +3771,17 @@ export default function WapApp() {
   const [userLangCode, setUserLangCode] = useState<string>('ja');
   const [userCountry, setUserCountry] = useState<string>('JP');
   const [countrySearchQuery, setCountrySearchQuery] = useState<string>('');
+  const filteredCountries = useMemo(() => {
+    const q = countrySearchQuery.trim().toLowerCase();
+    return Object.entries(COUNTRIES).reduce<Record<string, Array<[string, CountryEntry]>>>((acc, [code, entry]) => {
+      const labelText = getLocalizedLabelText(entry.names as Record<string, string>, userLangCode).toLowerCase();
+      const matches = !q || code.toLowerCase().includes(q) || labelText.includes(q) || (entry.region || '').toLowerCase().includes(q);
+      if (!matches) return acc;
+      const reg = entry.region || 'Other';
+      (acc[reg] ??= []).push([code, entry]);
+      return acc;
+    }, {});
+  }, [countrySearchQuery, userLangCode]);
 
   const [userName, setUserName] = useState<string>('');
   const [savedUserName, setSavedUserName] = useState<string>('');
@@ -8112,7 +8122,7 @@ const openFullscreenMedia = (items: MediaItem[], startIndex: number, title: stri
             >
               {Object.entries(COUNTRIES).map(([code, c]) => (
                 <option key={code} value={code}>
-                  {c?.flag} {getLocalizedLabelText((c?.names ?? {}) as Record<string, string>, userLangCode)}
+                  {c?.flag} {getLocalizedLabelText(c?.names as Record<string, string>, userLangCode)}
                 </option>
               ))}
             </select>
@@ -10598,7 +10608,7 @@ const openFullscreenMedia = (items: MediaItem[], startIndex: number, title: stri
                                 }}
                               >
                                 <span style={{ fontSize: '13px', fontWeight: isSelected ? '900' : 'bold', color: isSelected ? PIN_BLUE_COLOR : '#0f172a' }}>
-                                  {c?.flag} {getLocalizedLabelText((c?.names ?? {}) as Record<string, string>, userLangCode)}
+                                  {c?.flag} {getLocalizedLabelText(c?.names as Record<string, string>, userLangCode)}
                                 </span>
                                 {isSelected && <span style={{ color: PIN_BLUE_COLOR, fontWeight: 'bold', fontSize: '12px' }}>✓</span>}
                               </div>
@@ -11145,7 +11155,7 @@ const openFullscreenMedia = (items: MediaItem[], startIndex: number, title: stri
                             }}
                           >
                             <span style={{ fontWeight: isSelected ? 'bold' : 'normal', color: isSelected ? PIN_BLUE_COLOR : '#0f172a' }}>
-                              {c?.flag} {getLocalizedLabelText((c?.names ?? {}) as Record<string, string>, userLangCode)}
+                              {c?.flag} {getLocalizedLabelText(c?.names as Record<string, string>, userLangCode)}
                             </span>
                             {isSelected && <span style={{ color: PIN_BLUE_COLOR, fontSize: '11px' }}>✓</span>}
                           </div>
