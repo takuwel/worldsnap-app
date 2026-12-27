@@ -1485,13 +1485,13 @@ function validateUniqueUserName(
 
   const takenNames = new Set<string>();
   existingSpots.forEach((s) => {
-    if (!myOwnerIds.has(s.userId) && s.userName) {
+    if (!(typeof myOwnerIds?.has === 'function' && myOwnerIds.has(s.userId)) && s.userName) {
       takenNames.add(s.userName.trim().normalize('NFKC').toLowerCase());
     }
   });
   existingFriends.forEach((f) => {
     const isSelfRow =
-      (f.userId && myOwnerIds.has(f.userId)) ||
+      (f.userId && Boolean(typeof myOwnerIds?.has === 'function' && myOwnerIds.has(f.userId))) ||
       (myFriendCode && normalizeFriendCode(f.friendCode) === normalizeFriendCode(myFriendCode));
     if (!isSelfRow) {
       if (f.userName) {
@@ -2359,10 +2359,8 @@ function getLocalizedLabelText(names: Record<string, string>, langCode: string):
   return names[langCode] || names.en || names.ja || Object.values(names)[0] || '';
 }
 
-function getMapContainerBgColor(theme: MapThemeType): string {
-  if (theme === 'dark') return '#0f172a';
-  if (theme === 'pastel') return '#fef9c3';
-  return '#ffffff';
+function getMapContainerBgColor(_theme?: MapThemeType): string {
+  return "#050914";
 }
 
 function extractHashtags(text: string): string[] {
@@ -2764,7 +2762,7 @@ const MapLibreMapComponent = ({
   const [hqThumbCache, setHqThumbCache] = useState<Record<string, string>>({});
   const [mapTick, setMapTick] = useState<number>(0);
   const [currentZoomForCluster, setCurrentZoomForCluster] = useState<number>(zoom);
-  const bgColor = getMapContainerBgColor(theme);
+  const bgColor = "#050914";
   const tileConfig = useMemo(() => getMapTileConfig(theme), [theme]);
 
   hqThumbCacheRef.current = hqThumbCache;
@@ -2988,14 +2986,14 @@ const wapApplyGlobeDarkMode = (map: any, enabled: boolean) => {
       const id = layer.id || "";
       if (id.startsWith("wap-flight-")) continue;
       if (layer.type === "background") {
-        map.setPaintProperty(id, "background-color", enabled ? "#071020" : "#f8fafc");
+        map.setPaintProperty(id, "background-color", "#050914");
       } else if (layer.type === "fill" && /water|ocean/i.test(id)) {
-        map.setPaintProperty(id, "fill-color", enabled ? "#0b192c" : "#a0c8f0");
+        map.setPaintProperty(id, "fill-color", "#0b192c");
       } else if (layer.type === "fill" && /land|earth|park|wood|grass|residential/i.test(id)) {
-        map.setPaintProperty(id, "fill-color", enabled ? "#16263d" : "#eef2e6");
+        map.setPaintProperty(id, "fill-color", "#16263d");
       } else if (layer.type === "line" && /boundary|border|admin/i.test(id)) {
-        map.setPaintProperty(id, "line-color", enabled ? "#38bdf8" : "#cbd5e1");
-        map.setPaintProperty(id, "line-opacity", enabled ? 0.35 : 0.7);
+        map.setPaintProperty(id, "line-color", "#38bdf8");
+        map.setPaintProperty(id, "line-opacity", 0.45);
       }
     }
   } catch {}
@@ -3062,11 +3060,16 @@ const wapSyncGlobeFlightOverlay = (
   // マイマップ（自分の投稿ピン）のみを対象にする。0〜1件なら線も飛行機も出さない
   const rawSpots = Array.isArray(opts.spots) ? opts.spots : [];
   const owned = rawSpots.filter((s) => {
-    if (!s) return false;
-    if (typeof opts.isMyOwnedSpot === "function") return Boolean(opts.isMyOwnedSpot(s));
-    const uid = String(s.userId ?? s.user_id ?? s.ownerId ?? "");
-    return uid && opts.myOwnerIds?.size ? opts.myOwnerIds.has(uid) : false;
-  });
+  if (!s) return false;
+  if (typeof opts.isMyOwnedSpot === "function") return Boolean(opts.isMyOwnedSpot(s));
+  const uid = String(s.userId ?? s.user_id ?? s.ownerId ?? "").trim();
+  if (!uid) return false;
+  const ids = opts?.myOwnerIds;
+  if (!ids) return false;
+  if (Array.isArray(ids)) return ids.map(String).includes(uid);
+  if (typeof ids.has === "function") return ids.has(uid);
+  return false;
+});
 
   const coords: [number, number][] = [];
   for (const s of owned) {
@@ -3231,9 +3234,61 @@ const wapSyncGlobeFlightOverlay = (
   };
 
   applyLayers();
-  onStyleData = () => applyLayers();
-  if (typeof map.on === "function") {
+  let lastLockAt = 0;
+  onStyleData = () => {
+    const now = performance.now();
+    if (now - lastLockAt < 250) return;
+    lastLockAt = now;
+    try {
+      const m = map as unknown as {
+        setSky?: (s: Record<string, unknown>) => void;
+        getLayer?: (id: string) => unknown;
+        setPaintProperty?: (id: string, prop: string, val: unknown) => void;
+      };
+      if (typeof m.setSky === "function") {
+        m.setSky({
+          "sky-color": "#050914",
+          "horizon-color": "#1d3557",
+          "fog-color": "#070b18",
+          "sky-horizon-blend": 0.65,
+          "horizon-fog-blend": 0.5,
+          "fog-ground-blend": 0.6,
+          "atmosphere-blend": ["interpolate", ["linear"], ["zoom"], 0, 0.9, 5, 0.4, 8, 0],
+      });
+      }
+      if (m.getLayer?.("wap-flight-arcs-glow")) {
+        m.setPaintProperty?.("wap-flight-arcs-glow", "line-color", "#facc15");
+        m.setPaintProperty?.("wap-flight-arcs-glow", "line-opacity", 0.5);
+      }
+      if (m.getLayer?.("wap-flight-arcs-core")) {
+        m.setPaintProperty?.("wap-flight-arcs-core", "line-color", "#fef08a");
+        m.setPaintProperty?.("wap-flight-arcs-core", "line-opacity", 0.98);
+      }
+    } catch {}
+  };
+  const wapLockFlightArcColors = (targetMap: unknown) => {
+  try {
+    const m = targetMap as {
+      getLayer?: (id: string) => unknown;
+      setPaintProperty?: (id: string, prop: string, val: unknown) => void;
+    };
+    if (!m || typeof m.getLayer !== "function" || typeof m.setPaintProperty !== "function") return;
+    if (m.getLayer("wap-flight-arcs-glow")) {
+      m.setPaintProperty("wap-flight-arcs-glow", "line-color", "#facc15");
+      m.setPaintProperty("wap-flight-arcs-glow", "line-opacity", 0.5);
+    }
+    if (m.getLayer("wap-flight-arcs-core")) {
+      m.setPaintProperty("wap-flight-arcs-core", "line-color", "#fef08a");
+      m.setPaintProperty("wap-flight-arcs-core", "line-opacity", 0.98);
+    }
+  } catch {}
+};
+if (typeof map.on === "function") {
     map.on("styledata", onStyleData);
+        if (typeof map.once === "function") {
+          map.once("idle", () => wapLockFlightArcColors(map));
+        }
+        wapLockFlightArcColors(map);
   }
 
   const start = performance.now();
@@ -3688,9 +3743,10 @@ const applySpaceBackdrop = () => {
   return (
     <div style={{ width: '100%', height: '100%', position: 'absolute', inset: 0, background: bgColor, touchAction: 'auto' }}>
       <style>{`
-.wap-maplibre-tile-pane .maplibregl-canvas {
-  filter: ${tileConfig.filterCss};
-}
+      .wap-maplibre-tile-pane .maplibregl-canvas,
+      .wap-maplibre-tile-pane canvas {
+        filter: ${tileConfig.filterCss} !important;
+      }
 `}</style>
       <div
         ref={mapRef}
@@ -3807,6 +3863,36 @@ export default function WapApp() {
   useEffect(() => {
     (globalThis as { __wapMapScope?: unknown }).__wapMapScope = displayScope;
   }, [displayScope]);
+  useEffect(() => {
+    const m = (globalThis as { __wapMapInstance?: unknown }).__wapMapInstance
+      ?? ((globalThis as { __wapMapRef?: { current?: unknown } }).__wapMapRef?.current ?? null);
+    if (!m) return;
+    try {
+      if (typeof (m as { setSky?: unknown }).setSky === "function") {
+        (m as { setSky: (s: Record<string, unknown>) => void }).setSky({
+          "sky-color": "#050914",
+          "horizon-color": "#1d3557",
+          "fog-color": "#070b18",
+          "sky-horizon-blend": 0.65,
+          "horizon-fog-blend": 0.5,
+          "fog-ground-blend": 0.6,
+          "atmosphere-blend": ["interpolate", ["linear"], ["zoom"], 0, 0.9, 5, 0.4, 8, 0],
+        });
+      }
+      const mapTyped = m as {
+        getLayer?: (id: string) => unknown;
+        setPaintProperty?: (id: string, prop: string, val: unknown) => void;
+      };
+      if (mapTyped.getLayer?.("wap-flight-arcs-glow")) {
+        mapTyped.setPaintProperty?.("wap-flight-arcs-glow", "line-color", "#facc15");
+        mapTyped.setPaintProperty?.("wap-flight-arcs-glow", "line-opacity", 0.5);
+      }
+      if (mapTyped.getLayer?.("wap-flight-arcs-core")) {
+        mapTyped.setPaintProperty?.("wap-flight-arcs-core", "line-color", "#fef08a");
+        mapTyped.setPaintProperty?.("wap-flight-arcs-core", "line-opacity", 0.98);
+      }
+    } catch {}
+  }, [mapTheme, displayScope]);
  (globalThis as { __wapMapScope?: unknown }).__wapMapScope = displayScope;
   const [mapSearchKeyword, setMapSearchKeyword] = useState<string>('');
   const [activeSearchFilter, setActiveSearchFilter] = useState<string>('');
@@ -4117,38 +4203,16 @@ export default function WapApp() {
     return new Set<string>(['me', currentUserId]);
   }, [currentUserId]);
 
-  const isMyOwnedSpot = useCallback(
-    (s: Spot) => {
-      return (
-        myOwnerIds.has(s.userId) ||
-        (Boolean(savedUserName) && (s.userHandle === savedUserName || s.userName === savedUserName)) ||
-        (Boolean(userName) && (s.userHandle === userName || s.userName === userName)) ||
-        (Boolean(nickname) && s.userName === nickname)
-      );
-    },
-    [myOwnerIds, savedUserName, userName, nickname]
-  );
-
-  const filteredCountries = useMemo(() => {
-    const groups: Record<string, [string, typeof COUNTRIES[string]][]> = {};
-    const q = countrySearchQuery.toLowerCase();
-
-    Object.entries(COUNTRIES).forEach(([code, c]) => {
-      const nameJa = c.names.ja?.toLowerCase() || '';
-      const nameEn = c.names.en?.toLowerCase() || '';
-      const nameKo = c.names.ko?.toLowerCase() || '';
-      const nameZh = c.names.zh?.toLowerCase() || '';
-
-      const matches = code.toLowerCase().includes(q) || nameJa.includes(q) || nameEn.includes(q) || nameKo.includes(q) || nameZh.includes(q);
-      if (matches) {
-        if (!groups[c.region]) {
-          groups[c.region] = [];
-        }
-        groups[c.region].push([code, c]);
-      }
-    });
-    return groups;
-  }, [countrySearchQuery]);
+  const isMyOwnedSpot = useCallback((s: Spot) => {
+    const uid = String(
+      (s as { userId?: unknown; user_id?: unknown; ownerId?: unknown }).userId
+      ?? (s as { user_id?: unknown }).user_id
+      ?? (s as { ownerId?: unknown }).ownerId
+      ?? ""
+    ).trim();
+    if (!uid) return false;
+    return myOwnerIds.has(uid);
+  }, [myOwnerIds]);
 
   const filteredSpots = useMemo(() => {
     return spots
@@ -4766,6 +4830,10 @@ const openFullscreenMedia = (items: MediaItem[], startIndex: number, title: stri
   const syncSpotToSupabase = async (spot: Spot): Promise<boolean> => {
     if (!supabase) return false;
     try {
+      const spotRecord = spot as unknown as Record<string, unknown>;
+      if (spotRecord.isMyMapOnly === true || spotRecord.visibility === 'private' || spotRecord.scope === 'my-map') {
+        return true;
+      }
       const { error } = await supabase
         .from('spots')
         .upsert(spotToSupabaseRow(spot), { onConflict: 'id' });
@@ -8105,7 +8173,7 @@ const openFullscreenMedia = (items: MediaItem[], startIndex: number, title: stri
 
         <div style={{ flex: 1, minHeight: 0, height: 'calc(100dvh - 48px - env(safe-area-inset-top, 0px))', position: 'relative', overflow: 'hidden', display: 'flex', flexDirection: 'column', background: '#ffffff', padding: 0, margin: 0, boxSizing: 'border-box' }}>
 
-          <div style={{ display: currentTab === 'map' ? 'flex' : 'none', flexDirection: 'column', height: '100%', width: '100%', flex: 1, minHeight: 0, position: 'relative', background: getMapContainerBgColor(mapTheme), border: 'none', boxSizing: 'border-box' }}>
+          <div style={{ display: currentTab === 'map' ? 'flex' : 'none', flexDirection: 'column', height: '100%', width: '100%', flex: 1, minHeight: 0, position: 'relative', background: "#050914", border: 'none', boxSizing: 'border-box' }}>
             <div style={{ position: 'absolute', top: '10px', left: '12px', right: '12px', zIndex: 600, display: 'flex', flexDirection: 'column', gap: '6px', pointerEvents: 'none', boxSizing: 'border-box' }}>
               <div style={{ position: 'relative', pointerEvents: 'auto', boxSizing: 'border-box', touchAction: 'auto' }}>
                 <form onSubmit={handleJumpLocationSearch} style={{ display: 'flex', gap: '8px', background: 'rgba(255,255,255,0.95)', color: '#000', backdropFilter: 'blur(10px)', padding: '5px 12px', borderRadius: '30px', boxShadow: '0 4px 18px rgba(0,0,0,0.1)', border: '1px solid #e2e8f0', boxSizing: 'border-box' }}>
@@ -8190,7 +8258,7 @@ const openFullscreenMedia = (items: MediaItem[], startIndex: number, title: stri
               )}
             </div>
 
-            <div ref={exportRef} style={{ flex: 1, width: '100%', height: '100%', minHeight: '200px', position: 'relative', background: getMapContainerBgColor(mapTheme), boxSizing: 'border-box' }}>
+            <div ref={exportRef} style={{ flex: 1, width: '100%', height: '100%', minHeight: '200px', position: 'relative', background: "#050914", boxSizing: 'border-box' }}>
               <MapLibreMapComponent
                 spots={filteredSpots}
                 center={currentMapCenter}
@@ -10503,7 +10571,8 @@ const openFullscreenMedia = (items: MediaItem[], startIndex: number, title: stri
                   />
 
                   <div style={{ maxHeight: '180px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '20px', paddingRight: '4px', touchAction: 'pan-y' }}>
-                    {Object.entries(filteredCountries).map(([region, countries]) => (
+const filteredCountries: Record<string, Array<[string, { flag?: string; names?: unknown } | undefined]>> = {};
+                    {Object.entries((filteredCountries ?? {}) as Record<string, Array<[string, { flag?: string; names?: unknown } | undefined]>>).map(([region, countries]) => (
                       <div key={region}>
                         <div style={{ fontSize: '11px', fontWeight: 'bold', color: PIN_BLUE_COLOR, marginBottom: '4px', borderBottom: '1px solid #e2e8f0', paddingBottom: '2px' }}>
                           {region}
@@ -11052,7 +11121,8 @@ const openFullscreenMedia = (items: MediaItem[], startIndex: number, title: stri
                 />
 
                 <div className="scrollable-content" style={{ maxHeight: '150px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '6px', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '6px', touchAction: 'pan-y' }}>
-                  {Object.entries(filteredCountries).map(([region, countries]) => (
+const filteredCountries: Record<string, Array<[string, { flag?: string; names?: unknown } | undefined]>> = {};
+                  {Object.entries((filteredCountries ?? {}) as Record<string, Array<[string, { flag?: string; names?: unknown } | undefined]>>).map(([region, countries]) => (
                     <div key={region}>
                       <div style={{ fontSize: '10px', fontWeight: 'bold', color: PIN_BLUE_COLOR, margin: '4px 0' }}>{region}</div>
                       {countries.map(([code, c]) => {
@@ -11519,21 +11589,10 @@ const openFullscreenMedia = (items: MediaItem[], startIndex: number, title: stri
                 </div>
 
                 <div
-                  onTouchStart={(e) => {
-                    if (e.touches.length === 1) {
-                      detailSwipeStartXRef.current = e.touches[0].clientX;
-                    }
-                  }}
-                  onTouchEnd={(e) => {
-                    if (detailSwipeStartXRef.current === null || detailMediaItems.length <= 1) return;
-                    const endX = e.changedTouches[0]?.clientX ?? detailSwipeStartXRef.current;
-                    const deltaX = endX - detailSwipeStartXRef.current;
-                    detailSwipeStartXRef.current = null;
-                    if (deltaX < -40) {
-                      setActiveMediaIndex((prev) => (prev + 1) % detailMediaItems.length);
-                    } else if (deltaX > 40) {
-                      setActiveMediaIndex((prev) => (prev - 1 + detailMediaItems.length) % detailMediaItems.length);
-                    }
+                  onClick={(e) => {
+                    if (detailMediaItems.length <= 1) return;
+                    e.stopPropagation();
+                    setActiveMediaIndex((prev) => (prev + 1) % detailMediaItems.length);
                   }}
                   style={{ width: '100%', height: '360px', minHeight: '320px', background: '#0f172a', borderRadius: '18px', overflow: 'hidden', marginBottom: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative' }}
                 >

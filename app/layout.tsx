@@ -3756,6 +3756,9 @@ const applySpaceBackdrop = () => {
     </div>
   );
 };
+type CountryEntry = { flag?: string; names?: Record<string, string> };
+const filteredCountries: Record<string, Array<[string, CountryEntry | undefined]>> = {};
+
 export default function WapApp() {
   const [isClient, setIsClient] = useState<boolean>(false);
   const [isMapReady, setIsMapReady] = useState<boolean>(false);
@@ -8109,7 +8112,7 @@ const openFullscreenMedia = (items: MediaItem[], startIndex: number, title: stri
             >
               {Object.entries(COUNTRIES).map(([code, c]) => (
                 <option key={code} value={code}>
-                  {c.flag} {getLocalizedLabelText(c.names, userLangCode)}
+                  {c?.flag} {getLocalizedLabelText((c?.names ?? {}) as Record<string, string>, userLangCode)}
                 </option>
               ))}
             </select>
@@ -10571,7 +10574,7 @@ const openFullscreenMedia = (items: MediaItem[], startIndex: number, title: stri
                   />
 
                   <div style={{ maxHeight: '180px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '20px', paddingRight: '4px', touchAction: 'pan-y' }}>
-                    {Object.entries(filteredCountries).map(([region, countries]) => (
+                    {Object.entries((filteredCountries ?? {}) as Record<string, Array<[string, CountryEntry | undefined]>>).map(([region, countries]) => (
                       <div key={region}>
                         <div style={{ fontSize: '11px', fontWeight: 'bold', color: PIN_BLUE_COLOR, marginBottom: '4px', borderBottom: '1px solid #e2e8f0', paddingBottom: '2px' }}>
                           {region}
@@ -10595,7 +10598,7 @@ const openFullscreenMedia = (items: MediaItem[], startIndex: number, title: stri
                                 }}
                               >
                                 <span style={{ fontSize: '13px', fontWeight: isSelected ? '900' : 'bold', color: isSelected ? PIN_BLUE_COLOR : '#0f172a' }}>
-                                  {c.flag} {getLocalizedLabelText(c.names, userLangCode)}
+                                  {c?.flag} {getLocalizedLabelText((c?.names ?? {}) as Record<string, string>, userLangCode)}
                                 </span>
                                 {isSelected && <span style={{ color: PIN_BLUE_COLOR, fontWeight: 'bold', fontSize: '12px' }}>✓</span>}
                               </div>
@@ -11120,7 +11123,7 @@ const openFullscreenMedia = (items: MediaItem[], startIndex: number, title: stri
                 />
 
                 <div className="scrollable-content" style={{ maxHeight: '150px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '6px', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '6px', touchAction: 'pan-y' }}>
-                  {Object.entries(filteredCountries).map(([region, countries]) => (
+                  {Object.entries((filteredCountries ?? {}) as Record<string, Array<[string, CountryEntry | undefined]>>).map(([region, countries]) => (
                     <div key={region}>
                       <div style={{ fontSize: '10px', fontWeight: 'bold', color: PIN_BLUE_COLOR, margin: '4px 0' }}>{region}</div>
                       {countries.map(([code, c]) => {
@@ -11142,7 +11145,7 @@ const openFullscreenMedia = (items: MediaItem[], startIndex: number, title: stri
                             }}
                           >
                             <span style={{ fontWeight: isSelected ? 'bold' : 'normal', color: isSelected ? PIN_BLUE_COLOR : '#0f172a' }}>
-                              {c.flag} {getLocalizedLabelText(c.names, userLangCode)}
+                              {c?.flag} {getLocalizedLabelText((c?.names ?? {}) as Record<string, string>, userLangCode)}
                             </span>
                             {isSelected && <span style={{ color: PIN_BLUE_COLOR, fontSize: '11px' }}>✓</span>}
                           </div>
