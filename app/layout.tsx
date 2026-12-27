@@ -2340,7 +2340,7 @@ function getMapTileConfig(theme: MapThemeType): { url: string; filterCss: string
   if (theme === 'dark') {
     return {
       url: osmUrl,
-      filterCss: 'none',
+      filterCss: 'invert(1) hue-rotate(180deg) brightness(0.78) contrast(1.15) saturate(0.85)',
     };
   }
   if (theme === 'pastel') {
