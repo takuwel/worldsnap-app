@@ -8041,7 +8041,7 @@ const openFullscreenMedia = (items: MediaItem[], startIndex: number, title: stri
 
         <input type="file" ref={profileAvatarInputRef} accept="image/*" onChange={handleAvatarFileSelect} style={{ display: 'none' }} />
         <input type="file" ref={onboardingAvatarInputRef} accept="image/*" onChange={handleAvatarFileSelect} style={{ display: 'none' }} />
-        <input type="file" ref={mediaAllInputRef} accept="image/*" multiple onChange={handleMediaSelect} style={{ display: 'none' }} />
+        <input type="file" ref={mediaAllInputRef} accept="image/*,video/*" multiple onChange={handleMediaSelect} style={{ display: 'none' }} />
 
         {isBusyLoading && (
           <div
