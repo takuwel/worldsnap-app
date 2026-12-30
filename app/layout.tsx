@@ -251,7 +251,7 @@ function isBase64DataUrl(url?: string): boolean {
 
 function stripBase64FromUrl(url: string | undefined, fallbackLabel: string, isVideo = false): string {
   if (!url || !url.trim()) return createCustomSpotPlaceholder(fallbackLabel, isVideo);
-  if (isBase64DataUrl(url) || isBlobUrl(url) || url.length > 2048) {
+  if (isBase64DataUrl(url) || isBlobUrl(url)) {
     return createCustomSpotPlaceholder(fallbackLabel, isVideo);
   }
   return url;
@@ -6917,7 +6917,15 @@ const openFullscreenMedia = (items: MediaItem[], startIndex: number, title: stri
     if (!e.target.files || e.target.files.length === 0) return;
 
     const files = Array.from(e.target.files);
-    const pendingList = await parseFilesToPendingList(files);
+      let pendingList: Awaited<ReturnType<typeof parseFilesToPendingList>> = [];
+      try {
+        pendingList = await parseFilesToPendingList(files);
+        showToast(`📷 ${pendingList.length}件取得`);
+      } catch (err) {
+        showToast(`❌ 読込失敗: ${err instanceof Error ? err.message : String(err)}`);
+        e.target.value = "";
+        return;
+      }
     e.target.value = '';
 
     if (pendingList.length > 0) {
@@ -8041,7 +8049,7 @@ const openFullscreenMedia = (items: MediaItem[], startIndex: number, title: stri
 
         <input type="file" ref={profileAvatarInputRef} accept="image/*" onChange={handleAvatarFileSelect} style={{ display: 'none' }} />
         <input type="file" ref={onboardingAvatarInputRef} accept="image/*" onChange={handleAvatarFileSelect} style={{ display: 'none' }} />
-        <input type="file" ref={mediaAllInputRef} accept="image/*,video/*" multiple onChange={handleMediaSelect} style={{ display: 'none' }} />
+        <input type="file" ref={mediaAllInputRef} accept="image/*" onChange={handleMediaSelect} style={{ display: 'none' }} />
 
         {isBusyLoading && (
           <div
