@@ -6818,7 +6818,11 @@ const openFullscreenMedia = (items: MediaItem[], startIndex: number, title: stri
     const pendingList: PendingUploadItem[] = [];
     const todayFormatted = formatZeroPaddedDate(new Date());
 
+    const allowVideoUpload = false; // TODO: プレミアム会員向けに段階解禁
     for (const file of files) {
+      if (!allowVideoUpload && file.type && file.type.startsWith("video/")) {
+        continue;
+      }
       const previewBlobUrl = URL.createObjectURL(file);
       const isVideo = file.type.startsWith('video/');
       const fileId = 'spot-' + Date.now() + '-' + Math.random().toString(36).substring(2, 7);
