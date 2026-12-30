@@ -3211,6 +3211,10 @@ const wapSyncGlobeFlightOverlay = (
         map.setPaintProperty(ARC_CORE, "line-color", "#fef08a");
         map.setPaintProperty(ARC_CORE, "line-opacity", 0.98);
       }
+            try {
+              if (map.getLayer(ARC_GLOW)) map.setLayoutProperty(ARC_GLOW, "visibility", "none");
+              if (map.getLayer(ARC_CORE)) map.setLayoutProperty(ARC_CORE, "visibility", "none");
+            } catch {}
 
       if (!map.getSource(PLANE_SRC)) map.addSource(PLANE_SRC, { type: "geojson", data: initialPlanes });
       else map.getSource(PLANE_SRC).setData(initialPlanes);
@@ -3749,10 +3753,29 @@ const applySpaceBackdrop = () => {
       }
 `}</style>
       <div
-        ref={mapRef}
+        ref={(el) => {
+            (mapRef as { current: HTMLDivElement | null }).current = el;
+            const host = el?.parentElement;
+            const svg = host?.querySelector('svg[data-wap-arc-overlay="1"]') as SVGSVGElement | null;
+            const w = host as (HTMLElement & { __wapArcTimer?: number }) | null;
+            if (w && !w.__wapArcTimer) {
+              w.__wapArcTimer = window.setInterval(() => {
+                const m = (window as unknown as { __wapMapInstance?: { project?: (c: [number, number]) => { x: number; y: number }; getLayer?: (id: string) => unknown; setLayoutProperty?: (id: string, p: string, v: string) => void } }).__wapMapInstance;
+                if (!svg || !m || typeof m.project !== "function") return;
+                try {
+                  if (m.getLayer?.("wap-flight-arcs-glow")) m.setLayoutProperty?.("wap-flight-arcs-glow", "visibility", "none");
+                  if (m.getLayer?.("wap-flight-arcs-core")) m.setLayoutProperty?.("wap-flight-arcs-core", "visibility", "none");
+                } catch {}
+              }, 400);
+            }
+          }}
         className="wap-maplibre-tile-pane"
         style={{ width: '100%', height: '100%', minHeight: '200px', background: bgColor }}
       />
+        <svg
+          data-wap-arc-overlay="1"
+          style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none", zIndex: 5, overflow: "visible" }}
+        />
     </div>
   );
 };
