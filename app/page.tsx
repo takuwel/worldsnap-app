@@ -5693,13 +5693,53 @@ const [notificationsEnabled, setNotificationsEnabled] = useState<boolean>(() => 
         (await readFileAsPersistentDataUrl(file)) ||
         createCustomSpotPlaceholder(fallbackLabel, false);
 
-      await new Promise<void>((resolve) => {
-        EXIF.getData(file as any, function (this: any) {
-          const lat = EXIF.getTag(this, 'GPSLatitude');
-          const lon = EXIF.getTag(this, 'GPSLongitude');
-          const latRef = EXIF.getTag(this, 'GPSLatitudeRef');
-          const lonRef = EXIF.getTag(this, 'GPSLongitudeRef');
-          const exifDateRaw = EXIF.getTag(this, 'DateTimeOriginal') || EXIF.getTag(this, 'CreateDate') || EXIF.getTag(this, 'DateTime');
+      let lat: any;
+      let lon: any;
+      let latRef: any;
+      let lonRef: any;
+      let exifDateRaw: any;
+      try {
+        const exifrMod = await import('exifr');
+        const gps = await Promise.race([
+          exifrMod.gps(file).catch(() => null),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 2500)),
+        ]);
+        if (gps && typeof gps.latitude === 'number' && typeof gps.longitude === 'number') {
+          lat = [Math.abs(gps.latitude), 0, 0];
+          lon = [Math.abs(gps.longitude), 0, 0];
+          latRef = gps.latitude >= 0 ? 'N' : 'S';
+          lonRef = gps.longitude >= 0 ? 'E' : 'W';
+        }
+        const meta = await Promise.race([
+          exifrMod.parse(file, ['DateTimeOriginal', 'CreateDate']).catch(() => null),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500)),
+        ]);
+        exifDateRaw = meta?.DateTimeOriginal || meta?.CreateDate;
+      } catch {}
+      if (!lat || !lon) {
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(() => resolve(), 2500);
+          try {
+            EXIF.getData(file as any, function (this: any) {
+              try {
+                lat = EXIF.getTag(this, 'GPSLatitude');
+                lon = EXIF.getTag(this, 'GPSLongitude');
+                latRef = EXIF.getTag(this, 'GPSLatitudeRef');
+                lonRef = EXIF.getTag(this, 'GPSLongitudeRef');
+                if (!exifDateRaw) {
+                  exifDateRaw = EXIF.getTag(this, 'DateTimeOriginal') || EXIF.getTag(this, 'CreateDate') || EXIF.getTag(this, 'DateTime');
+                }
+              } finally {
+                clearTimeout(timer);
+                resolve();
+              }
+            });
+          } catch {
+            clearTimeout(timer);
+            resolve();
+          }
+        });
+      }
           const parsedMonth = extractMonthFromDateString(exifDateRaw) || fileModifiedMonth;
           const formattedExifDate = exifDateRaw ? (normalizeDateKey(String(exifDateRaw)) || fileModifiedDate) : fileModifiedDate;
 
@@ -5742,9 +5782,6 @@ const [notificationsEnabled, setNotificationsEnabled] = useState<boolean>(() => 
               seasonalTags: [],
             });
           }
-          resolve();
-        });
-      });
     }
 
     return pendingList;

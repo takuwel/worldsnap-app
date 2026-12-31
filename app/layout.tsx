@@ -251,7 +251,7 @@ function isBase64DataUrl(url?: string): boolean {
 
 function stripBase64FromUrl(url: string | undefined, fallbackLabel: string, isVideo = false): string {
   if (!url || !url.trim()) return createCustomSpotPlaceholder(fallbackLabel, isVideo);
-  if (isBase64DataUrl(url) || isBlobUrl(url)) {
+  if (isBase64DataUrl(url) || isBlobUrl(url) || url.length > 2048) {
     return createCustomSpotPlaceholder(fallbackLabel, isVideo);
   }
   return url;
@@ -3211,10 +3211,6 @@ const wapSyncGlobeFlightOverlay = (
         map.setPaintProperty(ARC_CORE, "line-color", "#fef08a");
         map.setPaintProperty(ARC_CORE, "line-opacity", 0.98);
       }
-            try {
-              if (map.getLayer(ARC_GLOW)) map.setLayoutProperty(ARC_GLOW, "visibility", "none");
-              if (map.getLayer(ARC_CORE)) map.setLayoutProperty(ARC_CORE, "visibility", "none");
-            } catch {}
 
       if (!map.getSource(PLANE_SRC)) map.addSource(PLANE_SRC, { type: "geojson", data: initialPlanes });
       else map.getSource(PLANE_SRC).setData(initialPlanes);
@@ -3753,29 +3749,10 @@ const applySpaceBackdrop = () => {
       }
 `}</style>
       <div
-        ref={(el) => {
-            (mapRef as { current: HTMLDivElement | null }).current = el;
-            const host = el?.parentElement;
-            const svg = host?.querySelector('svg[data-wap-arc-overlay="1"]') as SVGSVGElement | null;
-            const w = host as (HTMLElement & { __wapArcTimer?: number }) | null;
-            if (w && !w.__wapArcTimer) {
-              w.__wapArcTimer = window.setInterval(() => {
-                const m = (window as unknown as { __wapMapInstance?: { project?: (c: [number, number]) => { x: number; y: number }; getLayer?: (id: string) => unknown; setLayoutProperty?: (id: string, p: string, v: string) => void } }).__wapMapInstance;
-                if (!svg || !m || typeof m.project !== "function") return;
-                try {
-                  if (m.getLayer?.("wap-flight-arcs-glow")) m.setLayoutProperty?.("wap-flight-arcs-glow", "visibility", "none");
-                  if (m.getLayer?.("wap-flight-arcs-core")) m.setLayoutProperty?.("wap-flight-arcs-core", "visibility", "none");
-                } catch {}
-              }, 400);
-            }
-          }}
+        ref={mapRef}
         className="wap-maplibre-tile-pane"
         style={{ width: '100%', height: '100%', minHeight: '200px', background: bgColor }}
       />
-        <svg
-          data-wap-arc-overlay="1"
-          style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none", zIndex: 5, overflow: "visible" }}
-        />
     </div>
   );
 };
@@ -6818,11 +6795,7 @@ const openFullscreenMedia = (items: MediaItem[], startIndex: number, title: stri
     const pendingList: PendingUploadItem[] = [];
     const todayFormatted = formatZeroPaddedDate(new Date());
 
-    const allowVideoUpload = false; // TODO: プレミアム会員向けに段階解禁
     for (const file of files) {
-      if (!allowVideoUpload && file.type && file.type.startsWith("video/")) {
-        continue;
-      }
       const previewBlobUrl = URL.createObjectURL(file);
       const isVideo = file.type.startsWith('video/');
       const fileId = 'spot-' + Date.now() + '-' + Math.random().toString(36).substring(2, 7);
@@ -6917,15 +6890,7 @@ const openFullscreenMedia = (items: MediaItem[], startIndex: number, title: stri
     if (!e.target.files || e.target.files.length === 0) return;
 
     const files = Array.from(e.target.files);
-      let pendingList: Awaited<ReturnType<typeof parseFilesToPendingList>> = [];
-      try {
-        pendingList = await parseFilesToPendingList(files);
-        showToast(`📷 ${pendingList.length}件取得`);
-      } catch (err) {
-        showToast(`❌ 読込失敗: ${err instanceof Error ? err.message : String(err)}`);
-        e.target.value = "";
-        return;
-      }
+    const pendingList = await parseFilesToPendingList(files);
     e.target.value = '';
 
     if (pendingList.length > 0) {
@@ -8049,7 +8014,7 @@ const openFullscreenMedia = (items: MediaItem[], startIndex: number, title: stri
 
         <input type="file" ref={profileAvatarInputRef} accept="image/*" onChange={handleAvatarFileSelect} style={{ display: 'none' }} />
         <input type="file" ref={onboardingAvatarInputRef} accept="image/*" onChange={handleAvatarFileSelect} style={{ display: 'none' }} />
-        <input type="file" ref={mediaAllInputRef} accept="image/*" onChange={handleMediaSelect} style={{ display: 'none' }} />
+        <input type="file" ref={mediaAllInputRef} accept="image/*,video/*" multiple onChange={handleMediaSelect} style={{ display: 'none' }} />
 
         {isBusyLoading && (
           <div
