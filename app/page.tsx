@@ -5693,7 +5693,8 @@ const [notificationsEnabled, setNotificationsEnabled] = useState<boolean>(() => 
       const fallbackPlaceholder = createCustomSpotPlaceholder(fallbackLabel, false);
       let persistentDataUrl = fallbackPlaceholder;
       try {
-        const compressed = await withTimeout(compressImageToDataUrl(file, 1200, 0.82), 2500, '');
+        console.log('[wap] parse file', file.name, file.type, file.size);
+      const compressed = await withTimeout(compressImageToDataUrl(file, 1200, 0.82), 2500, '');
         if (compressed) {
           persistentDataUrl = compressed;
         } else {
