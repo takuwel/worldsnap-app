@@ -5727,30 +5727,6 @@ const [notificationsEnabled, setNotificationsEnabled] = useState<boolean>(() => 
         ]);
         exifDateRaw = meta?.DateTimeOriginal || meta?.CreateDate;
       } catch {}
-      if (!lat || !lon) {
-        await new Promise<void>((resolve) => {
-          const timer = setTimeout(() => resolve(), 2500);
-          try {
-            EXIF.getData(file as any, function (this: any) {
-              try {
-                lat = EXIF.getTag(this, 'GPSLatitude');
-                lon = EXIF.getTag(this, 'GPSLongitude');
-                latRef = EXIF.getTag(this, 'GPSLatitudeRef');
-                lonRef = EXIF.getTag(this, 'GPSLongitudeRef');
-                if (!exifDateRaw) {
-                  exifDateRaw = EXIF.getTag(this, 'DateTimeOriginal') || EXIF.getTag(this, 'CreateDate') || EXIF.getTag(this, 'DateTime');
-                }
-              } finally {
-                clearTimeout(timer);
-                resolve();
-              }
-            });
-          } catch {
-            clearTimeout(timer);
-            resolve();
-          }
-        });
-      }
           const parsedMonth = extractMonthFromDateString(exifDateRaw) || fileModifiedMonth;
           const formattedExifDate = exifDateRaw ? (normalizeDateKey(String(exifDateRaw)) || fileModifiedDate) : fileModifiedDate;
 
