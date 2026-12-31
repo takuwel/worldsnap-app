@@ -5688,10 +5688,21 @@ const [notificationsEnabled, setNotificationsEnabled] = useState<boolean>(() => 
         continue;
       }
 
-      const persistentDataUrl =
-        (await compressImageToDataUrl(file, 1280, 0.82)) ||
-        (await readFileAsPersistentDataUrl(file)) ||
-        createCustomSpotPlaceholder(fallbackLabel, false);
+      const withTimeout = <T,>(promise: Promise<T>, ms: number, fallback: T): Promise<T> =>
+        Promise.race([promise.catch(() => fallback), new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms))]);
+      const fallbackPlaceholder = createCustomSpotPlaceholder(fallbackLabel, false);
+      let persistentDataUrl = fallbackPlaceholder;
+      try {
+        const compressed = await withTimeout(compressImageToDataUrl(file, 1200, 0.82), 5000, '');
+        if (compressed) {
+          persistentDataUrl = compressed;
+        } else {
+          const rawUrl = await withTimeout(readFileAsPersistentDataUrl(file), 4000, '');
+          if (rawUrl) persistentDataUrl = rawUrl;
+        }
+      } catch {
+        persistentDataUrl = fallbackPlaceholder;
+      }
 
       let lat: any;
       let lon: any;
