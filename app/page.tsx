@@ -5692,36 +5692,41 @@ const [notificationsEnabled, setNotificationsEnabled] = useState<boolean>(() => 
         Promise.race([promise.catch(() => fallback), new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms))]);
       const fallbackPlaceholder = createCustomSpotPlaceholder(fallbackLabel, false);
       let persistentDataUrl = fallbackPlaceholder;
-    try {
-      const exifMod = await import('exifr');
-      const [compressed, exifData] = await Promise.all([
-        withTimeout(compressImageToDataUrl(file, 1200, 0.82), 2500, ''),
-        withTimeout(
-          exifMod.parse(file, { gps: true, pick: ['DateTimeOriginal', 'CreateDate'] }),
-          1800,
-          null as any,
-        ),
-      ]);
-
-      if (compressed) {
-        persistentDataUrl = compressed;
-      } else {
-        const rawUrl = await withTimeout(readFileAsPersistentDataUrl(file), 1500, '');
-        if (rawUrl) persistentDataUrl = rawUrl;
-      }
-
-      if (exifData) {
-        if (typeof exifData.latitude === 'number' && typeof exifData.longitude === 'number') {
-          lat = [Math.abs(exifData.latitude), 0, 0];
-          lon = [Math.abs(exifData.longitude), 0, 0];
-          latRef = exifData.latitude >= 0 ? 'N' : 'S';
-          lonRef = exifData.longitude >= 0 ? 'E' : 'W';
+      try {
+        const compressed = await withTimeout(compressImageToDataUrl(file, 1200, 0.82), 2500, '');
+        if (compressed) {
+          persistentDataUrl = compressed;
+        } else {
+          const rawUrl = await withTimeout(readFileAsPersistentDataUrl(file), 1500, '');
+          if (rawUrl) persistentDataUrl = rawUrl;
         }
-        exifDateRaw = exifData.DateTimeOriginal || exifData.CreateDate;
+      } catch {
+        persistentDataUrl = fallbackPlaceholder;
       }
-    } catch {
-      persistentDataUrl = fallbackPlaceholder;
-    }
+
+      let lat: any;
+      let lon: any;
+      let latRef: any;
+      let lonRef: any;
+      let exifDateRaw: any;
+      try {
+        const exifrMod = await import('exifr');
+        const gps = await Promise.race([
+          exifrMod.gps(file).catch(() => null),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 2500)),
+        ]);
+        if (gps && typeof gps.latitude === 'number' && typeof gps.longitude === 'number') {
+          lat = [Math.abs(gps.latitude), 0, 0];
+          lon = [Math.abs(gps.longitude), 0, 0];
+          latRef = gps.latitude >= 0 ? 'N' : 'S';
+          lonRef = gps.longitude >= 0 ? 'E' : 'W';
+        }
+        const meta = await Promise.race([
+          exifrMod.parse(file, ['DateTimeOriginal', 'CreateDate']).catch(() => null),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500)),
+        ]);
+        exifDateRaw = meta?.DateTimeOriginal || meta?.CreateDate;
+      } catch {}
       if (!lat || !lon) {
         await new Promise<void>((resolve) => {
           const timer = setTimeout(() => resolve(), 2500);
